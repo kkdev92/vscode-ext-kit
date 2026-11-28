@@ -18,7 +18,8 @@
     "docs/migration-from-2x.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    "PROJECT_GUIDE.md"
   ],
   "includeVersion": true,
   "hostedBaseUrl": "https://vscode-ext-kit.kkdev92.dev/",

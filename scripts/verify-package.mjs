@@ -83,7 +83,7 @@ const note = (ok, message) => {
 };
 
 try {
-  // 0. Zero runtime dependencies is a published claim -- README, SECURITY.md
+  // 0. Zero runtime dependencies is a published claim -- README, PROJECT_GUIDE.md
   // and the 4.0.0 changelog all make it -- so it is asserted rather than
   // assumed: here on the manifest about to be packed, and again below on the
   // copy a consumer actually installs.
