@@ -26,6 +26,8 @@ the guide and the migration guide, rendered as one set from the version that is
 
 ## Table of Contents
 
+Before reporting a problem or working on this project, read the [project guide](https://github.com/kkdev92/vscode-ext-kit/blob/HEAD/PROJECT_GUIDE.md).
+
 - [Features](#features)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
@@ -452,20 +454,13 @@ For vulnerability reporting, see [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
-Contributions are welcome — thank you for helping make this better 🙌
-Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-`npm run quality` is the gate: formatting, typecheck, lint, tests with per-layer
-coverage floors, and dead-code detection. Two more lanes run the framework in a
-real desktop Extension Host and a real browser worker.
-
-If you're planning a larger change, opening an issue first is appreciated. One
-thing to know about direction: adding a second way to do something that already
-has one is the change most likely to be turned down.
+Start with the [project guide](https://github.com/kkdev92/vscode-ext-kit/blob/HEAD/PROJECT_GUIDE.md) for development and verification. To submit an issue or pull request, see the [shared contribution guidelines](https://github.com/kkdev92/.github/blob/main/CONTRIBUTING.md).
 
 ---
 
 ## Support and Maintenance Policy
+
+For a bug report, follow the [reporting instructions](https://github.com/kkdev92/vscode-ext-kit/blob/HEAD/PROJECT_GUIDE.md#reporting-a-problem).
 
 This is a personal project maintained in spare time. It is active, but support
 is best-effort: I'll do my best to review issues and PRs, and releases may be a
@@ -475,12 +470,6 @@ A fresh `npm install` gets the current release. `2.x` continues on
 `v2-maintenance` and still takes bug fixes; anything pinned to `^2.x` resolves
 there and is unaffected. Breaking changes are listed in the
 [CHANGELOG](CHANGELOG.md).
-
-Helpful things when reporting bugs:
-
-- VS Code version, OS, and whether it is the desktop or web extension host
-- The smallest module definition that reproduces the issue
-- Whether it fails at import (preflight), at activation, or at runtime
 
 Security-related reports should follow [SECURITY.md](SECURITY.md).
 Really appreciate you using it 💛

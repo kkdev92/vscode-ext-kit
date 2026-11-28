@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 const PAGES = [
   'README.md',
   'SECURITY.md',
+  'PROJECT_GUIDE.md',
   join('docs', 'guide.md'),
   join('docs', 'migration-from-2x.md'),
 ];
