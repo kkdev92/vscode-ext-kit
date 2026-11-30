@@ -65,7 +65,7 @@ export interface CommandCapability {
   execute<T>(id: string, ...args: readonly unknown[]): Promise<T>;
 }
 
-/** Where the extension host is running. */
+/** Where the workbench UI is running. */
 export const UiKind = {
   Desktop: 'desktop',
   Web: 'web',
@@ -82,8 +82,10 @@ export type UiKind = (typeof UiKind)[keyof typeof UiKind];
  * the plan compiles, and this is checked when the host starts.
  */
 export interface HostEnvironment {
-  /** Desktop or browser/worker extension host. */
+  /** Desktop or browser workbench UI, independent of where the extension runs. */
   readonly uiKind: UiKind;
+  /** Runtime executing the extension. Older environment providers may only supply the UI kind. */
+  readonly runtime?: 'node' | 'webworker';
   /** Remote authority name, or undefined when local. */
   readonly remoteName: string | undefined;
   /** Whether the workspace is trusted. */
@@ -306,6 +308,8 @@ export interface ActiveTextEditor {
    * dragged in is not something a text operation should have to think about.
    */
   readonly selections: readonly TextRange[];
+  /** Active end of the primary selection. Older adapters only supply ordered selections. */
+  readonly cursor?: TextPosition | undefined;
 
   /** The document's text, or just the given span. */
   getText(range?: TextRange): string;

@@ -82,9 +82,8 @@ export interface ManagedStatusBarItem {
    * A state the item passes through rather than a second item created for one
    * message, so a "Saved." cannot outlive the item that reported it — and two
    * flashes in a row cannot leave two of them stacked in the corner.
-   * Early-dismiss handles are guarded by displayed text; when two consecutive
-   * flashes use identical text, treat the earlier handle as superseded rather
-   * than disposing it.
+   * Dismissing an earlier flash leaves its replacement visible, even when both
+   * show the same text.
    *
    * @param text - What to show
    * @param durationMs - How long for

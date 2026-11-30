@@ -35,6 +35,23 @@ describe('createVSCodeMock: consumer-facing surface', () => {
     });
   });
 
+  it('allows workspace search results to be supplied for a consumer glob', async () => {
+    const mock = createVSCodeMock(vi);
+    expect(await mock.workspace.findFiles('**/*.log')).toEqual([]);
+    const file = mock.Uri.file('/logs/build.log');
+    vi.mocked(mock.workspace.findFiles).mockResolvedValueOnce([file]);
+    expect(await mock.workspace.findFiles('**/*.log', '**/node_modules/**', 50)).toEqual([file]);
+  });
+
+  it('appends fenced code to tree tooltips and supports chaining', () => {
+    const mock = createVSCodeMock(vi);
+    const tooltip = new mock.MarkdownString('History');
+    expect(tooltip.appendCodeblock('item')).toBe(tooltip);
+    expect(tooltip.value).toBe('History\n```\nitem\n```\n');
+    tooltip.appendCodeblock('  ```\nexample', 'text');
+    expect(tooltip.value).toContain('\n````text\n  ```\nexample\n````\n');
+  });
+
   describe('enums', () => {
     it('ColorThemeKind matches the real numeric values', () => {
       expect(ColorThemeKind).toEqual({

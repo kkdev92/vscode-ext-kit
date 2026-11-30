@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { createEditorService } from '../../../src/capabilities/editor/editor.js';
 import type { EditorCapability, TextRange } from '../../../src/foundation/platform/ports.js';
 
 /**
@@ -320,6 +321,14 @@ function describeEditorCapability(name: string, makeHarness: () => Harness): voi
       expect(harness.capability.active?.getText(span(0, 1, 2, 2))).toBe('ne\ntwo\nth');
     });
 
+    it('reads the new line count from a captured editor after an edit', async () => {
+      const harness = makeHarness();
+      harness.open('one');
+      const active = harness.capability.active;
+      await active?.applyEdits([{ range: span(0, 3, 0, 3), text: '\ntwo' }]);
+      expect(active?.lineCount).toBe(2);
+    });
+
     it('gives a line range that stops before the terminator', () => {
       const harness = makeHarness();
       harness.open('one\ntwo\nthree');
@@ -442,6 +451,21 @@ function describeEditorCapability(name: string, makeHarness: () => Harness): voi
 
       expect(harness.capability.active?.selections[0]).toEqual(span(0, 0, 0, 5));
       expect(harness.capability.active?.getText(span(0, 0, 0, 5))).toBe('hello');
+    });
+
+    it.each([
+      { selection: span(0, 1, 1, 2), line: 'two', word: 'two', inserted: 'one\ntw!o' },
+      { selection: span(1, 2, 0, 1), line: 'one', word: 'one', inserted: 'o!ne\ntwo' },
+    ])('follows the active end of a selection on line "$line"', async (example) => {
+      const harness = makeHarness();
+      harness.open('one\ntwo', [example.selection]);
+      const editor = createEditorService(harness.capability).active;
+      expect(editor?.currentLine()).toBe(example.line);
+      expect(editor?.selectWord()).toBe(true);
+      expect(editor?.selectedText()).toBe(example.word);
+      editor?.select(example.selection);
+      await editor?.insertAtCursor('!');
+      expect(harness.text()).toBe(example.inserted);
     });
 
     it('agrees with the document across CR-only, CRLF and LF breaks', () => {

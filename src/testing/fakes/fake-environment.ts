@@ -22,7 +22,7 @@ export interface FakeEnvironment extends EnvironmentCapability {
  * ```ts
  * const environment = createFakeEnvironment({ isTrusted: false });
  * // or later:
- * environment._set({ uiKind: 'web' });
+ * environment._set({ uiKind: 'web', runtime: 'webworker' });
  * ```
  */
 export function createFakeEnvironment(initial: Partial<HostEnvironment> = {}): FakeEnvironment {

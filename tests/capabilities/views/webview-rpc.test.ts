@@ -246,6 +246,22 @@ describe('webview RPC end to end', () => {
       await expect(host.request('never', undefined)).rejects.toThrow(/disposed/);
     });
 
+    it('rejects a browser request when its transport throws and can then be disposed', async () => {
+      const loop = createLoopback();
+      const failure = new Error('message could not be cloned');
+      const client = createWebviewRpcClient({
+        target: loop.clientTarget,
+        vscodeApi: {
+          postMessage: () => {
+            throw failure;
+          },
+        },
+      });
+      await expect(client.request('save', undefined)).rejects.toBe(failure);
+      client.dispose();
+      await flush();
+    });
+
     it('ignores a late or duplicate response', async () => {
       const { host, client, injectToHost } = createPair();
       client.onRequest('once', () => 'first');
@@ -257,6 +273,29 @@ describe('webview RPC end to end', () => {
       injectToHost({ k: 'res', id: '0', ok: true, result: 'second' });
       // A response for an id that never existed: also dropped.
       injectToHost({ k: 'res', id: '999', ok: false, error: { name: 'E', message: 'x' } });
+    });
+
+    it('keeps replies to a previous page out of requests from the reloaded page', async () => {
+      const { host, client, clientApi, clientTarget } = createPair();
+      const complete = new Map<unknown, (result: string) => void>();
+      host.onRequest(
+        'preview',
+        (page) => new Promise<string>((resolve) => complete.set(page, resolve))
+      );
+      const oldRequest = client.request('preview', 'first');
+      await flush();
+      client.dispose();
+      await expect(oldRequest).rejects.toThrow(/disposed/);
+
+      const reloaded = createWebviewRpcClient({ vscodeApi: clientApi, target: clientTarget });
+      const newRequest = reloaded.request('preview', 'second');
+      await flush();
+      complete.get('first')?.('stale');
+      await flush();
+      complete.get('second')?.('current');
+      await expect(newRequest).resolves.toBe('current');
+      reloaded.dispose();
+      host.dispose();
     });
 
     /**

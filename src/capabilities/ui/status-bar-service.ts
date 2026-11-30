@@ -29,9 +29,8 @@ export interface StatusBarService {
    *
    * A second flash replaces the first rather than queueing behind it: the newer
    * message is the current truth, and a queue would show stale text.
-   * Early-dismiss handles are guarded by displayed text; when two consecutive
-   * flashes use identical text, treat the earlier handle as superseded rather
-   * than disposing it.
+   * Dismissing an earlier flash leaves its replacement visible, even when both
+   * show the same text.
    *
    * @param text - What to show. Supports `$(icon)` syntax.
    * @param durationMs - How long to show it. Defaults to 3000 ms.
@@ -60,11 +59,8 @@ export const StatusBar: ServiceToken<StatusBarService> =
 export function createStatusBarService(
   capability: StatusBarCapability
 ): StatusBarService & { dispose(): void } {
-  // `showing` records the displayed text so an early-dismiss handle for
-  // distinct, superseded text cannot hide the newer message.
   let handle: ReturnType<StatusBarCapability['createItem']> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let showing: string | undefined;
   let disposed = false;
 
   const hide = (): void => {
@@ -72,7 +68,6 @@ export function createStatusBarService(
       clearTimeout(timer);
       timer = undefined;
     }
-    showing = undefined;
     handle?.hide();
   };
 
@@ -89,19 +84,19 @@ export function createStatusBarService(
       if (timer !== undefined) {
         clearTimeout(timer);
       }
-      showing = text;
       handle.patch({ text });
       handle.show();
 
       const end = (): void => {
-        if (showing !== text) {
+        if (timer !== ownTimer) {
           // Superseded by a later flash; leave that one showing.
           return;
         }
         hide();
       };
 
-      timer = setTimeout(end, durationMs);
+      const ownTimer = setTimeout(end, durationMs);
+      timer = ownTimer;
       return { dispose: end };
     },
 

@@ -1,6 +1,7 @@
 import type * as vscode from 'vscode';
 
 import {
+  Editors,
   Workspace,
   defineCommandContract,
   defineExtension,
@@ -12,6 +13,10 @@ import { mark } from './markers.js';
 const Probe = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.probe',
   title: 'Probe',
+});
+
+const GroupedEdit = defineCommandContract<readonly [], boolean>({
+  id: 'extKitFixture.groupedEdit',
 });
 
 const ViewReport = defineCommandContract<readonly [], string>({
@@ -60,6 +65,16 @@ const treeSource = {
 };
 
 const fixtureModule = defineModule('fixture', (module): undefined => {
+  module.commands.handle(GroupedEdit, {
+    inject: { editors: Editors },
+    execute: (_context, _args, { editors }) => {
+      const editor = editors.active;
+      if (editor === undefined) return false;
+      const atStart = editor.rangeOfOffsets(0, 0);
+      return editor.editStages([() => [{ range: atStart, text: 'kit' }], () => []]);
+    },
+  });
+
   module.commands.handle(Probe, (context) => {
     mark('command:invoked');
     // Returned across the real extension-host boundary so the driver can check

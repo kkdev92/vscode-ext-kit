@@ -994,16 +994,15 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
                   'but none was supplied to createApplication.'
               );
             }
-            const provider = view.resolveProvider(
-              resolveInjected(view.dependencies, activeContainer)
-            ) as TreeDataSource<never>;
-            const handle = capability.create(view.id, provider, view.options);
-            // The view unwinds before the provider it renders: the provider is
-            // owned first, the handle after, and disposal is LIFO.
-            if (typeof provider.dispose === 'function') {
+            const injected = resolveInjected(view.dependencies, activeContainer);
+            const viewOptions = view.resolveOptions?.(injected) ?? view.options;
+            const provider = view.resolveProvider(injected) as TreeDataSource<never>;
+            // Claim a view-created provider before the platform call so a failed
+            // registration releases it too. DI already owns its disposable services.
+            if (typeof provider.dispose === 'function' && !activeContainer.owns(provider)) {
               moduleRegistrations.own(provider as { dispose(): void });
             }
-            moduleRegistrations.own(handle);
+            moduleRegistrations.own(capability.create(view.id, provider, viewOptions));
           }
 
           for (const watcher of module.fileWatchers) {

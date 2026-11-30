@@ -24,8 +24,12 @@ export function createVSCodeEnvironmentCapability(): EnvironmentCapability {
   return {
     read(): HostEnvironment {
       const folders = vscode.workspace.workspaceFolders ?? [];
+      // uiKind describes the workbench: Codespaces can run Node behind the web
+      // UI, and desktop can host browser extensions in a worker.
+      const { process } = globalThis as { process?: { versions?: { node?: string } } };
       return {
         uiKind: vscode.env.uiKind === vscode.UIKind.Web ? 'web' : 'desktop',
+        runtime: typeof process?.versions?.node === 'string' ? 'node' : 'webworker',
         remoteName: vscode.env.remoteName,
         isTrusted: vscode.workspace.isTrusted,
         workspaceFolderCount: folders.length,

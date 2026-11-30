@@ -10,6 +10,7 @@
  * untrusted `message` data at runtime and must be validated before they drive
  * privileged UI or state changes.
  */
+import { generateNonce } from '../views/webview/html.js';
 import {
   combineRequestSignals,
   isRpcEnvelope,
@@ -219,6 +220,9 @@ export function createWebviewRpcClient<S extends WebviewRpcSchema = WebviewRpcSc
   const requestHandlers = new Map<string, RequestHandler>();
   const eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
   const inFlightHandlers = new Map<string, AbortController>();
+  // The panel can survive a page reload. Its pending handlers may still
+  // reply, so a new page must never reuse the old page's request IDs.
+  const sessionId = generateNonce();
   let nextId = 0;
   let disposed = false;
 
@@ -306,11 +310,21 @@ export function createWebviewRpcClient<S extends WebviewRpcSchema = WebviewRpcSc
         );
       }
 
-      const id = String(nextId++);
+      const id = `${sessionId}:${String(nextId++)}`;
       const done = new Promise<unknown>((resolve, reject) => {
         pending.set(id, { resolve, reject });
+        try {
+          vscodeApi.postMessage({
+            k: 'req',
+            id,
+            method: String(method),
+            params,
+          } satisfies RpcEnvelope);
+        } catch (error) {
+          pending.delete(id);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
       });
-      vscodeApi.postMessage({ k: 'req', id, method: String(method), params } satisfies RpcEnvelope);
 
       if (!signal) {
         return done;

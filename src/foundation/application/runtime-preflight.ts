@@ -61,6 +61,10 @@ export function runtimePreflight(
   environment: HostEnvironment
 ): readonly RuntimeIssue[] {
   const issues: RuntimeIssue[] = [];
+  const webHost =
+    environment.runtime === undefined
+      ? environment.uiKind === 'web'
+      : environment.runtime === 'webworker';
 
   for (const module of plan.modules) {
     const { requires, compatibility } = module;
@@ -94,7 +98,7 @@ export function runtimePreflight(
       });
     }
 
-    if (compatibility === ModuleCompatibility.WorkspaceNode && environment.uiKind === 'web') {
+    if (compatibility === ModuleCompatibility.WorkspaceNode && webHost) {
       issues.push({
         severity: PreflightSeverity.Error,
         code: 'NODE_MODULE_IN_WEB_HOST',
@@ -105,7 +109,7 @@ export function runtimePreflight(
 
     // A hint, not proof: self-declared metadata cannot establish web safety, so
     // this warns rather than refusing to start.
-    if (compatibility === ModuleCompatibility.Unspecified && environment.uiKind === 'web') {
+    if (compatibility === ModuleCompatibility.Unspecified && webHost) {
       issues.push({
         severity: PreflightSeverity.Warning,
         code: 'COMPATIBILITY_UNSPECIFIED_IN_WEB_HOST',

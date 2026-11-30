@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { createVSCodeEnvironmentCapability } from '../../../../dist/vscode/foundation/environment.js';
 
 /** Minimal assertion helper: `node:assert` is not available in a worker. */
 function check(condition: boolean, message: string): asserts condition {
@@ -27,8 +28,11 @@ export async function run(): Promise<void> {
   const exports = await extension.activate();
   check(extension.isActive, 'extension did not activate in the web host');
 
-  // Confirms we really are in the browser/worker host and not the desktop one.
   check(vscode.env.uiKind === vscode.UIKind.Web, 'expected the Web UI kind');
+  check(
+    createVSCodeEnvironmentCapability().read().runtime === 'webworker',
+    'expected a web worker extension host'
+  );
 
   const result = await vscode.commands.executeCommand<string>('extKitWebFixture.probe');
   check(
