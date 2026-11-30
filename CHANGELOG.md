@@ -17,6 +17,17 @@ case.
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-01
+
+**Fixes to undo steps, the cursor, storage, views and webviews, and the options
+they needed.** `editStages` closes its Undo step in VS Code, the cursor helpers
+act at the active end of the selection, a storage migration cannot undo a newer
+write, a tree view's provider is disposed once, and a webview reply stays with
+the page that asked for it. A tree view's `options` can be a function of the
+injected services, `HostEnvironment.runtime` says where the extension runs, and
+`ActiveTextEditor.cursor` lets an adapter report the cursor. Nothing was removed
+or narrowed. The VS Code floor is unchanged at `^1.138.0`.
+
 ### Added
 
 - A tree view declaration's `options` can be a function. The host calls it
@@ -1455,7 +1466,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.1.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.2.0...HEAD
+[7.2.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.1.0...v7.2.0
 [7.1.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.0.0...v7.1.0
 [7.0.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v6.1.0...v7.0.0
 [6.1.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v6.0.0...v6.1.0
