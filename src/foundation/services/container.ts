@@ -43,6 +43,8 @@ export interface ServiceResolver {
  * ```
  */
 export interface ServiceContainer extends ServiceResolver {
+  /** Whether this service instance already has a cleanup owner. */
+  owns(instance: object): boolean;
   /**
    * Returns a resolver whose disposable transients are owned by `resources`
    * instead of the container's root scope. Singletons stay shared and owned by
@@ -114,6 +116,7 @@ export function createServiceContainer(options: ServiceContainerOptions): Servic
   }
 
   const singletons = new Map<ServiceToken<unknown>, unknown>();
+  const ownedInstances = new WeakSet<object>();
   const creationOrder: ServiceToken<unknown>[] = [];
   const resolving = new Set<ServiceToken<unknown>>();
   let disposePromise: Promise<void> | undefined;
@@ -165,6 +168,9 @@ export function createServiceContainer(options: ServiceContainerOptions): Servic
     resolving.add(token);
     try {
       const instance = instantiate(descriptor, transientOwner);
+      if (isDisposable(instance)) {
+        ownedInstances.add(instance);
+      }
 
       if (descriptor.lifetime === ServiceLifetime.Singleton) {
         singletons.set(token, instance);
@@ -211,6 +217,7 @@ export function createServiceContainer(options: ServiceContainerOptions): Servic
   };
 
   return {
+    owns: (instance) => ownedInstances.has(instance),
     get<T>(token: ServiceToken<T>): T {
       return resolve(token, options.resources) as T;
     },

@@ -17,8 +17,10 @@ export interface TreeViewDefinition {
    * type keeps the application plan independent of `vscode` runtime types.
    */
   readonly resolveProvider: (injected: Readonly<Record<string, unknown>>) => unknown;
-  /** Native view options. */
+  /** Static native view options. Empty when the declaration supplied a factory. */
   readonly options: TreeViewOptionsLike;
+  /** Creates native view options for this activation from the provider's dependencies. */
+  readonly resolveOptions?: (injected: Readonly<Record<string, unknown>>) => TreeViewOptionsLike;
   /** Module that registered this view. */
   readonly moduleId: string;
 }

@@ -17,6 +17,59 @@ case.
 
 ## [Unreleased]
 
+### Added
+
+- A tree view declaration's `options` can be a function. The host calls it
+  once per activation with the same injected services as `resolveProvider`, so
+  options such as a drag-and-drop controller can come from a service.
+- `HostEnvironment.runtime`, `'node'` or `'webworker'`: where the extension
+  runs, as distinct from `uiKind`, which describes the workbench. The VS Code
+  environment fills it in. An environment that leaves it out is judged by
+  `uiKind`, as before.
+- `ActiveTextEditor.cursor`, the active end of the primary selection. An
+  adapter that leaves it out gets the previous behaviour, the start of the
+  selection.
+- The VS Code mock has `workspace.findFiles`, which finds no files unless a
+  test supplies them, and `MarkdownString.appendCodeblock`.
+
+### Fixed
+
+- `editStages` closes its Undo step when the last stage has nothing to do, a
+  stage throws, or the editor refuses an edit. The closing boundary was an
+  empty edit, and VS Code discards an empty edit together with its undo flags,
+  so the user's next change joined the step and a single Undo took back both.
+  A stage that throws used to leave the step open in any host.
+- `insertAtCursor`, `currentLine` and `selectWord` act at the active end of the
+  primary selection. With a selection made left to right they acted at its
+  start, away from the cursor.
+- `lineCount` on an active editor counts the lines as they are now, including
+  edits made by earlier stages, not as they were when the editor was read.
+- Reading typed storage no longer writes a migrated value back while a write
+  is pending. The write-back could overwrite the newer value or bring back a
+  deleted one.
+- Dismissing an earlier status-bar flash no longer hides a later flash that
+  shows the same text.
+- A tree view's provider is disposed once. A provider that the service
+  container owns was disposed twice, and one created for the view was not
+  disposed at all when the native view failed to register.
+- A webview request whose message cannot be posted returns a rejected promise,
+  like any other failed request, instead of throwing from `request()` and
+  leaving its entry pending. Request IDs are unique to each page, so a page
+  loaded into a panel that survived a reload no longer receives replies meant
+  for the page before it.
+- Runtime preflight judges a module by where the extension runs. A
+  `workspace-node` module was refused in a Codespace opened in a browser, where
+  the extension host is Node, and let through in a web worker extension host
+  on desktop, where it cannot load.
+- Mermaid and Graphviz output from `vscode-ext-kit plan` draws one node per
+  declaration. Service tokens with the same name had shared a node; Mermaid
+  also merged names that differ only in punctuation, and Graphviz merged a
+  command or view with a service of the same name. Services provided by
+  settings, storage, secret and status declarations are drawn in their module
+  with their own dependencies.
+- `vscode-ext-kit --help` says that `plan --check` prints a summary when the
+  plan passes, as it does. It said the command printed nothing.
+
 ## [7.1.0] - 2026-10-03
 
 **Checks and services extensions were writing by hand, and two fixes.**

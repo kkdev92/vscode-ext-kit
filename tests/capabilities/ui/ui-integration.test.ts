@@ -239,6 +239,81 @@ describe('UI models through the Test Host', () => {
     );
   });
 
+  it('binds drop handlers to the provider of each host and disposes it once', async () => {
+    const Tree = serviceToken<{ drops: string[]; disposeCount: number; dispose(): void }>('tree');
+    const module = defineModule('trees', (builder): undefined => {
+      builder.services.singleton(Tree, () => ({
+        drops: [],
+        disposeCount: 0,
+        dispose(): void {
+          this.disposeCount++;
+        },
+      }));
+      builder.treeViews.add({
+        id: 'projects',
+        inject: { tree: Tree },
+        resolveProvider: ({ tree }) => tree,
+        options: ({ tree }) => ({
+          dragAndDrop: {
+            mimeType: 'application/vnd.code.tree.projects',
+            onDrop: (ids) => {
+              tree.drops.push(...ids);
+            },
+          },
+        }),
+      });
+      return undefined;
+    });
+    const plan = compileApplication({ name: 'sample', modules: [module] });
+    const first = createTestHost({ plan });
+    const second = createTestHost({ plan });
+    try {
+      await first.start();
+      await second.start();
+      const a = first.treeViews.views[0]!;
+      const b = second.treeViews.views[0]!;
+      await a.options.dragAndDrop?.onDrop(['first'], undefined);
+      expect(a.source).toMatchObject({ drops: ['first'] });
+      expect(b.source).toMatchObject({ drops: [] });
+    } finally {
+      await first.stop();
+      await second.stop();
+    }
+    expect(first.treeViews.views[0]?.source).toMatchObject({ disposeCount: 1 });
+    expect(second.treeViews.views[0]?.source).toMatchObject({ disposeCount: 1 });
+  });
+
+  it('releases a view-created provider when platform registration fails', async () => {
+    let disposed = 0;
+    const module = defineModule('trees', (builder): undefined => {
+      builder.treeViews.add({
+        id: 'projects',
+        resolveProvider: () => ({
+          dispose: () => {
+            disposed++;
+          },
+        }),
+      });
+      return undefined;
+    });
+    const application = createApplication({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+      capabilities: {
+        commands: createFakeCommands(),
+        environment: createFakeEnvironment({}),
+        treeViews: {
+          create: () => {
+            throw new Error('view registration failed');
+          },
+        },
+      },
+    });
+    await expect(application.activate({ subscriptions: [] })).rejects.toThrow(
+      'view registration failed'
+    );
+    expect(disposed).toBe(1);
+  });
+
   it('fails activation clearly when a declared item has no capability', async () => {
     const module = defineModule('ui', (builder): undefined => {
       builder.statusBar.add(SyncStatus);

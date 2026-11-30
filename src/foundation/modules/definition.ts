@@ -300,13 +300,16 @@ export interface TreeViewCollection<TUses extends ServiceMap = Record<never, nev
     readonly id: string;
     readonly inject: TMap;
     readonly resolveProvider: (injected: Injected<TUses & TMap>) => unknown;
-    readonly options?: TreeViewOptionsLike;
+    /** Static view options or a factory bound to the same services as the provider. */
+    readonly options?:
+      TreeViewOptionsLike | ((injected: Injected<TUses & TMap>) => TreeViewOptionsLike);
   }): void;
   /** Adds a tree view whose provider needs only the module's ambient set. */
   add(definition: {
     readonly id: string;
     readonly resolveProvider: (injected: Injected<TUses>) => unknown;
-    readonly options?: TreeViewOptionsLike;
+    /** Static view options or a factory bound to the module's ambient services. */
+    readonly options?: TreeViewOptionsLike | ((injected: Injected<TUses>) => TreeViewOptionsLike);
   }): void;
 }
 
@@ -897,15 +900,18 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
         id: string;
         inject?: ServiceMap;
         resolveProvider: (injected: Readonly<Record<string, unknown>>) => unknown;
-        options?: TreeViewOptionsLike;
+        options?: TreeViewOptionsLike | NonNullable<TreeViewDefinition['resolveOptions']>;
       }): void {
         treeViews.push({
           id: definition.id,
           dependencies: withAmbient(ambient, definition.inject, `Tree view "${definition.id}"`, id),
           resolveProvider: definition.resolveProvider,
-          // Snapshot of the option bag; the drop handler inside it stays
-          // opaque and untouched.
-          options: frozenCopy(definition.options ?? {}),
+          options: frozenCopy(
+            typeof definition.options === 'function' ? {} : (definition.options ?? {})
+          ),
+          ...(typeof definition.options === 'function'
+            ? { resolveOptions: definition.options }
+            : {}),
           moduleId: id,
         });
       },

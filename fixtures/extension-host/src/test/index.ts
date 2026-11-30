@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import * as vscode from 'vscode';
 
+import { createVSCodeEnvironmentCapability } from '../../../../dist/vscode/foundation/environment.js';
 import { mark } from '../markers.js';
 
 /**
@@ -16,6 +17,25 @@ export async function run(): Promise<void> {
 
   await extension.activate();
   assert.equal(extension.isActive, true, 'extension did not activate');
+  assert.equal(createVSCodeEnvironmentCapability().read().runtime, 'node');
+
+  const document = await vscode.workspace.openTextDocument({ content: '' });
+  const editor = await vscode.window.showTextDocument(document);
+  assert.equal(await vscode.commands.executeCommand('extKitFixture.groupedEdit'), true);
+  assert.equal(document.getText(), 'kit');
+  // The next edit opens no boundary of its own. One undo must still leave
+  // the earlier pipeline intact even though its final stage had no edits.
+  assert.equal(
+    await editor.edit((edit) => edit.insert(document.positionAt(3), '!'), {
+      undoStopBefore: false,
+      undoStopAfter: true,
+    }),
+    true
+  );
+  await vscode.commands.executeCommand('undo');
+  assert.equal(document.getText(), 'kit', 'undo also removed the preceding grouped edit');
+  await vscode.commands.executeCommand('undo');
+  assert.equal(document.getText(), '');
 
   // The framework registered this through the real capability, and the handler's
   // return value has to survive the real executeCommand round trip.

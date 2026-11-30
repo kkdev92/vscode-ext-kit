@@ -13,6 +13,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "extKitFixture.groupedEdit",
+        "title": "Grouped Edit",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.probe",
         "title": "Probe",
         "category": "Ext Kit Fixture"

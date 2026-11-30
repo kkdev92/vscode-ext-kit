@@ -69,10 +69,16 @@ export function wrapActive(editor: vscode.TextEditor): ActiveTextEditor {
     // it as opaque and later adapters must hand the same platform value back.
     uri: document.uri,
     languageId: document.languageId,
-    lineCount: document.lineCount,
+    get lineCount(): number {
+      return document.lineCount;
+    },
 
     get selections(): readonly TextRange[] {
       return editor.selections.map(fromRange);
+    },
+    get cursor(): TextPosition | undefined {
+      const active = editor.selections[0]?.active;
+      return active === undefined ? undefined : { line: active.line, character: active.character };
     },
 
     getText: (range) => document.getText(range === undefined ? undefined : toRange(range)),
@@ -90,12 +96,7 @@ export function wrapActive(editor: vscode.TextEditor): ActiveTextEditor {
     },
 
     applyEdits(edits: readonly TextEdit[], options?: TextEditOptions): Promise<boolean> {
-      // An empty batch that asks for a boundary is a boundary request: VS Code
-      // places the stop even though the edit itself changes nothing, and that
-      // is how a run of batches closes its undo step after the fact. Without an
-      // explicit stop there is genuinely nothing to do, and calling `edit` for
-      // it would place the default stops on both sides of a no-op.
-      if (edits.length === 0 && options?.undoStop === undefined) {
+      if (edits.length === 0 && (options?.undoStop === undefined || options.undoStop === 'none')) {
         return Promise.resolve(true);
       }
       // One call: VS Code resolves every replacement against the document as it
@@ -108,6 +109,12 @@ export function wrapActive(editor: vscode.TextEditor): ActiveTextEditor {
       return Promise.resolve(
         editor.edit(
           (builder) => {
+            // VS Code drops empty builders before forwarding the undo flags.
+            // An empty replacement reaches the undo stack without changing text.
+            if (edits.length === 0) {
+              const start = new vscode.Position(0, 0);
+              builder.replace(new vscode.Range(start, start), '');
+            }
             for (const edit of edits) {
               builder.replace(toRange(edit.range), edit.text);
             }

@@ -105,6 +105,25 @@ describe('runtimePreflight', () => {
       expect(issues[0]?.severity).toBe('error');
     });
 
+    it('accepts Node modules in a Codespace accessed from a web UI', () => {
+      const host = environment({ uiKind: 'web', runtime: 'node', remoteName: 'codespaces' });
+      expect(
+        runtimePreflight(planWith({ compatibility: ModuleCompatibility.WorkspaceNode }), host)
+      ).toEqual([]);
+      expect(runtimePreflight(planWith({}), host)).toEqual([]);
+    });
+
+    it('checks Node compatibility in a web worker even on desktop', () => {
+      const host = environment({ uiKind: 'desktop', runtime: 'webworker' });
+      expect(
+        runtimePreflight(planWith({ compatibility: ModuleCompatibility.WorkspaceNode }), host)[0]
+          ?.code
+      ).toBe('NODE_MODULE_IN_WEB_HOST');
+      expect(runtimePreflight(planWith({}), host)[0]?.code).toBe(
+        'COMPATIBILITY_UNSPECIFIED_IN_WEB_HOST'
+      );
+    });
+
     it('accepts satisfied requirements', () => {
       expect(
         runtimePreflight(

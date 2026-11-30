@@ -269,15 +269,17 @@ export function createTypedStorage<T>(
    * value; with it, the last write wins in call order.
    */
   let writeQueue: Promise<unknown> = Promise.resolve();
+  let pendingWrites = 0;
+  const writeFinished = (): void => {
+    pendingWrites--;
+  };
   // `PromiseLike` because `MementoLike.update` returns VS Code's `Thenable`.
   const enqueue = <R>(work: () => PromiseLike<R>): Promise<R> => {
+    pendingWrites++;
     const next = writeQueue.then(work, work);
     // The chain must not become a rejected promise, or every later write in the
     // queue would be skipped. Failures still reach the caller through `next`.
-    writeQueue = next.then(
-      () => undefined,
-      () => undefined
-    );
+    writeQueue = next.then(writeFinished, writeFinished);
     return next;
   };
 
@@ -357,7 +359,11 @@ export function createTypedStorage<T>(
     }
 
     const movedFromLegacy = stored.from !== key;
-    if (migrated || movedFromLegacy) {
+    // A synchronous read sees the last persisted value. While a write is
+    // outstanding, scheduling that snapshot for write-back could overwrite an
+    // explicit set or resurrect a delete. If the write fails, the next read
+    // can retry the migration from the surviving data.
+    if ((migrated || movedFromLegacy) && pendingWrites === 0) {
       const persisted: StorageEnvelope<T> = { v: version, value: value as T };
       if (envelope.expiresAt !== undefined) {
         persisted.expiresAt = envelope.expiresAt;

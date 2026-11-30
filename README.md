@@ -233,7 +233,7 @@ Every ability is reached through a declaration or an injected token.
 | `module.storage.add` / `module.secrets.add`          | a `defineStorage` / `defineSecret`                              |
 | `module.fileWatchers.add`                            | a debounced, batched watcher                                    |
 | `module.statusBar.add` / `module.languageStatus.add` | a declared UI item                                              |
-| `module.treeViews.add`                               | a tree view, from a `BaseTreeDataProvider`                      |
+| `module.treeViews.add`                               | a tree view with static or dependency-injected options          |
 | `module.webviews.addView` / `.restorePanel`          | a webview view, or a panel restorer                             |
 | `module.raw.register`                                | any VS Code API with no model here, still owned and rolled back |
 
@@ -259,6 +259,10 @@ Every ability is reached through a declaration or an injected token.
 handler's `context` without being declared — they resolve the same tokens an
 `inject` would. `context` also carries `id`, `logger`, `signal`, `progress`
 (`run` and weighted `steps`), `resources` and `services`.
+
+Cursor operations such as `editors.active?.insertAtCursor(text)` follow the
+active end of the selection in either direction. Custom editor adapters can
+expose that position through `ActiveTextEditor.cursor`.
 
 Values you pass around: `ok` `err` `unwrap` `mapResult` and the `s.*` schema
 builders; `FrameworkError` with `userError` / `validationError` / `classifyError`
@@ -364,6 +368,10 @@ happens later, in a hosted service or a handler.
 
 **Preflight is not a linter.** It runs inside `defineExtension`, at module import
 time, and refuses to produce a plan it cannot run.
+At activation, runtime preflight also checks where modules execute. A
+`workspace-node` module can run in a Codespace opened in a browser. A web
+worker cannot load it, even on desktop. Custom environments can set
+`HostEnvironment.runtime` to `node` or `webworker` independently of `uiKind`.
 
 **Every unit of work is an operation.** A command invocation, a watcher batch:
 each gets an id, a logger, a combined `AbortSignal`, a progress session and a

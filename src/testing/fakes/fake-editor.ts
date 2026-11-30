@@ -144,7 +144,10 @@ export function createFakeEditor(): FakeEditor {
       return buildLineStartOffsets(document.text).length;
     },
     get selections(): readonly TextRange[] {
-      return document.selections;
+      return document.selections.map(ordered);
+    },
+    get cursor(): TextPosition | undefined {
+      return document.selections[0]?.end;
     },
 
     getText(range): string {
@@ -213,7 +216,7 @@ export function createFakeEditor(): FakeEditor {
 
     select(selections): void {
       if (selections.length > 0) {
-        document.selections = selections.map(ordered);
+        document.selections = [...selections];
       }
     },
 
@@ -246,9 +249,7 @@ export function createFakeEditor(): FakeEditor {
         text: options.text,
         uri: fakeDocumentUri(options.uri ?? 'file:/workspace/sample.ts'),
         languageId: options.languageId ?? 'typescript',
-        selections: (options.selections ?? [{ start: position(0, 0), end: position(0, 0) }]).map(
-          ordered
-        ),
+        selections: [...(options.selections ?? [{ start: position(0, 0), end: position(0, 0) }])],
       };
     },
 

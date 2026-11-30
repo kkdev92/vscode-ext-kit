@@ -304,6 +304,8 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
   const nonEmptySelections = (): readonly TextRange[] =>
     active.selections.filter((selection) => !isEmptyRange(selection));
 
+  const cursor = (): TextPosition | undefined => active.cursor ?? active.selections[0]?.start;
+
   const editor: ActiveEditor = {
     get languageId(): string {
       return active.languageId;
@@ -335,8 +337,8 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
     },
 
     currentLine(): string {
-      const primary = active.selections[0];
-      return primary === undefined ? '' : editor.line(primary.start.line);
+      const position = cursor();
+      return position === undefined ? '' : editor.line(position.line);
     },
 
     edit: (edits, options) => active.applyEdits(edits, options),
@@ -364,50 +366,44 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
       // out to have nothing to do, the step is closed afterwards by an empty
       // batch carrying only the boundary.
       const finalIndex = stages.length - 1;
-      let opened = false;
-      let closed = false;
-      let refused = false;
+      let stepOpen = false;
+      let accepted = true;
+      try {
+        for (const [index, stage] of stages.entries()) {
+          const edits = await stage(editor);
+          if (edits.length === 0) {
+            continue;
+          }
 
-      for (const [index, stage] of stages.entries()) {
-        const edits = await stage(editor);
-        if (edits.length === 0) {
-          continue;
+          const isFinal = index === finalIndex;
+          accepted = await active.applyEdits(edits, {
+            undoStop: isFinal ? (stepOpen ? 'after' : 'both') : stepOpen ? 'none' : 'before',
+          });
+          if (!accepted) break;
+          stepOpen = !isFinal;
         }
-
-        const isFinal = index === finalIndex;
-        const accepted = await active.applyEdits(edits, {
-          undoStop: isFinal ? (opened ? 'after' : 'both') : opened ? 'none' : 'before',
-        });
-        opened = true;
-        closed = isFinal;
-        if (!accepted) {
-          // Stop at the first refusal: continuing would apply later stages to a
-          // document the earlier ones never changed. Whatever did land still
-          // needs its step closed, which happens below.
-          refused = true;
-          break;
+      } catch (error) {
+        if (stepOpen) {
+          try {
+            await active.applyEdits([], { undoStop: 'after' });
+          } catch {
+            // Preserve the stage or edit failure if the editor has since closed.
+          }
         }
+        throw error;
       }
-
-      if (opened && !closed) {
-        // Left open, the user's next edit would join this step, and one undo
-        // would take back more than this call ever did.
-        await active.applyEdits([], { undoStop: 'after' });
-      }
-      // Nothing opened means every stage declined, which is not a failure.
-      return !refused;
+      if (stepOpen && !(await active.applyEdits([], { undoStop: 'after' }))) return false;
+      return accepted;
     },
 
     replace: (range, text) => active.applyEdits([{ range, text }]),
 
     insertAtCursor(text): Promise<boolean> {
-      const primary = active.selections[0];
-      if (primary === undefined) {
+      const position = cursor();
+      if (position === undefined) {
         return Promise.resolve(false);
       }
-      // An insert is a replacement of the empty range at the cursor.
-      const cursor = { start: primary.start, end: primary.start };
-      return active.applyEdits([{ range: cursor, text }]);
+      return active.applyEdits([{ range: { start: position, end: position }, text }]);
     },
 
     transformSelection(transform): Promise<boolean> {
@@ -450,11 +446,11 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
     },
 
     selectWord(pattern): boolean {
-      const primary = active.selections[0];
-      if (primary === undefined) {
+      const position = cursor();
+      if (position === undefined) {
         return false;
       }
-      const range = active.wordRangeAt(primary.start, pattern);
+      const range = active.wordRangeAt(position, pattern);
       if (range === undefined) {
         return false;
       }

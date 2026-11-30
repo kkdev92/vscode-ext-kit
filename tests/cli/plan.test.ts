@@ -85,9 +85,22 @@ describe.skipIf(!built)('vscode-ext-kit plan', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('digraph plan {');
-    expect(result.stdout).toContain('subgraph "cluster_projects"');
-    expect(result.stdout).toContain('"sample.refresh" -> "sample.clock" [style=dashed];');
+    expect(result.stdout).toContain('subgraph "cluster_module_projects"');
+    expect(result.stdout).toContain('"cmd_sample_refresh" -> "svc_sample_clock" [style=dashed];');
   });
+
+  it.each(['mermaid', 'dot'])(
+    'keeps distinct registrations and their dependencies in %s',
+    (format) => {
+      const result = run('plan', fixture('graph-plan.mjs'), '--format', format);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('svc_quick_history_2');
+      expect(result.stdout).toContain('treeview_quick_history');
+      expect(result.stdout).toContain('settings:quick');
+      expect(result.stdout).toMatch(/treeview_quick_history"? (?:-\.->|->) "?svc_quick_history\b/u);
+      expect(result.stdout).toMatch(/svc_quick_history"? (?:-->|->) "?svc_settings_quick\b/u);
+    }
+  );
 
   it('exits 1 on --check when preflight rejects the plan, naming every problem', () => {
     const result = run('plan', fixture('broken-plan.mjs'), '--kit', kit, '--check');

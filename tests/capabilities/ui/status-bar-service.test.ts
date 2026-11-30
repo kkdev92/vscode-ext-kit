@@ -92,6 +92,20 @@ describe('StatusBarService', () => {
     expect(statusBar.items[0]?.visible).toBe(false);
   });
 
+  it('keeps a repeated message visible for its new duration when the first handle is disposed', () => {
+    vi.useFakeTimers();
+    const statusBar = createFakeStatusBar();
+    const service = createStatusBarService(statusBar);
+    const earlier = service.flash('Copied', 1000);
+    vi.advanceTimersByTime(900);
+    service.flash('Copied', 2000);
+    earlier.dispose();
+    vi.advanceTimersByTime(1999);
+    expect(statusBar.items[0]?.visible).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(statusBar.items[0]?.visible).toBe(false);
+  });
+
   it('disposes the item and cancels a pending message', () => {
     vi.useFakeTimers();
     const statusBar = createFakeStatusBar();

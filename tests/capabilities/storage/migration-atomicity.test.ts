@@ -104,6 +104,40 @@ describe('legacy-key migration atomicity', () => {
     expect(state.entries.get('new')).toEqual({ v: 1, value: 'explicit' });
   });
 
+  it('does not write back a stale history snapshot read while a set is pending', async () => {
+    const state = faultyMemento();
+    state.entries.set('history', { v: 1, value: ['old'] });
+    const storage = createTypedStorage<string[]>(state, 'history', {
+      defaultValue: [],
+      version: 2,
+    });
+
+    const writing = storage.set(['new', 'old']);
+    expect(storage.get()).toEqual(['old']);
+    await writing;
+    await flushWrites();
+
+    expect(storage.get()).toEqual(['new', 'old']);
+    expect(state.writes).toEqual(['history']);
+  });
+
+  it('does not restore a legacy key read while a delete is pending', async () => {
+    const state = faultyMemento();
+    state.entries.set('old', { v: 1, value: 'legacy' });
+    const storage = createTypedStorage(state, 'new', {
+      defaultValue: 'default',
+      legacyKeys: ['old'],
+    });
+
+    const clearing = storage.delete();
+    expect(storage.get()).toBe('legacy');
+    await clearing;
+    await flushWrites();
+
+    expect(storage.has()).toBe(false);
+    expect(state.entries.size).toBe(0);
+  });
+
   it('does not resurrect a deleted value from an un-migrated legacy key', async () => {
     const state = faultyMemento();
     state.entries.set('old', { v: 1, value: 'legacy' });

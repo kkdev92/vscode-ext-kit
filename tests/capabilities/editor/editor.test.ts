@@ -366,6 +366,32 @@ describe('editStages', () => {
     expect(capability._text()).toBe('aaa bbb');
   });
 
+  it('closes accepted edits after a later stage rejects', async () => {
+    const { editor, capability } = open('a');
+    const failure = new Error('invalid transform input');
+    await expect(
+      editor.editStages([
+        () => [{ range: span(0, 0, 0, 1), text: 'b' }],
+        () => Promise.reject(failure),
+      ])
+    ).rejects.toBe(failure);
+    expect(capability.undoStops).toEqual(['before', 'after']);
+  });
+
+  it('closes accepted edits when the final edit is refused', async () => {
+    const { editor, capability } = open('a');
+    await expect(
+      editor.editStages([
+        () => [{ range: span(0, 0, 0, 1), text: 'b' }],
+        () => {
+          capability._refuseNextEdit();
+          return [{ range: span(0, 0, 0, 1), text: 'c' }];
+        },
+      ])
+    ).resolves.toBe(false);
+    expect(capability.undoStops).toEqual(['before', 'after']);
+  });
+
   it('skips a stage with nothing to do without breaking the grouping', async () => {
     const { editor, capability } = open('aaa bbb');
 

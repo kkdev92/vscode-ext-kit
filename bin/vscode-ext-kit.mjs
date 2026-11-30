@@ -30,6 +30,7 @@ import { createRequire, register } from 'node:module';
 import { relative, resolve as resolvePath } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderPlanDiagram } from './plan-diagram.mjs';
 
 const EXIT_OK = 0;
 // Preflight rejected the plan, or the manifest disagrees with it: one code for
@@ -54,7 +55,7 @@ options for both
 
 plan
   --format <fmt>       json (default) | mermaid | dot
-  --check              print nothing on success; exit 1 listing every problem
+  --check              print a summary on success; exit 1 listing every problem
                        preflight found
 
 manifest
@@ -231,147 +232,6 @@ async function loadKit(kitPath, subpath, expected) {
 }
 
 // --- output ---------------------------------------------------------------
-/** A Mermaid/DOT-safe node id. */
-const nodeId = (prefix, text) => `${prefix}_${text.replace(/[^A-Za-z0-9_]/g, '_')}`;
-const quote = (text) => text.replace(/"/g, '#quot;');
-
-/**
- * Modules as subgraphs; services, commands, hosted services, watchers and
- * views inside them; dependency edges between them. Framework services that
- * something depends on appear in their own subgraph, so an edge never points
- * at nothing.
- */
-function toMermaid(description) {
-  const lines = ['flowchart LR'];
-  const edges = [];
-  const frameworkUsed = new Set();
-  const framework = new Set(description.frameworkServices);
-  const service = (token) => nodeId('svc', token);
-  const dependsOn = (from, dependencies, style) => {
-    for (const token of Object.values(dependencies)) {
-      if (framework.has(token)) {
-        frameworkUsed.add(token);
-      }
-      edges.push(`  ${from} ${style} ${service(token)}`);
-    }
-  };
-
-  for (const module of description.modules) {
-    lines.push(`  subgraph ${nodeId('module', module.id)}["${quote(module.id)}"]`);
-    for (const entry of description.services.filter((s) => s.moduleId === module.id)) {
-      lines.push(
-        `    ${service(entry.token)}["${quote(entry.token)}<br/><i>${entry.lifetime}</i>"]`
-      );
-      dependsOn(service(entry.token), entry.dependencies, '-->');
-    }
-    for (const entry of description.commands.filter((c) => c.moduleId === module.id)) {
-      const id = nodeId('cmd', entry.id);
-      lines.push(
-        `    ${id}(["${entry.textEditor ? 'editor command' : 'command'}<br/>${quote(entry.id)}"])`
-      );
-      dependsOn(id, entry.dependencies, '-.->');
-    }
-    for (const entry of description.hostedServices.filter((h) => h.moduleId === module.id)) {
-      const id = nodeId('hosted', entry.id);
-      lines.push(`    ${id}[["hosted service<br/>${quote(entry.id)}"]]`);
-      dependsOn(id, entry.dependencies, '-.->');
-    }
-    for (const entry of description.fileWatchers.filter((w) => w.moduleId === module.id)) {
-      const id = nodeId('watch', entry.id);
-      lines.push(`    ${id}>"watcher<br/>${quote(entry.id)}"]`);
-      dependsOn(id, entry.dependencies, '-.->');
-    }
-    for (const [kind, list] of [
-      ['tree view', description.treeViews],
-      ['webview', description.webviewViews],
-      ['panel restorer', description.webviewSerializers],
-      ['raw', description.rawRegistrations],
-    ]) {
-      for (const entry of list.filter((v) => v.moduleId === module.id)) {
-        const id = nodeId(kind.replace(/\s/g, ''), entry.id);
-        lines.push(`    ${id}[/"${kind}<br/>${quote(entry.id)}"/]`);
-        dependsOn(id, entry.dependencies, '-.->');
-      }
-    }
-    lines.push('  end');
-  }
-
-  if (frameworkUsed.size > 0) {
-    lines.push('  subgraph framework["framework services"]');
-    for (const token of frameworkUsed) {
-      lines.push(`    ${service(token)}["${quote(token)}"]`);
-    }
-    lines.push('  end');
-  }
-
-  return [...lines, ...edges].join('\n') + '\n';
-}
-
-/** The same graph for Graphviz. */
-function toDot(description) {
-  const lines = ['digraph plan {', '  rankdir=LR;', '  node [shape=box, fontname="Helvetica"];'];
-  const edges = [];
-  const frameworkUsed = new Set();
-  const framework = new Set(description.frameworkServices);
-  const dependsOn = (from, dependencies, style) => {
-    for (const token of Object.values(dependencies)) {
-      if (framework.has(token)) {
-        frameworkUsed.add(token);
-      }
-      edges.push(`  "${from}" -> "${token}"${style};`);
-    }
-  };
-
-  for (const module of description.modules) {
-    lines.push(`  subgraph "cluster_${module.id}" {`, `    label="${module.id}";`);
-    for (const entry of description.services.filter((s) => s.moduleId === module.id)) {
-      lines.push(`    "${entry.token}" [label="${entry.token}\\n${entry.lifetime}"];`);
-      dependsOn(entry.token, entry.dependencies, '');
-    }
-    const declared = [
-      ...description.commands
-        .filter((c) => c.moduleId === module.id)
-        .map((c) => [c.id, c.textEditor ? 'editor command' : 'command', c.dependencies]),
-      ...description.hostedServices
-        .filter((h) => h.moduleId === module.id)
-        .map((h) => [h.id, 'hosted service', h.dependencies]),
-      ...description.fileWatchers
-        .filter((w) => w.moduleId === module.id)
-        .map((w) => [w.id, 'watcher', w.dependencies]),
-      ...description.treeViews
-        .filter((v) => v.moduleId === module.id)
-        .map((v) => [v.id, 'tree view', v.dependencies]),
-      ...description.webviewViews
-        .filter((v) => v.moduleId === module.id)
-        .map((v) => [v.id, 'webview', v.dependencies]),
-      ...description.webviewSerializers
-        .filter((v) => v.moduleId === module.id)
-        .map((v) => [v.id, 'panel restorer', v.dependencies]),
-      ...description.rawRegistrations
-        .filter((v) => v.moduleId === module.id)
-        .map((v) => [v.id, 'raw', v.dependencies]),
-    ];
-    for (const [id, kind, dependencies] of declared) {
-      lines.push(`    "${id}" [shape=ellipse, label="${kind}\\n${id}"];`);
-      dependsOn(id, dependencies, ' [style=dashed]');
-    }
-    lines.push('  }');
-  }
-
-  if (frameworkUsed.size > 0) {
-    lines.push(
-      '  subgraph "cluster_framework" {',
-      '    label="framework services";',
-      '    style=dashed;'
-    );
-    for (const token of frameworkUsed) {
-      lines.push(`    "${token}";`);
-    }
-    lines.push('  }');
-  }
-
-  return [...lines, ...edges, '}'].join('\n') + '\n';
-}
 
 /** One line per problem, the way a compiler reports. */
 function formatProblems(problems) {
@@ -582,11 +442,9 @@ async function main(argv) {
   }
 
   const output =
-    format === 'mermaid'
-      ? toMermaid(description)
-      : format === 'dot'
-        ? toDot(description)
-        : `${JSON.stringify(description, null, 2)}\n`;
+    format === 'json'
+      ? `${JSON.stringify(description, null, 2)}\n`
+      : renderPlanDiagram(plan, format);
   process.stdout.write(output);
   return EXIT_OK;
 }

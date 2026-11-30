@@ -764,6 +764,10 @@ export const viewsModule = defineModule('views', (module): undefined => {
 
 A tree provider is plain logic — no `vscode` import — so it is testable on its
 own, and the adapter turns each row's plain data into the platform's `TreeItem`.
+A view's `options` can also be a function. The host passes it the same services
+as `resolveProvider` once per activation. For example, a favorites tree can use
+`options: ({ favorites }) => ({ dragAndDrop: favorites.dragAndDrop })` to route
+drops to the provider that owns this view's ordering.
 A webview view is registered at activation and resolved lazily; a panel comes
 from the injected service, which the container owns, so a panel still open at
 shutdown closes with everything else.

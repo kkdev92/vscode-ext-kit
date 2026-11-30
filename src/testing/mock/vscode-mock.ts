@@ -463,6 +463,16 @@ export class MarkdownString {
     this.value += text;
     return this;
   }
+
+  appendCodeblock(value: string, language = ''): MarkdownString {
+    let size = 3;
+    for (const [prefix] of value.matchAll(/^ {0,3}`{3,}/gm)) {
+      size = Math.max(size, prefix.trimStart().length + 1);
+    }
+    const fence = '`'.repeat(size);
+    this.value += `\n${fence}${language}\n${value}\n${fence}\n`;
+    return this;
+  }
 }
 
 /** In-memory drag payload with string conversion; file payloads are unsupported. */
@@ -1642,6 +1652,12 @@ function createMockWorkspaceNamespace(framework: MockFrameworkLike) {
     // is what makes the callback see a trusted workspace.
     onDidGrantWorkspaceTrust: fn((_listener: () => void) => ({ dispose: fn() })),
     getWorkspaceFolder: fn((_uri: vscode.Uri) => undefined as vscode.WorkspaceFolder | undefined),
+    // A test supplies the matching URIs its scenario needs. No workspace is
+    // mounted by the mock, so the default search is empty.
+    findFiles: fn<
+      Parameters<typeof vscode.workspace.findFiles>,
+      Thenable<Pick<vscode.Uri, 'scheme' | 'fsPath' | 'path' | 'toString'>[]>
+    >().mockResolvedValue([]),
     /** Simplified: returns `pathOrUri` itself for a string, or `.fsPath` for a Uri. */
     asRelativePath: fn(
       (pathOrUri: string | vscode.Uri, _includeWorkspaceFolder?: boolean): string =>
