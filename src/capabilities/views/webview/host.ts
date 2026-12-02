@@ -158,7 +158,11 @@ function renderTemplate(
     toWebviewUri(path.trim())
   );
   return withUris.replace(PLACEHOLDER, (whole, raw: string | undefined, key: string) => {
-    const value = variables[key.trim()];
+    // Own keys only. A plain lookup also finds what every object inherits, so
+    // `{{constructor}}` or `{{toString}}` in a template would be handed a
+    // function instead of being left in place like any other unknown name.
+    const name = key.trim();
+    const value = Object.hasOwn(variables, name) ? variables[name] : undefined;
     if (value === undefined) {
       return whole;
     }

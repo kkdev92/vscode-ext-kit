@@ -47,6 +47,9 @@ case.
   `false`, changing nothing, when an id they are given is in use elsewhere in
   the tree or appears twice among the items; before, the new row took over the
   index entry of the first.
+- A template placeholder named after a property every object inherits, such as
+  `{{constructor}}`, is left in place like any other unknown name.
+  `setHtmlFromTemplate` rejected with a `TypeError` on it.
 
 ## [7.3.0] - 2026-12-03
 

@@ -111,6 +111,21 @@ describe('rendering a template', () => {
     expect(capability.panels[0]?.html).toBe('<p>{{missing}}</p>');
   });
 
+  // `{{constructor}}` and `{{toString}}` name things every object inherits.
+  // Only a variable the caller actually passed may fill a placeholder.
+  it('leaves a placeholder named after an inherited property in place', async () => {
+    const capability = createFakeWebviews();
+    capability._addFile('media/panel.html', '<p>{{constructor}} {{raw:toString}} {{title}}</p>');
+    const panel = createWebviewService(capability).openPanel({
+      viewType: 'sample.preview',
+      title: 'Preview',
+    });
+
+    await panel.setHtmlFromTemplate('media/panel.html', { title: 'T' });
+
+    expect(capability.panels[0]?.html).toBe('<p>{{constructor}} {{raw:toString}} T</p>');
+  });
+
   it('does not expand a placeholder that came from a value', async () => {
     const { capability, open } = service();
     capability._addFile('media/panel.html', '{{first}}|{{second}}');
