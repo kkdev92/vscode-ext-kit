@@ -289,6 +289,57 @@ describe('panel restoration', () => {
     expect(host.webviews.serializers[0]?.registered).toBe(false);
   });
 
+  it('closes a restored panel channel when the user closes the tab', async () => {
+    const channels: ManagedWebviewPanel['rpc'][] = [];
+    const module = defineModule('preview', (builder): undefined => {
+      builder.webviews.restorePanel<ManagedWebviewPanel, unknown>({
+        viewType: 'sample.preview',
+        restore: (panel) => {
+          channels.push(panel.rpc);
+        },
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+    await host.start();
+    const restored = await host.webviews.serializers[0]?._restore(undefined);
+    // A request in flight when the tab closes must not hang forever.
+    const stranded = channels[0]?.request('anything', undefined);
+
+    restored?._close();
+
+    await expect(stranded).rejects.toThrow(/disposed/);
+    await expect(channels[0]?.request('anything', undefined)).rejects.toThrow(/disposed/);
+
+    await host.stop();
+  });
+
+  it('closes a restored panel channel still open when the application stops', async () => {
+    const channels: ManagedWebviewPanel['rpc'][] = [];
+    const module = defineModule('preview', (builder): undefined => {
+      builder.webviews.restorePanel<ManagedWebviewPanel, unknown>({
+        viewType: 'sample.preview',
+        restore: (panel) => {
+          channels.push(panel.rpc);
+        },
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+    await host.start();
+    await host.webviews.serializers[0]?._restore(undefined);
+
+    // The platform owns a restored panel, so nothing fires `onDidDispose` for
+    // one that outlives the application.
+    await host.stop();
+
+    await expect(channels[0]?.request('anything', undefined)).rejects.toThrow(/disposed/);
+  });
+
   it('rejects two restorers for the same view type', () => {
     const first = defineModule('a', (builder): undefined => {
       builder.webviews.restorePanel({ viewType: 'same', restore: () => undefined });

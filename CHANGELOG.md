@@ -31,6 +31,10 @@ case.
 - A panel's `onDidChangeVisibility` fires only when the panel is shown or
   hidden. It also fired, with the same value, each time focus moved to or from
   the panel or the panel changed column.
+- The RPC channel of a webview panel restored after a window reload is closed
+  when the user closes the tab, and when the application stops with the panel
+  still open. It was left open: a request in flight stayed pending for good,
+  and a running handler was never told to stop.
 
 ## [7.3.0] - 2026-12-03
 

@@ -81,8 +81,8 @@ import { StatusBar, createStatusBarService } from '../../capabilities/ui/status-
 import {
   Webviews,
   createWebviewService,
-  manageWebviewSurface,
   panelControls,
+  trackWebviewSurfaces,
 } from '../../capabilities/views/webview/host.js';
 import { Localization, createLocalization } from '../../capabilities/l10n/localization.js';
 import { QuickInput, createQuickInputService } from '../../capabilities/ui/quick-input-service.js';
@@ -938,17 +938,11 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // back. So this covers the paths that retire the pane rather than a
             // leak you can watch accumulate, and the fixture reports which of
             // the two a given version does.
-            const live = new Set<{ disposeOnce(): void }>();
+            const surfaces = trackWebviewSurfaces(capability);
             const handle = capability.registerViewProvider(
               view.id,
               async (surface) => {
-                const managed = manageWebviewSurface(capability, surface);
-                live.add(managed);
-                surface.onDidDispose(() => {
-                  live.delete(managed);
-                  managed.disposeOnce();
-                });
-                await view.resolve(managed, injected);
+                await view.resolve(surfaces.manage(surface), injected);
               },
               view.options
             );
@@ -956,10 +950,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // Whatever is still on screen when the module unbinds: the platform
             // will not fire `onDidDispose` for a view that outlives us.
             moduleRegistrations.defer(() => {
-              for (const managed of [...live]) {
-                managed.disposeOnce();
-              }
-              live.clear();
+              surfaces.disposeAll();
             });
           }
 
@@ -974,9 +965,14 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // Restorer dependencies are resolved once with the Module, not once
             // per restored panel.
             const injected = resolveInjected(serializer.dependencies, activeContainer);
+            // A restored panel's channel is owned the way a view incarnation's
+            // is: closed when the user closes the tab, and closed with the
+            // module for a panel still open then. The panel itself belongs to
+            // the platform, which brought it back, and is left open.
+            const surfaces = trackWebviewSurfaces(capability);
             moduleRegistrations.own(
               capability.registerPanelSerializer(serializer.viewType, async (surface, state) => {
-                const managed = manageWebviewSurface(capability, surface);
+                const managed = surfaces.manage(surface);
                 await serializer.restore(
                   { ...managed, ...panelControls(surface) },
                   state,
@@ -984,6 +980,9 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
                 );
               })
             );
+            moduleRegistrations.defer(() => {
+              surfaces.disposeAll();
+            });
           }
 
           for (const view of module.treeViews) {
