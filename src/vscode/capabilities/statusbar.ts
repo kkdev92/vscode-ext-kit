@@ -9,6 +9,7 @@ import type {
   StatusBarItemFields,
   StatusBarItemHandle,
 } from '../../foundation/platform/ports.js';
+import { toNativeTooltip } from './markdown.js';
 
 function applyFields(item: vscode.StatusBarItem, fields: StatusBarItemFields): void {
   // Patch semantics: omitted fields retain their native value. Do not replace
@@ -18,10 +19,10 @@ function applyFields(item: vscode.StatusBarItem, fields: StatusBarItemFields): v
     item.text = fields.text;
   }
   if (fields.tooltip !== undefined) {
-    // A real MarkdownString satisfies the structural tooltip type and must
-    // reach VS Code untouched; the cast puts the type back after the port
-    // erased it.
-    item.tooltip = fields.tooltip as string | vscode.MarkdownString;
+    // A real MarkdownString reaches VS Code untouched. The port's plain
+    // `{ value }` form is rebuilt as one, because VS Code shows an empty
+    // tooltip for any other object.
+    item.tooltip = toNativeTooltip(fields.tooltip);
   }
   if (fields.command !== undefined) {
     item.command = fields.command as string | vscode.Command;
