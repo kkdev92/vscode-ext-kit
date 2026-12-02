@@ -40,6 +40,13 @@ case.
   loading), as VS Code's own picker does. They used to close: `pickOne`
   resolved `undefined` as if cancelled, and the wizard reported a cancellation
   and dropped the steps already answered.
+- `SimpleTreeDataProvider` keeps the `children` of a stored item in step with
+  the tree. The item `findItem` returns carried the children it was first
+  given, so a node moved by removing it and adding it back came back with
+  those, not with the ones it had. `addItem` and `setChildren` now return
+  `false`, changing nothing, when an id they are given is in use elsewhere in
+  the tree or appears twice among the items; before, the new row took over the
+  index entry of the first.
 
 ## [7.3.0] - 2026-12-03
 
