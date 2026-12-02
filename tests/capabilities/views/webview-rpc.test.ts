@@ -409,6 +409,87 @@ describe('webview RPC end to end', () => {
     });
   });
 
+  describe('a handler result that cannot be sent', () => {
+    /** A host endpoint that records what reached the wire. */
+    const createRecording = (send: (message: unknown) => unknown) => {
+      const sent: unknown[] = [];
+      let deliver: ((message: unknown) => void) | undefined;
+      const webview: WebviewLike = {
+        postMessage: (message) =>
+          new Promise<boolean>((resolve) => {
+            sent.push(send(message));
+            resolve(true);
+          }),
+        onDidReceiveMessage: (listener) => {
+          deliver = listener;
+          return { dispose: () => undefined };
+        },
+      };
+      return { rpc: createWebviewRpc(webview), sent, receive: (m: unknown) => deliver?.(m) };
+    };
+    const circular = (): unknown => {
+      const value: { self?: unknown } = {};
+      value.self = value;
+      return value;
+    };
+
+    // VS Code serialises a message with JSON.stringify inside an asynchronous
+    // postMessage, so a result that cannot be serialised rejects the post. The
+    // peer is still waiting for an answer to this request id.
+    it('answers with an error when the post rejects', async () => {
+      const { rpc, sent, receive } = createRecording(
+        (message) => JSON.parse(JSON.stringify(message)) as unknown
+      );
+      rpc.onRequest('loop', circular);
+
+      receive({ k: 'req', id: '7', method: 'loop', params: undefined });
+      await flush();
+      await flush();
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ k: 'res', id: '7', ok: false });
+      expect((sent[0] as { error: { message: string } }).error.message).toMatch(/circular/i);
+      rpc.dispose();
+    });
+
+    it('answers with an error when the post throws synchronously', async () => {
+      const sent: unknown[] = [];
+      let deliver: ((message: unknown) => void) | undefined;
+      const rpc = createWebviewRpc({
+        postMessage: (message) => {
+          sent.push(JSON.parse(JSON.stringify(message)) as unknown);
+          return Promise.resolve(true);
+        },
+        onDidReceiveMessage: (listener) => {
+          deliver = listener;
+          return { dispose: () => undefined };
+        },
+      });
+      rpc.onRequest('loop', circular);
+
+      deliver?.({ k: 'req', id: '8', method: 'loop', params: undefined });
+      await flush();
+      await flush();
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ k: 'res', id: '8', ok: false });
+      rpc.dispose();
+    });
+
+    it('still sends a result that can be serialised', async () => {
+      const { rpc, sent, receive } = createRecording(
+        (message) => JSON.parse(JSON.stringify(message)) as unknown
+      );
+      rpc.onRequest('fine', () => ({ value: 1 }));
+
+      receive({ k: 'req', id: '9', method: 'fine', params: undefined });
+      await flush();
+
+      expect(sent).toEqual([{ k: 'res', id: '9', ok: true, result: { value: 1 } }]);
+      rpc.dispose();
+    });
+  });
+
   it('does not leak a rejection when a fire-and-forget post fails', async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => {

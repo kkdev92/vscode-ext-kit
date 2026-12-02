@@ -50,6 +50,9 @@ case.
 - A template placeholder named after a property every object inherits, such as
   `{{constructor}}`, is left in place like any other unknown name.
   `setHtmlFromTemplate` rejected with a `TypeError` on it.
+- A webview request whose host handler returns a value that cannot be
+  serialised is answered with an error. The response was dropped, which left
+  the request pending until its timeout, or for good without one.
 
 ## [7.3.0] - 2026-12-03
 
