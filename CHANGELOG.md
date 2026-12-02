@@ -24,6 +24,10 @@ case.
   status bar item given the plain `{ value }` form showed an empty tooltip.
   Both adapters now hand VS Code a `MarkdownString`; one built by the extension
   goes through untouched, with its own settings.
+- A text editor command whose handler rejects no longer leaves an unhandled
+  rejection in the extension host. VS Code ignores what a text editor callback
+  returns, so nothing observed the promise. The failed operation is logged as
+  before.
 
 ## [7.3.0] - 2026-12-03
 
