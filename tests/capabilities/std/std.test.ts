@@ -214,6 +214,31 @@ describe('withTimeout', () => {
     await assertion;
   });
 
+  // "No time limit." A bare platform timer fires Infinity after 1 ms.
+  it('never times out when the budget is Infinity', async () => {
+    const work = new Promise<string>((resolve) => {
+      setTimeout(() => {
+        resolve('done');
+      }, 20);
+    });
+
+    await expect(withTimeout(work, Infinity)).resolves.toBe('done');
+  });
+
+  it('waits out a budget longer than a platform timer honours', async () => {
+    vi.useFakeTimers();
+    let outcome: unknown;
+    withTimeout(new Promise<number>(() => undefined), 2 ** 31 + 1000).catch((error: unknown) => {
+      outcome = error;
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(outcome).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(2 ** 31);
+    expect(outcome).toBeInstanceOf(TimeoutError);
+  });
+
   it('gives a function-form operation a signal that aborts on timeout', async () => {
     vi.useFakeTimers();
     let observed: AbortSignal | undefined;
@@ -477,6 +502,26 @@ describe('retry', () => {
     // Nobody is going to retry, so nobody is asked and nobody is told.
     expect(retryIf).not.toHaveBeenCalled();
     expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('waits out a backoff that grew past what a platform timer honours', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const fn = vi.fn(() => Promise.reject(new Error('fail')));
+
+    const pending = retry(fn, {
+      maxAttempts: 2,
+      delay: 2 ** 31 + 1000,
+      jitter: 'none',
+      signal: controller.signal,
+    }).catch((error: unknown) => error);
+
+    // A bare timer would have started the second attempt after 1 ms.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    controller.abort(new Error('stop now'));
+    await expect(pending).resolves.toMatchObject({ message: 'stop now' });
   });
 
   it('refuses to start when the signal is already aborted', async () => {

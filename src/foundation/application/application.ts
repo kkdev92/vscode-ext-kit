@@ -28,6 +28,8 @@ import type {
 } from '../hosted-services/definition.js';
 import { AsyncCallbackError, PreflightError, ScopeCleanupError } from '../internal/errors.js';
 import { claimRejection, isThenable } from '../internal/thenable.js';
+import { startTimer } from '../internal/timer.js';
+import type { TimerHandle } from '../internal/timer.js';
 import { createApplicationHost } from '../hosting/application-host.js';
 import type {
   ApplicationHost,
@@ -356,9 +358,9 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
     const pending = [...backgroundTasks];
     backgroundTasks.length = 0;
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: TimerHandle | undefined;
     const timeout = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => {
+      timer = startTimer(() => {
         resolve('timeout');
       }, remainingMs());
     });
@@ -372,9 +374,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         });
       }
     } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
+      timer?.cancel();
     }
   };
 

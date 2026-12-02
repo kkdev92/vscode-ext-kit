@@ -1,3 +1,4 @@
+import { startTimer } from '../internal/timer.js';
 import type { Logger } from '../logging/logger.js';
 import type { ServiceMap } from '../services/token.js';
 
@@ -82,8 +83,9 @@ export interface HostedServiceDefinition {
 /**
  * Resolves after `milliseconds`, or as soon as `signal` aborts.
  *
- * Always detaches its abort listener, so a long-lived application signal does
- * not accumulate one listener per loop iteration.
+ * `Infinity` waits for the signal alone, which is how a loop sleeps until the
+ * application stops. Always detaches its abort listener, so a long-lived
+ * application signal does not accumulate one listener per loop iteration.
  *
  * @example
  * ```ts
@@ -100,10 +102,10 @@ export function delayWithSignal(milliseconds: number, signal: AbortSignal): Prom
 
   return new Promise<void>((resolve) => {
     const onAbort = (): void => {
-      clearTimeout(timer);
+      timer.cancel();
       resolve();
     };
-    const timer = setTimeout(() => {
+    const timer = startTimer(() => {
       signal.removeEventListener('abort', onAbort);
       resolve();
     }, milliseconds);

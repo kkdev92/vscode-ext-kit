@@ -1,3 +1,5 @@
+import { startTimer } from '../../foundation/internal/timer.js';
+
 import { withTimeout } from './timing.js';
 
 /**
@@ -136,11 +138,11 @@ function sleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
 
   return new Promise<void>((resolve, reject) => {
     const onAbort = (): void => {
-      clearTimeout(timer);
+      timer.cancel();
       const reason: unknown = signal?.reason;
       reject(reason instanceof Error ? reason : new Error(String(reason)));
     };
-    const timer = setTimeout(() => {
+    const timer = startTimer(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
     }, milliseconds);

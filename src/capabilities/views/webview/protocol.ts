@@ -46,6 +46,11 @@ export interface WebviewRpcRequestOptions {
   /**
    * Convenience for a timeout-only abort; combined with `signal` if both are
    * given. Timeout uses the same cooperative peer cancellation path.
+   *
+   * Milliseconds. A fraction is rounded up, `Infinity` means no timeout, and a
+   * value past what a platform timer honours (2^31 - 1 ms, about 24.8 days)
+   * waits that long. A negative number or `NaN` rejects the request with a
+   * `RangeError`.
    */
   timeoutMs?: number;
 }
@@ -145,18 +150,48 @@ export function reviveError(error: SerializedError): Error {
   return revived;
 }
 
+/** The longest delay a platform timer honours: 2^31 - 1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * The signal that aborts after `timeoutMs`, or `undefined` for no timeout.
+ *
+ * `AbortSignal.timeout` wants a whole number of milliseconds within a platform
+ * limit. Handed anything else it throws (a fraction, `Infinity`) or expires
+ * after 1 ms (a value past 2^31 - 1), so the value is brought into that shape
+ * first rather than passed through.
+ *
+ * @throws RangeError for a negative number or `NaN`, which are mistakes rather
+ * than durations.
+ */
+function timeoutSignal(timeoutMs: number): AbortSignal | undefined {
+  if (Number.isNaN(timeoutMs) || timeoutMs < 0) {
+    throw new RangeError(
+      `timeoutMs must be zero or a positive number; received ${String(timeoutMs)}`
+    );
+  }
+  if (timeoutMs === Infinity) {
+    return undefined;
+  }
+  return AbortSignal.timeout(Math.min(Math.ceil(timeoutMs), MAX_TIMEOUT_MS));
+}
+
 /**
  * Folds an optional external signal and an optional timeout into the single
  * `AbortSignal` a request listens to, or `undefined` when neither was given.
  * Shared so the host and the client cancel with byte-identical semantics.
+ *
+ * @throws RangeError for a `timeoutMs` that is negative or `NaN`. Both `request`
+ * implementations turn that into a rejection.
  */
 export function combineRequestSignals(options?: WebviewRpcRequestOptions): AbortSignal | undefined {
   const signals: AbortSignal[] = [];
   if (options?.signal) {
     signals.push(options.signal);
   }
-  if (options?.timeoutMs !== undefined) {
-    signals.push(AbortSignal.timeout(options.timeoutMs));
+  const timeout = options?.timeoutMs === undefined ? undefined : timeoutSignal(options.timeoutMs);
+  if (timeout !== undefined) {
+    signals.push(timeout);
   }
   return signals.length === 0
     ? undefined

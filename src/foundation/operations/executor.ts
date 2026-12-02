@@ -1,3 +1,5 @@
+import { startTimer } from '../internal/timer.js';
+import type { TimerHandle } from '../internal/timer.js';
 import type { Logger } from '../logging/logger.js';
 import type { ProgressCapability } from '../platform/ports.js';
 import type { ResourceScope } from '../resources/resource-scope.js';
@@ -86,11 +88,11 @@ export async function runOperation<T>(
   }
 
   let timeoutController: AbortController | undefined;
-  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let timeoutTimer: TimerHandle | undefined;
   if (options.timeoutMs !== undefined) {
     timeoutController = new AbortController();
     const controller = timeoutController;
-    timeoutTimer = setTimeout(() => {
+    timeoutTimer = startTimer(() => {
       controller.abort(new OperationCancelledError(CancellationReason.Timeout));
     }, options.timeoutMs);
     sources.push(controller.signal);
@@ -169,9 +171,7 @@ export async function runOperation<T>(
     // Rethrow unchanged: the caller's promise must reflect what happened.
     throw error;
   } finally {
-    if (timeoutTimer !== undefined) {
-      clearTimeout(timeoutTimer);
-    }
+    timeoutTimer?.cancel();
     // Detach before disposing so a long-lived application signal never keeps a
     // listener per operation.
     combined.dispose();

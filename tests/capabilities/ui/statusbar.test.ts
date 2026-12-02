@@ -204,6 +204,19 @@ describe('flash', () => {
     expect(item.text).toBe('$(cloud) Idle');
   });
 
+  // "Until I dismiss it." A bare platform timer fires Infinity after 1 ms.
+  it('stays until dismissed when the duration is Infinity', () => {
+    vi.useFakeTimers();
+    const { managed, item } = make();
+
+    const flash = managed.flash('Processing…', Infinity);
+    vi.advanceTimersByTime(60_000);
+    expect(item.text).toBe('Processing…');
+
+    flash.dispose();
+    expect(item.text).toBe('$(cloud) Idle');
+  });
+
   it('ends early when dismissed, and cancels its timer', () => {
     vi.useFakeTimers();
     const { managed, item } = make();

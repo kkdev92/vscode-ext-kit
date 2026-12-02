@@ -63,6 +63,18 @@ case.
   attempt. On the last attempt it rejected with `RetryExhaustedError` instead,
   and on earlier ones it still asked `retryIf` and called `onRetry` about a
   retry that was not going to happen.
+- A duration longer than a platform timer honours is waited out instead of
+  expiring after 1 ms. A timer holds its delay in a 32-bit signed integer
+  (2^31 - 1 ms, about 24.8 days); past that, and for `Infinity`, it fires almost
+  at once. `withTimeout`, an operation's `timeoutMs`, the wait between `retry`
+  attempts, a hosted service's `context.delay`, the shutdown budget, and the
+  status bar's `flash` and status message durations now take `Infinity` as "no
+  limit" and wait a longer delay out in full.
+- A webview request's `timeoutMs` accepts a fraction of a millisecond (rounded
+  up), `Infinity` (no timeout) and a value past the same limit (waits the
+  limit). `request` threw for the first two and timed out after 1 ms for the
+  third. A negative number or `NaN` now rejects the request with a `RangeError`
+  rather than throwing out of a method that returns a promise.
 
 ## [7.3.0] - 2026-12-03
 

@@ -412,6 +412,32 @@ describe('createApplicationHost', () => {
       expect(host.state).toBe('stopped');
     });
 
+    // "Wait as long as cleanup takes." A bare platform timer fires Infinity
+    // after 1 ms, which abandoned the stop hook almost at once.
+    it('waits for the stop hook when the budget is Infinity', async () => {
+      const { events, onDiagnostic } = recorder();
+      let finished = false;
+      const host = createApplicationHost({
+        name: 'app',
+        shutdownTimeoutMs: Infinity,
+        onDiagnostic,
+        stop: () =>
+          new Promise<void>((resolve) => {
+            setTimeout(() => {
+              finished = true;
+              resolve();
+            }, 20);
+          }),
+      });
+      await host.start();
+
+      await host.stop('deactivate');
+
+      expect(finished).toBe(true);
+      expect(events).not.toContain('application.shutdownTimeout');
+      expect(host.state).toBe('stopped');
+    });
+
     it('says which phase, how long it waited, and what was still held', async () => {
       vi.useFakeTimers();
       const { entries, onDiagnostic } = detailed();
