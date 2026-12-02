@@ -67,6 +67,32 @@ describe('pickOne / pickMany', () => {
     await expect(pending).resolves.toBeUndefined();
   });
 
+  // VS Code fires the accept event for Enter even when no item is active: the
+  // filter matched nothing, or an asynchronous list has not arrived yet. Its
+  // own `showQuickPick` ignores that and stays open.
+  it('stays open when accepted with nothing selected', async () => {
+    const ui = createFakeQuickInput();
+    const pending = pickOne(ui, items);
+    const quickPick = ui.quickPicks[0];
+
+    quickPick?._accept();
+
+    expect(quickPick?.disposed).toBe(false);
+    expect(quickPick?.visible).toBe(true);
+
+    quickPick?._accept([items[0] as PickItem<string>]);
+    await expect(pending).resolves.toBe(items[0]);
+  });
+
+  it('resolves an empty list when pickMany is accepted with nothing checked', async () => {
+    const ui = createFakeQuickInput();
+    const pending = pickMany(ui, items);
+
+    ui.quickPicks[0]?._accept();
+
+    await expect(pending).resolves.toEqual([]);
+  });
+
   it('settles exactly once when accept and hide race', async () => {
     const ui = createFakeQuickInput();
     const pending = pickOne(ui, items);

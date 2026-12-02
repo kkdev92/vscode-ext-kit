@@ -174,8 +174,22 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
 
     registrations.push(
       quickPick.onDidAccept(() => {
+        if (many) {
+          settle(() => {
+            resolve([...quickPick.selectedItems]);
+          });
+          return;
+        }
+        // The platform fires accept for Enter even when no item is active: the
+        // filter matched nothing, or an asynchronous list has not arrived. Its
+        // own `showQuickPick` stays open then, and so does this: closing here
+        // would report a cancellation the user never asked for.
+        const selected = quickPick.selectedItems[0];
+        if (selected === undefined) {
+          return;
+        }
         settle(() => {
-          resolve(many ? [...quickPick.selectedItems] : quickPick.selectedItems[0]);
+          resolve(selected);
         });
       }),
       quickPick.onDidHide(() => {

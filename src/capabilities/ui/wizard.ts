@@ -208,16 +208,25 @@ export function quickpickStep<S, V>(
             }
           }),
           quickPick.onDidAccept(() => {
-            finish(() => {
-              if (canPickMany) {
+            if (canPickMany) {
+              finish(() => {
                 resolve({
                   kind: 'value',
                   value: quickPick.selectedItems.map((item) => item.value),
                 });
-                return;
-              }
-              const selected = quickPick.selectedItems[0];
-              resolve(selected ? { kind: 'value', value: selected.value } : { kind: 'cancel' });
+              });
+              return;
+            }
+            // Enter with no active item — the filter matched nothing, or the
+            // list is still loading — is not an answer. The step stays open,
+            // as the platform's own picker does, rather than cancelling the
+            // whole wizard and the steps already answered.
+            const selected = quickPick.selectedItems[0];
+            if (selected === undefined) {
+              return;
+            }
+            finish(() => {
+              resolve({ kind: 'value', value: selected.value });
             });
           }),
           quickPick.onDidHide(() => {

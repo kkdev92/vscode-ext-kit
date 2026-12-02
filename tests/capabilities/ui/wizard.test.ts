@@ -74,6 +74,27 @@ describe('wizard', () => {
     }
   });
 
+  it('stays on a pick step that is accepted with nothing selected', async () => {
+    const ui = createFakeQuickInput();
+    const pending = createWizard(ui)
+      .step('type', quickpickStep({ items: () => typeItems }))
+      .run({ title: 'Create Branch' });
+    const quickPick = ui.quickPicks[0];
+
+    // Enter with no active item must not throw the whole wizard away.
+    quickPick?._accept();
+
+    expect(quickPick?.disposed).toBe(false);
+    expect(ui.quickPicks).toHaveLength(1);
+
+    quickPick?._accept([typeItems[0] as PickItem<'feature' | 'fix'>]);
+    const result = await pending;
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual({ type: 'feature' });
+    }
+  });
+
   it('skips optional steps and leaves their key absent', async () => {
     const ui = createFakeQuickInput();
     const pending = createWizard(ui)

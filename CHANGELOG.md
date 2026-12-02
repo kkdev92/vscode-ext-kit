@@ -35,6 +35,11 @@ case.
   when the user closes the tab, and when the application stops with the panel
   still open. It was left open: a request in flight stayed pending for good,
   and a running handler was never told to stop.
+- `pickOne` and a single-select wizard step stay open when Enter is pressed
+  with no item active (the filter matched nothing, or the list is still
+  loading), as VS Code's own picker does. They used to close: `pickOne`
+  resolved `undefined` as if cancelled, and the wizard reported a cancellation
+  and dropped the steps already answered.
 
 ## [7.3.0] - 2026-12-03
 
