@@ -85,6 +85,38 @@ describe('an application on the mock kit', () => {
     expect(started).toEqual(['start', 'stop']);
   });
 
+  it('starts with a timeline provider behind a raw registration, and releases it', async () => {
+    // The framework has no declaration for the Timeline view, so an extension
+    // registers its provider through the escape hatch. Binding that application
+    // calls the registration, which the mock has to answer for the host to
+    // start at all.
+    const vscode = (await import('vscode')) as unknown as ReturnType<typeof createVSCodeMock>;
+    const module = defineModule('sample', (builder): undefined => {
+      builder.raw.register({
+        id: 'sample.history',
+        bind: ({ registrations }): undefined => {
+          registrations.own(
+            vscode.workspace.registerTimelineProvider('sample.history', 'Sample History', 'file', {
+              provideTimeline: () => ({ items: [new vscode.TimelineItem('Saved', 0)] }),
+            })
+          );
+          return undefined;
+        },
+      });
+      return undefined;
+    });
+
+    const app = defineExtension({ name: 'Sample', modules: [module] });
+    await app.activate(createMockExtensionContext(vi));
+
+    const registered = vi.mocked(vscode.workspace.registerTimelineProvider).mock.results[0];
+    const registration = registered?.value as { dispose: () => void } | undefined;
+    expect(registration?.dispose).not.toHaveBeenCalled();
+
+    await app.deactivate();
+    expect(registration?.dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('lets an extension look itself up', async () => {
     const vscode = (await import('vscode')) as unknown as ReturnType<typeof createVSCodeMock>;
 

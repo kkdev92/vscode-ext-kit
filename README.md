@@ -412,7 +412,7 @@ Host, the manifest check and an Extension Host lane.
 
 |                  |                                                                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| VS Code          | `^1.138.0` — your extension's `engines.vscode` must be at least this; CI tests stable                                                 |
+| VS Code          | `^1.146.0` — your extension's `engines.vscode` must be at least this; CI tests stable                                                 |
 | Extension hosts  | desktop and web, both covered by CI                                                                                                   |
 | Node (to build)  | `>=22.12.0`                                                                                                                           |
 | Module format    | **ESM only** — `require()` of any subpath fails by design; bundle as extensions normally do                                           |

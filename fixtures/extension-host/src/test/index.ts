@@ -97,6 +97,26 @@ export async function run(): Promise<void> {
   assert.equal((answered as { withoutName: string }).withoutName, 'sub/file.txt');
   mark(`workspace:report:${JSON.stringify(answered)}`);
 
+  // The fixture registered a timeline provider through a raw registration. VS
+  // Code refuses a second provider under an id that is in use, so the refusal
+  // shows the host holds the one registered at activation.
+  assert.throws(
+    () =>
+      vscode.workspace.registerTimelineProvider('extKitFixture.timeline', 'Duplicate', 'file', {
+        provideTimeline: () => undefined,
+      }),
+    /already exists/u,
+    'the timeline provider registered at activation is not held by the host'
+  );
+  // Whether the Timeline view then asks it is the workbench's decision — the
+  // view has to be visible and following an editor — so the fixture records a
+  // request and the driver reports it without requiring one.
+  const historied = vscode.Uri.joinPath(firstFolder.uri, 'timeline.txt');
+  await vscode.workspace.fs.writeFile(historied, new TextEncoder().encode('timeline\n'));
+  await vscode.window.showTextDocument(historied);
+  await vscode.commands.executeCommand('timeline.focus');
+  await settle();
+
   // Answers S-1/S-2: what the runtime actually offers in this host.
   const globals = globalThis as {
     DisposableStack?: unknown;

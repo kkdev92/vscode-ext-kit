@@ -132,11 +132,13 @@ export {
   UIKind,
   ColorThemeKind,
   TextEditorRevealType,
+  TimelineTriggerKind,
 } from './mock/vscode-mock.js';
 
 export {
   EventEmitter,
   TreeItem,
+  TimelineItem,
   ThemeIcon,
   ThemeColor,
   MarkdownString,

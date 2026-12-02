@@ -69,6 +69,24 @@ export async function run(): Promise<void> {
   check(answered === expected, `Workspace answered ${answered}, VS Code ${expected}`);
   console.log(`EXT_KIT_WEB_WORKSPACE ${answered}`);
 
+  // The fixture registered a timeline provider through a raw registration. VS
+  // Code refuses a second provider under an id that is in use, so the refusal
+  // shows the worker's host holds the one registered at activation.
+  let refusal = 'accepted';
+  try {
+    vscode.workspace
+      .registerTimelineProvider('extKitWebFixture.timeline', 'Duplicate', '*', {
+        provideTimeline: () => undefined,
+      })
+      .dispose();
+  } catch (error) {
+    refusal = error instanceof Error ? error.message : String(error);
+  }
+  check(
+    /already exists/u.test(refusal),
+    `the timeline provider registered at activation is not held by the host: ${refusal}`
+  );
+
   const globals = globalThis as {
     DisposableStack?: unknown;
     AsyncDisposableStack?: unknown;

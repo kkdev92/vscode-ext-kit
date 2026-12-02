@@ -1,4 +1,4 @@
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
 
 import {
   Workspace,
@@ -42,6 +42,21 @@ export interface FixtureExports {
 
 const fixtureModule = defineModule('fixture', (module): undefined => {
   module.settings.add(WebSettings);
+
+  // A provider for the Timeline view, which the framework has no declaration
+  // for, registered through a raw registration. The test checks that the
+  // worker's host holds it.
+  module.raw.register({
+    id: 'fixture.timeline',
+    bind: ({ registrations }): undefined => {
+      registrations.own(
+        vscode.workspace.registerTimelineProvider('extKitWebFixture.timeline', 'Ext Kit Web', '*', {
+          provideTimeline: () => ({ items: [new vscode.TimelineItem('fixture entry', 0)] }),
+        })
+      );
+      return undefined;
+    },
+  });
 
   module.commands.handle(Probe, {
     inject: { settings: WebSettings.token },
