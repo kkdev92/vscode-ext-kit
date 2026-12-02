@@ -53,6 +53,12 @@ case.
 - A webview request whose host handler returns a value that cannot be
   serialised is answered with an error. The response was dropped, which left
   the request pending until its timeout, or for good without one.
+- `settings.watch` stays quiet for a change to another key. The first change in
+  the section after registration was delivered whichever key it named, and an
+  array setting was delivered on every change in the section, because two reads
+  of the same array are never the same object. The first change is now
+  delivered unless the event names another key of the section and not the
+  watched one, and values are compared by their contents.
 
 ## [7.3.0] - 2026-12-03
 

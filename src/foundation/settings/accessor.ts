@@ -1,8 +1,10 @@
+import { jsonEqual } from '../internal/equality.js';
 import type { Logger } from '../logging/logger.js';
 import { validationError } from '../operations/errors.js';
 import type {
   PlatformRegistration,
   SettingsCapability,
+  SettingsChangeSource,
   SettingsInspection,
   SettingsScope,
   SettingsTarget,
@@ -78,12 +80,18 @@ export interface SettingsAccessor<T extends object> {
    *
    * Only this key is read, and the listener fires only when the value actually
    * changed — a change to a sibling key in the same section affects the section
-   * but not this value. Under strict policy an invalid *new* value is logged
-   * and the listener keeps the previous one rather than throwing from inside
-   * the platform's event dispatch.
-   * The watch is seeded on the first relevant change and does not invoke the
-   * listener during registration. The returned registration is caller-owned;
-   * listener exceptions follow the platform event emitter's rules.
+   * but not this value. Values are compared by their contents, so an array
+   * setting that reads back with the same entries is not a change. Under strict
+   * policy an invalid *new* value is logged and the listener keeps the previous
+   * one rather than throwing from inside the platform's event dispatch.
+   *
+   * The watch does not read the setting or invoke the listener during
+   * registration; it learns the value from the first change in the section.
+   * Until then it has nothing to compare with, so that first change is decided
+   * by what the event names: it is delivered unless the event names another
+   * key of this section and not this one. The returned registration is
+   * caller-owned; listener exceptions follow the platform event emitter's
+   * rules.
    *
    * @example
    * ```ts
@@ -276,6 +284,21 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
       // must not read configuration.
       let hasLast = false;
       let last: Values[K] | undefined;
+      const pathOf = (name: string): string => `${definition.section}.${name}`;
+
+      /**
+       * Whether the first change this watch sees concerns its key. There is no
+       * earlier value to compare with, so the event has to say.
+       *
+       * Named: yes. Not named while another declared key is: no, a sibling
+       * changed and this value was left alone. Neither: the change was reported
+       * above the keys — on the section itself — and may have carried this key
+       * with it, so it counts. That last case is the direction that cannot
+       * miss a change.
+       */
+      const firstChangeConcernsKey = (source: SettingsChangeSource): boolean =>
+        source.affects(pathOf(String(key)), scope) ||
+        !Object.keys(definition.values).some((other) => source.affects(pathOf(other), scope));
 
       return capability.onDidChange((source) => {
         // The section-level gate is the one that cannot miss a change: VS Code
@@ -305,11 +328,24 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
           return;
         }
 
-        // A change to a sibling key affects the section but not this value.
-        if (hasLast && Object.is(last, current)) {
+        if (!hasLast) {
+          // Nothing to compare with yet. If the event was about a sibling, the
+          // value just read is the one from before it: it is remembered without
+          // a call, and every later event is decided by comparison.
+          hasLast = true;
+          last = current;
+          if (firstChangeConcernsKey(source)) {
+            listener(current);
+          }
           return;
         }
-        hasLast = true;
+
+        // A change to a sibling key affects the section but not this value.
+        // By contents, not identity: an array setting is a new object on every
+        // read, and would otherwise count as changed each time.
+        if (jsonEqual(last, current)) {
+          return;
+        }
         last = current;
         listener(current);
       });
