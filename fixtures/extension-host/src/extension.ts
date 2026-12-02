@@ -1,4 +1,4 @@
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
 
 import {
   Editors,
@@ -64,7 +64,33 @@ const treeSource = {
   },
 };
 
+/**
+ * The id the timeline provider is registered under. VS Code refuses a second
+ * provider under an id that is still registered, which is how both the driver
+ * and `deactivate` can tell whether the first one is held.
+ */
+const TIMELINE_PROVIDER = 'extKitFixture.timeline';
+
 const fixtureModule = defineModule('fixture', (module): undefined => {
+  // A provider for the Timeline view. The framework has no declaration for
+  // one, so it is a raw registration: something the framework owns without
+  // modelling. Whether VS Code holds it while the extension runs, and lets go
+  // of it once the extension has stopped, is for the real host to say.
+  module.raw.register({
+    id: 'fixture.timeline',
+    bind: ({ registrations }): undefined => {
+      registrations.own(
+        vscode.workspace.registerTimelineProvider(TIMELINE_PROVIDER, 'Ext Kit Fixture', 'file', {
+          provideTimeline: () => {
+            mark('timeline:asked');
+            return { items: [new vscode.TimelineItem('fixture entry', 0)] };
+          },
+        })
+      );
+      return undefined;
+    },
+  });
+
   module.commands.handle(GroupedEdit, {
     inject: { editors: Editors },
     execute: (_context, _args, { editors }) => {
@@ -185,6 +211,18 @@ export async function deactivate(): Promise<void> {
   mark(
     `tree:subscription:${String(treeSubscriptions.taken)}:${String(treeSubscriptions.released)}`
   );
+  // Likewise for the timeline provider: its id is free again only if the stop
+  // pipeline disposed the registration, and VS Code throws here if it did not.
+  try {
+    vscode.workspace
+      .registerTimelineProvider(TIMELINE_PROVIDER, 'Ext Kit Fixture', 'file', {
+        provideTimeline: () => undefined,
+      })
+      .dispose();
+    mark('timeline:released');
+  } catch (error) {
+    mark(`timeline:held:${error instanceof Error ? error.message : String(error)}`);
+  }
   // A real await, so "deactivate is awaited" is actually being tested rather
   // than accidentally satisfied by a synchronous return.
   await new Promise<void>((resolve) => setTimeout(resolve, 50));

@@ -17,6 +17,32 @@ case.
 
 ## [Unreleased]
 
+**The VS Code floor moves to `^1.146.0`, and the mock covers the Timeline
+provider API.** `engines.vscode` rises from `^1.138.0` in step with
+`@types/vscode`, to the declarations that added timeline providers, the one
+addition to the stable API since the previous floor. Nothing was removed or
+narrowed.
+
+### Changed
+
+- `engines.vscode` raised from `^1.138.0` to `^1.146.0`, in step with
+  `@types/vscode` moving to `~1.146.0`. The mock's types name the timeline
+  provider declarations, which VS Code's stable API gained in 1.145 and older
+  `@types/vscode` lack. An extension built on this package inherits the floor:
+  when you take this release, raise your `engines.vscode` and `@types/vscode`
+  to at least `^1.146.0`. Passing `engines: true` to `assertManifestMatches`
+  fails until the manifest has been raised.
+
+### Added
+
+- The VS Code mock has `workspace.registerTimelineProvider`,
+  `workspace.registerWorkspaceTimelineProvider`, `TimelineItem` and
+  `TimelineTriggerKind`. This package has no declaration for a timeline
+  provider, so an extension registers one through `module.raw.register`, and
+  an application that does now starts in a test that replaces `vscode` with
+  the mock. The registrations hand back a disposable and request no timeline;
+  a test takes the provider from the recorded call and asks it itself.
+
 ## [7.2.0] - 2026-12-01
 
 **Fixes to undo steps, the cursor, storage, views and webviews, and the options

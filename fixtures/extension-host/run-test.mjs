@@ -167,6 +167,28 @@ try {
     'confirmed: the tree change-event subscription was released with the view\n'
   );
 
+  // The timeline provider behind a raw registration. The in-host test has
+  // already seen VS Code refuse a second provider under its id; after the stop
+  // pipeline the fixture registers under that id again, which VS Code allows
+  // only once the first registration is gone.
+  const timeline = markers.find((entry) => /^timeline:(?:released|held)/u.test(entry));
+  if (timeline !== 'timeline:released') {
+    fail(
+      'the timeline provider registered through a raw registration was still held by ' +
+        `VS Code after the extension stopped (${String(timeline)})`,
+      markers
+    );
+  }
+  process.stdout.write(
+    'confirmed: VS Code held the timeline provider while the extension ran and ' +
+      'released it when the extension stopped\n'
+  );
+  process.stdout.write(
+    index('timeline:asked') === -1
+      ? 'note: the Timeline view did not ask the provider in this run\n'
+      : 'observed: the Timeline view asked the provider for a timeline\n'
+  );
+
   // The in-host test compares the Workspace service's answers with VS Code's
   // and throws on a difference; the marker is how this side knows it ran.
   const workspaceReport = markers.find((entry) => entry.startsWith('workspace:report:'));

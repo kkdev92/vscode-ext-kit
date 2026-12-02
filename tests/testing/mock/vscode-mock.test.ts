@@ -3,6 +3,8 @@ import {
   createVSCodeMock,
   ColorThemeKind,
   TextEditorRevealType,
+  TimelineItem,
+  TimelineTriggerKind,
 } from '../../../src/testing/index.js';
 
 /**
@@ -76,6 +78,75 @@ describe('createVSCodeMock: consumer-facing surface', () => {
 
       expect(mock.ColorThemeKind).toBe(ColorThemeKind);
       expect(mock.TextEditorRevealType).toBe(TextEditorRevealType);
+    });
+
+    it('TimelineTriggerKind matches the real numeric values', () => {
+      expect(TimelineTriggerKind).toEqual({ Invoke: 1, Automatic: 2 });
+      expect(createVSCodeMock(vi).TimelineTriggerKind).toBe(TimelineTriggerKind);
+    });
+  });
+
+  describe('timeline providers', () => {
+    it('reads the first argument of a TimelineItem as VS Code does', () => {
+      const mock = createVSCodeMock(vi);
+      expect(mock.TimelineItem).toBe(TimelineItem);
+
+      // A string is the label.
+      const labelled = new mock.TimelineItem('Saved', 1000);
+      expect(labelled).toMatchObject({ label: 'Saved', timestamp: 1000 });
+      expect(labelled.resourceUri).toBeUndefined();
+
+      // Anything else is the content of the resource as of the item, and the
+      // label is left for VS Code to derive from it.
+      const content = mock.Uri.parse('sample-history:/notes.md');
+      const versioned = new mock.TimelineItem(content, 2000);
+      expect(versioned.resourceUri).toBe(content);
+      expect(versioned.label).toBeUndefined();
+      expect(versioned.timestamp).toBe(2000);
+    });
+
+    it('keeps a registered provider for the test to ask, and asks nothing itself', () => {
+      const mock = createVSCodeMock(vi);
+      const provider = {
+        provideTimeline: vi.fn(() => ({ items: [new mock.TimelineItem('Saved', 1000)] })),
+      };
+
+      const registration = mock.workspace.registerTimelineProvider(
+        'sample.history',
+        'Sample History',
+        ['file', 'untitled'],
+        provider
+      );
+
+      // Same shape as a listener: recover what was registered from the spy.
+      const [id, label, scheme, registered] =
+        vi.mocked(mock.workspace.registerTimelineProvider).mock.calls[0] ?? [];
+      expect([id, label, scheme]).toEqual([
+        'sample.history',
+        'Sample History',
+        ['file', 'untitled'],
+      ]);
+      expect(registered).toBe(provider);
+      expect(provider.provideTimeline).not.toHaveBeenCalled();
+      expect(typeof registration.dispose).toBe('function');
+    });
+
+    it('does the same for a workspace timeline provider', () => {
+      const mock = createVSCodeMock(vi);
+      const provider = { provideWorkspaceTimeline: vi.fn(() => undefined) };
+
+      const registration = mock.workspace.registerWorkspaceTimelineProvider(
+        'sample.history',
+        'Sample History',
+        provider
+      );
+
+      const [id, label, registered] =
+        vi.mocked(mock.workspace.registerWorkspaceTimelineProvider).mock.calls[0] ?? [];
+      expect([id, label]).toEqual(['sample.history', 'Sample History']);
+      expect(registered).toBe(provider);
+      expect(provider.provideWorkspaceTimeline).not.toHaveBeenCalled();
+      expect(typeof registration.dispose).toBe('function');
     });
   });
 

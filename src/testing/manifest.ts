@@ -116,7 +116,7 @@ type Version = readonly [major: number, minor: number, patch: number];
  * The oldest VS Code this package runs on: its own `engines.vscode`, which a
  * test holds this to.
  */
-const VSCODE_FLOOR: Version = [1, 138, 0];
+const VSCODE_FLOOR: Version = [1, 146, 0];
 
 /**
  * An `engines.vscode` value as VS Code reads one: an optional `^` or `>=`, then

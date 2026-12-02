@@ -145,6 +145,12 @@ export const ViewColumn = {
   Nine: 9,
 } as const;
 
+/** Why a timeline is requested, for the options a test hands a provider. */
+export const TimelineTriggerKind = {
+  Invoke: 1,
+  Automatic: 2,
+} as const;
+
 // ================================================================
 // Value classes (no framework dependency — plain logic, no mock functions)
 // ================================================================
@@ -201,6 +207,37 @@ export class TreeItem {
   constructor(label: string, collapsibleState?: number) {
     this.label = label;
     this.collapsibleState = collapsibleState ?? TreeItemCollapsibleState.None;
+  }
+}
+
+/**
+ * Mutable data holder with the fields of VS Code's timeline item, so a provider
+ * under test can return it. As there, a string first argument is the label and
+ * anything else is the resource URI, which may be one of this mock's structural
+ * URIs. No timeline is rendered, merged or compared.
+ */
+export class TimelineItem {
+  timestamp: number;
+  label?: string;
+  id?: string;
+  iconPath?: vscode.IconPath;
+  description?: string;
+  tooltip?: string | vscode.MarkdownString | undefined;
+  command?: vscode.Command;
+  resourceUri?: vscode.Uri;
+  contextValue?: string;
+  accessibilityInformation?: vscode.AccessibilityInformation;
+
+  constructor(
+    labelOrResourceUri: string | Pick<vscode.Uri, 'scheme' | 'fsPath' | 'path' | 'toString'>,
+    timestamp: number
+  ) {
+    if (typeof labelOrResourceUri === 'string') {
+      this.label = labelOrResourceUri;
+    } else {
+      this.resourceUri = labelOrResourceUri as vscode.Uri;
+    }
+    this.timestamp = timestamp;
   }
 }
 
@@ -1679,6 +1716,24 @@ function createMockWorkspaceNamespace(framework: MockFrameworkLike) {
     }),
     onDidChangeTextDocument: fn(() => ({ dispose: fn() })),
     onDidSaveTextDocument: fn(() => ({ dispose: fn() })),
+    // The Timeline view's providers, for the reason the language provider
+    // registrations below exist: an application that registers one through a
+    // raw registration has to be able to start here. They hand back a
+    // disposable and never ask for a timeline. A test recovers the provider
+    // from `mock.calls` and asks it itself.
+    registerTimelineProvider: fn(
+      (
+        _id: string,
+        _label: string,
+        _scheme: string | readonly string[],
+        _provider: vscode.TimelineProvider
+      ) => ({ dispose: fn() })
+    ),
+    registerWorkspaceTimelineProvider: fn(
+      (_id: string, _label: string, _provider: vscode.WorkspaceTimelineProvider) => ({
+        dispose: fn(),
+      })
+    ),
   };
 }
 
@@ -1851,8 +1906,10 @@ export function createVSCodeMock(framework: MockFrameworkLike) {
     UIKind,
     ColorThemeKind,
     TextEditorRevealType,
+    TimelineTriggerKind,
     EventEmitter,
     TreeItem,
+    TimelineItem,
     ThemeIcon,
     ThemeColor,
     MarkdownString,
