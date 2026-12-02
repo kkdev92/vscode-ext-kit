@@ -226,6 +226,28 @@ describe('the panel surface', () => {
     expect(seen).toEqual([false, true]);
   });
 
+  it('stays quiet when the state event fires without a visibility change', () => {
+    vscodeMock.panels.length = 0;
+    const surface = capability().createPanel({ viewType: 'a', title: 'A' });
+
+    const seen: boolean[] = [];
+    surface.onDidChangeVisibility((visible) => seen.push(visible));
+    const panel = vscodeMock.panels[0];
+    if (panel === undefined) {
+      throw new Error('no panel');
+    }
+    // VS Code fires the state event for focus and column changes as well. A
+    // panel that stays on screen while focus moves around it has not been
+    // shown or hidden.
+    panel._fireViewState(true);
+    panel._fireViewState(true);
+    panel.visible = false;
+    panel._fireViewState(false);
+    panel._fireViewState(false);
+
+    expect(seen).toEqual([false]);
+  });
+
   it('bridges html, messages, uris and reveal', async () => {
     vscodeMock.panels.length = 0;
     const surface = capability().createPanel({ viewType: 'a', title: 'A' });

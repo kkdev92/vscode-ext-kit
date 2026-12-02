@@ -28,6 +28,9 @@ case.
   rejection in the extension host. VS Code ignores what a text editor callback
   returns, so nothing observed the promise. The failed operation is logged as
   before.
+- A panel's `onDidChangeVisibility` fires only when the panel is shown or
+  hidden. It also fired, with the same value, each time focus moved to or from
+  the panel or the panel changed column.
 
 ## [7.3.0] - 2026-12-03
 
