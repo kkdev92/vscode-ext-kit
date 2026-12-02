@@ -17,6 +17,8 @@ case.
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-12-03
+
 **The VS Code floor moves to `^1.146.0`, and the mock covers the Timeline
 provider API.** `engines.vscode` rises from `^1.138.0` in step with
 `@types/vscode`, to the declarations that added timeline providers, the one
@@ -1492,7 +1494,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.2.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.3.0...HEAD
+[7.3.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.2.0...v7.3.0
 [7.2.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.1.0...v7.2.0
 [7.1.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.0.0...v7.1.0
 [7.0.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v6.1.0...v7.0.0
