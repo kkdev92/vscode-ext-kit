@@ -217,6 +217,13 @@ export async function retry<T>(
         ? await run(attemptController.signal)
         : await withTimeout(run, timeoutMs, ...(signal === undefined ? [] : [{ signal }]));
     } catch (error) {
+      // The caller cancelled: whatever this attempt failed with, nothing is
+      // going to be retried. The abort reason goes out as it is — not wrapped
+      // as exhaustion on the last attempt, and not after asking `retryIf` and
+      // announcing a retry through `onRetry` that the wait below would then
+      // refuse.
+      signal?.throwIfAborted();
+
       history.push(error);
 
       if (attempt >= maxAttempts || !retryIf(error, attempt)) {

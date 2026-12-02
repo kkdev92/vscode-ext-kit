@@ -441,6 +441,44 @@ describe('retry', () => {
     expect(seen?.aborted).toBe(true);
   });
 
+  it('reports the abort, not exhaustion, when the caller cancels the last attempt', async () => {
+    const controller = new AbortController();
+    const stop = new Error('stop now');
+
+    const pending = retry(
+      () => {
+        controller.abort(stop);
+        return Promise.reject(new Error('attempt failed'));
+      },
+      { maxAttempts: 1, signal: controller.signal }
+    );
+
+    // A cancelled retry is not one that ran out of attempts.
+    await expect(pending).rejects.toBe(stop);
+  });
+
+  it('asks neither retryIf nor onRetry about a failure that follows a cancellation', async () => {
+    const controller = new AbortController();
+    const retryIf = vi.fn(() => true);
+    const onRetry = vi.fn();
+
+    const pending = retry(
+      ({ signal }) =>
+        new Promise<never>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new Error('the attempt noticed the abort'));
+          });
+          controller.abort(new Error('stop now'));
+        }),
+      { maxAttempts: 3, delay: 1, jitter: 'none', signal: controller.signal, retryIf, onRetry }
+    );
+
+    await expect(pending).rejects.toThrow('stop now');
+    // Nobody is going to retry, so nobody is asked and nobody is told.
+    expect(retryIf).not.toHaveBeenCalled();
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
   it('refuses to start when the signal is already aborted', async () => {
     const controller = new AbortController();
     controller.abort();

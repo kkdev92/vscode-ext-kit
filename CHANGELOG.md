@@ -59,6 +59,10 @@ case.
   of the same array are never the same object. The first change is now
   delivered unless the event names another key of the section and not the
   watched one, and values are compared by their contents.
+- `retry` rejects with the abort reason when its signal aborts during an
+  attempt. On the last attempt it rejected with `RetryExhaustedError` instead,
+  and on earlier ones it still asked `retryIf` and called `onRetry` about a
+  retry that was not going to happen.
 
 ## [7.3.0] - 2026-12-03
 
