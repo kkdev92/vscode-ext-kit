@@ -160,6 +160,19 @@ describe('s.* schemas', () => {
     expect(issues(validateSchema(s.custom(isTwo, 'must be two'), 3))).toEqual(['must be two']);
   });
 
+  it('reads only the own properties of the input for a declared key', () => {
+    const schema = s.object({
+      constructor: s.optional(s.string()),
+      toString: s.optional(s.string()),
+    });
+
+    // `{}` inherits both names; neither is something the caller supplied.
+    expect(issues(validateSchema(schema, {}))).toEqual([]);
+    expect(validateSchema(schema, { constructor: 'own' })).toEqual({
+      value: { constructor: 'own', toString: undefined },
+    });
+  });
+
   it('rejects arrays and null where an object is required', () => {
     expect(issues(validateSchema(s.object({}), []))).toEqual(['must be an object']);
     expect(issues(validateSchema(s.object({}), null))).toEqual(['must be an object']);

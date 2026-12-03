@@ -265,7 +265,9 @@ export const s = {
       const source = value as Record<string, unknown>;
       const output: Record<string, unknown> = {};
       for (const [key, schema] of Object.entries(shape)) {
-        const result = validateSchema(schema, source[key]);
+        // Own properties only: a declared key the input lacks is absent, even
+        // when every object inherits something by that name.
+        const result = validateSchema(schema, Object.hasOwn(source, key) ? source[key] : undefined);
         if ('issues' in result) {
           const issue = result.issues[0];
           return fail(issue?.message ?? 'invalid property', [key, ...(issue?.path ?? [])]);

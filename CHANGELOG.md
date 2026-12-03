@@ -103,6 +103,10 @@ case.
 - A `g` or `y` flag on the pattern of `s.string`, or of a `setting.stringArray`
   item, no longer makes the answer depend on the value validated before. The
   same string could pass and then fail.
+- `s.object` reads a declared key from the input's own properties only. For a
+  key named like an inherited member (`constructor`, `toString`) that the input
+  lacks, it validated the inherited function instead of treating the key as
+  absent.
 
 ## [7.3.0] - 2026-12-03
 
