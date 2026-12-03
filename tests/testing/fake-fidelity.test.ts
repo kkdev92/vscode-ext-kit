@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SettingsTarget } from '../../src/foundation/platform/ports.js';
 import type { WebviewViewSurface } from '../../src/foundation/platform/ports.js';
+import { createFakeEditor } from '../../src/testing/fakes/fake-editor.js';
 import { fakeUri } from '../../src/testing/fakes/fake-filewatcher.js';
 import { createFakeSettings } from '../../src/testing/fakes/fake-settings.js';
 import { createFakeWebviews } from '../../src/testing/fakes/fake-webview.js';
@@ -190,5 +191,46 @@ describe('the fake webviews', () => {
 
     expect(restored?.request.viewType).toBe('sample.panel');
     expect(restored?.html).toBe('<p>restored</p>');
+  });
+});
+
+describe('the fake editor', () => {
+  const uriOf = (raw: string): { scheme: string; path: string; text: string } => {
+    const editors = createFakeEditor();
+    editors._open({ text: '', uri: raw });
+    const uri = editors.active?.uri;
+    return { scheme: uri?.scheme ?? '', path: uri?.path ?? '', text: uri?.toString() ?? '' };
+  };
+
+  it('reads a URI written in full, and writes it back the same', () => {
+    expect(uriOf('file:///work/notes.md')).toEqual({
+      scheme: 'file',
+      path: '/work/notes.md',
+      text: 'file:///work/notes.md',
+    });
+  });
+
+  it('still reads the short scheme:path form', () => {
+    expect(uriOf('file:/work/notes.md')).toEqual({
+      scheme: 'file',
+      path: '/work/notes.md',
+      text: 'file:///work/notes.md',
+    });
+  });
+
+  it('writes a URI without an authority as VS Code does: slashes for file only', () => {
+    expect(uriOf('untitled:Untitled-1')).toEqual({
+      scheme: 'untitled',
+      path: 'Untitled-1',
+      text: 'untitled:Untitled-1',
+    });
+  });
+
+  it('keeps an authority out of the path', () => {
+    expect(uriOf('vscode-remote://ssh-box/home/dev/notes.md')).toEqual({
+      scheme: 'vscode-remote',
+      path: '/home/dev/notes.md',
+      text: 'vscode-remote://ssh-box/home/dev/notes.md',
+    });
   });
 });
