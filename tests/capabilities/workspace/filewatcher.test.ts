@@ -326,6 +326,44 @@ describe('file watchers through the Test Host', () => {
   });
 });
 
+describe('disposing a watcher over several native handles', () => {
+  it('releases every handle even when one fails to dispose, then reports the failure', () => {
+    const released: number[] = [];
+    let created = 0;
+    const capability = {
+      watch() {
+        created += 1;
+        const index = created;
+        return {
+          onDidCreate: () => ({ dispose: () => undefined }),
+          onDidChange: () => ({ dispose: () => undefined }),
+          onDidDelete: () => ({ dispose: () => undefined }),
+          dispose(): void {
+            if (index === 1) {
+              throw new Error('dispose #1 failed');
+            }
+            released.push(index);
+          },
+        };
+      },
+    };
+    const watcher = createManagedFileWatcher(capability, {
+      patterns: ['**/*.ts', '**/*.md', '**/*.json'],
+    });
+
+    expect(() => {
+      watcher.dispose();
+    }).toThrow(/dispose #1 failed/);
+    // The first handle's failure did not strand the two after it.
+    expect(released).toEqual([2, 3]);
+
+    // Nothing is left to dispose, so a second call has nothing to fail on.
+    expect(() => {
+      watcher.dispose();
+    }).not.toThrow();
+  });
+});
+
 describe('construction is a transaction', () => {
   /** A capability whose Nth `watch()` (or the handle's subscribe) throws. */
   function brittleCapability(options: {

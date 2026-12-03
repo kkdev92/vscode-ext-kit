@@ -75,6 +75,9 @@ case.
   limit). `request` threw for the first two and timed out after 1 ms for the
   third. A negative number or `NaN` now rejects the request with a `RangeError`
   rather than throwing out of a method that returns a promise.
+- Disposing a file watcher releases every native watcher even when one of them
+  fails to dispose, and reports the failure after the rest are released. The
+  first failure used to leave the ones after it registered.
 
 ## [7.3.0] - 2026-12-03
 

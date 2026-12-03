@@ -302,10 +302,25 @@ export function createManagedFileWatcher(
       flushEvents.cancel();
       pendingEvents.clear();
       listeners.length = 0;
-      for (const handle of handles) {
-        handle.dispose();
+
+      // Every handle gets its turn before a failure is reported: stopping at
+      // the first throw would leave the native watchers after it registered
+      // for good, with nothing left that could reach them.
+      const owned = handles.splice(0);
+      const failures: unknown[] = [];
+      for (const handle of owned) {
+        try {
+          handle.dispose();
+        } catch (error) {
+          failures.push(error);
+        }
       }
-      handles.length = 0;
+      if (failures.length === 1) {
+        throw failures[0];
+      }
+      if (failures.length > 1) {
+        throw new AggregateError(failures, 'Several file watcher handles failed to dispose.');
+      }
     },
   };
 }
