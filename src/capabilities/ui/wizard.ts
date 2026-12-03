@@ -20,16 +20,16 @@ import { err, ok } from '../core/result.js';
 import type { Result } from '../core/result.js';
 import type { Logger } from '../../foundation/logging/logger.js';
 import type {
-  PlatformRegistration,
   QuickInputButtonLike,
   QuickInputCapability,
 } from '../../foundation/platform/ports.js';
-import { debounce } from '../std/timing.js';
 import type { PickItem } from './quick-input.js';
-
-function isThenable<T>(value: unknown): value is Thenable<T> {
-  return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
-}
+import {
+  acceptValidatedInput,
+  onPickAccepted,
+  openQuickSession,
+  showPickItems,
+} from './quick-session.js';
 
 /**
  * What a step resolved to: a value (the user accepted a choice/input), a
@@ -167,9 +167,12 @@ export function quickpickStep<S, V>(
     run(ctx) {
       return new Promise<StepOutcome<V | V[]>>((resolve, reject) => {
         const quickPick = ctx.quickInput.createQuickPick<PickItem<V>>();
-        const registrations: PlatformRegistration[] = [];
-        let removeAbortListener: (() => void) | undefined;
-        let settled = false;
+        const session = openQuickSession(quickPick);
+        const failLoading = (error: unknown): void => {
+          session.settle(() => {
+            reject(new StepFailure('load', error));
+          });
+        };
 
         quickPick.title = ctx.title;
         quickPick.step = ctx.step;
@@ -184,99 +187,39 @@ export function quickpickStep<S, V>(
           quickPick.buttons = [ctx.backButton];
         }
 
-        // A step resolving concurrently with dispose/hide must not
-        // double-settle: the promise is claimed before teardown.
-        const finish = (outcome: () => void): void => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          outcome();
-          for (const registration of registrations) {
-            registration.dispose();
-          }
-          removeAbortListener?.();
-          quickPick.dispose();
-        };
-
-        registrations.push(
+        session.own(
           quickPick.onDidTriggerButton((button) => {
             if (button === ctx.backButton) {
-              finish(() => {
+              session.settle(() => {
                 resolve({ kind: 'back' });
               });
             }
           }),
-          quickPick.onDidAccept(() => {
-            if (canPickMany) {
-              finish(() => {
-                resolve({
-                  kind: 'value',
-                  value: quickPick.selectedItems.map((item) => item.value),
-                });
+          // An Enter that selected nothing leaves the step open, so it never
+          // cancels the whole wizard and the steps already answered.
+          onPickAccepted(
+            quickPick,
+            canPickMany,
+            (item) => item.value,
+            (value) => {
+              session.settle(() => {
+                resolve({ kind: 'value', value });
               });
-              return;
             }
-            // Enter with no active item — the filter matched nothing, or the
-            // list is still loading — is not an answer. The step stays open,
-            // as the platform's own picker does, rather than cancelling the
-            // whole wizard and the steps already answered.
-            const selected = quickPick.selectedItems[0];
-            if (selected === undefined) {
-              return;
-            }
-            finish(() => {
-              resolve({ kind: 'value', value: selected.value });
-            });
-          }),
+          ),
           quickPick.onDidHide(() => {
-            finish(() => {
+            session.settle(() => {
               resolve({ kind: 'cancel' });
             });
           })
         );
 
-        if (ctx.signal !== undefined) {
-          const signal = ctx.signal;
-          const onAbort = (): void => {
-            quickPick.hide();
-          };
-          signal.addEventListener('abort', onAbort, { once: true });
-          removeAbortListener = () => {
-            signal.removeEventListener('abort', onAbort);
-          };
-        }
+        session.hideOn(ctx.signal);
 
         try {
-          const rawItems = config.items(ctx.state);
-          if (isThenable<readonly PickItem<V>[]>(rawItems)) {
-            // Only pay for a busy spinner + an extra microtask hop when the
-            // items genuinely are asynchronous — a synchronous list is
-            // assigned below, before show(), so it never flashes empty.
-            quickPick.busy = true;
-            quickPick.show();
-            rawItems.then(
-              (resolvedItems) => {
-                if (settled) {
-                  return;
-                }
-                quickPick.items = resolvedItems;
-                quickPick.busy = false;
-              },
-              (error: unknown) => {
-                finish(() => {
-                  reject(new StepFailure('load', error));
-                });
-              }
-            );
-          } else {
-            quickPick.items = rawItems;
-            quickPick.show();
-          }
+          showPickItems(quickPick, config.items(ctx.state), session, failLoading);
         } catch (error) {
-          finish(() => {
-            reject(new StepFailure('load', error));
-          });
+          failLoading(error);
         }
       });
     },
@@ -306,8 +249,6 @@ export interface InputStepConfig<S> {
   ) => string | undefined | Promise<string | undefined>;
 }
 
-const VALIDATE_DEBOUNCE_MS = 100;
-
 /**
  * Builds a text input wizard step, with optional (possibly async) validation.
  *
@@ -324,9 +265,8 @@ export function inputStep<S>(config: InputStepConfig<S>): StepDefinition<S, stri
     run(ctx) {
       return new Promise<StepOutcome<string>>((resolve, reject) => {
         const inputBox = ctx.quickInput.createInputBox();
-        const registrations: PlatformRegistration[] = [];
-        let removeAbortListener: (() => void) | undefined;
-        let settled = false;
+        const session = openQuickSession(inputBox);
+        const validate = config.validate;
 
         inputBox.title = ctx.title;
         inputBox.step = ctx.step;
@@ -342,115 +282,37 @@ export function inputStep<S>(config: InputStepConfig<S>): StepDefinition<S, stri
           inputBox.buttons = [ctx.backButton];
         }
 
-        const finish = (outcome: () => void): void => {
-          if (settled) {
-            return;
+        acceptValidatedInput(
+          inputBox,
+          session,
+          validate === undefined ? undefined : (value) => validate(value, ctx.state),
+          (value) => {
+            session.settle(() => {
+              resolve({ kind: 'value', value });
+            });
+          },
+          (error) => {
+            session.settle(() => {
+              reject(new StepFailure('validate', error));
+            });
           }
-          settled = true;
-          debouncedValidate.cancel();
-          outcome();
-          for (const registration of registrations) {
-            registration.dispose();
-          }
-          removeAbortListener?.();
-          inputBox.dispose();
-        };
-
-        const fail = (error: unknown): void => {
-          finish(() => {
-            reject(new StepFailure('validate', error));
-          });
-        };
-
-        const debouncedValidate = debounce((value: string) => {
-          try {
-            Promise.resolve(config.validate?.(value, ctx.state)).then(
-              (message) => {
-                // Discard a stale result if the value moved on while this
-                // validation was in flight.
-                if (settled || inputBox.value !== value) {
-                  return;
-                }
-                inputBox.validationMessage = message;
-              },
-              (error: unknown) => {
-                fail(error);
-              }
-            );
-          } catch (error) {
-            fail(error);
-          }
-        }, VALIDATE_DEBOUNCE_MS);
-
-        if (config.validate !== undefined) {
-          registrations.push(
-            inputBox.onDidChangeValue((value) => {
-              debouncedValidate(value);
-            })
-          );
-        }
-
-        registrations.push(
+        );
+        session.own(
           inputBox.onDidTriggerButton((button) => {
             if (button === ctx.backButton) {
-              finish(() => {
+              session.settle(() => {
                 resolve({ kind: 'back' });
               });
             }
           }),
-          inputBox.onDidAccept(() => {
-            const value = inputBox.value;
-            const validate = config.validate;
-            if (validate === undefined) {
-              finish(() => {
-                resolve({ kind: 'value', value });
-              });
-              return;
-            }
-            debouncedValidate.cancel();
-            inputBox.enabled = false;
-            inputBox.busy = true;
-            try {
-              Promise.resolve(validate(value, ctx.state)).then(
-                (message) => {
-                  if (settled) {
-                    return;
-                  }
-                  inputBox.enabled = true;
-                  inputBox.busy = false;
-                  if (message !== undefined && message !== '') {
-                    inputBox.validationMessage = message;
-                    return;
-                  }
-                  finish(() => {
-                    resolve({ kind: 'value', value });
-                  });
-                },
-                (error: unknown) => {
-                  fail(error);
-                }
-              );
-            } catch (error) {
-              fail(error);
-            }
-          }),
           inputBox.onDidHide(() => {
-            finish(() => {
+            session.settle(() => {
               resolve({ kind: 'cancel' });
             });
           })
         );
 
-        if (ctx.signal !== undefined) {
-          const signal = ctx.signal;
-          const onAbort = (): void => {
-            inputBox.hide();
-          };
-          signal.addEventListener('abort', onAbort, { once: true });
-          removeAbortListener = () => {
-            signal.removeEventListener('abort', onAbort);
-          };
-        }
+        session.hideOn(ctx.signal);
 
         inputBox.show();
       });

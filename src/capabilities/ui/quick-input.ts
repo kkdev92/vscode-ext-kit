@@ -12,14 +12,18 @@
  * and unit tests independent of a `vscode` runtime.
  */
 import type {
-  PlatformRegistration,
   QuickInputButtonLike,
   ResourceUri,
   QuickInputCapability,
   QuickPickItemLike,
   QuickPickLike,
 } from '../../foundation/platform/ports.js';
-import { debounce } from '../std/timing.js';
+import {
+  acceptValidatedInput,
+  onPickAccepted,
+  openQuickSession,
+  showPickItems,
+} from './quick-session.js';
 
 /**
  * A quick pick item carrying a strongly-typed value, separating what is
@@ -118,10 +122,6 @@ export interface PickOptions<T extends QuickPickItemLike = QuickPickItemLike> {
   readonly signal?: AbortSignal;
 }
 
-function isThenable<T>(value: unknown): value is Thenable<T> {
-  return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
-}
-
 /**
  * Shows a quick pick and settles exactly once.
  *
@@ -142,24 +142,7 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
 
   return new Promise((resolve, reject) => {
     const quickPick = capability.createQuickPick<T>();
-    const registrations: PlatformRegistration[] = [];
-    let removeAbortListener: (() => void) | undefined;
-    let settled = false;
-
-    const settle = (outcome: () => void): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      outcome();
-      // Listeners are detached explicitly rather than trusting dispose() to
-      // drop them, so no adapter can leak a subscription per pick.
-      for (const registration of registrations) {
-        registration.dispose();
-      }
-      removeAbortListener?.();
-      quickPick.dispose();
-    };
+    const session = openQuickSession(quickPick);
 
     quickPick.title = opts?.title;
     quickPick.placeholder = opts?.placeHolder;
@@ -172,28 +155,19 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
       quickPick.buttons = opts.buttons;
     }
 
-    registrations.push(
-      quickPick.onDidAccept(() => {
-        if (many) {
-          settle(() => {
-            resolve([...quickPick.selectedItems]);
+    session.own(
+      onPickAccepted(
+        quickPick,
+        many,
+        (item) => item,
+        (answer) => {
+          session.settle(() => {
+            resolve(answer);
           });
-          return;
         }
-        // The platform fires accept for Enter even when no item is active: the
-        // filter matched nothing, or an asynchronous list has not arrived. Its
-        // own `showQuickPick` stays open then, and so does this: closing here
-        // would report a cancellation the user never asked for.
-        const selected = quickPick.selectedItems[0];
-        if (selected === undefined) {
-          return;
-        }
-        settle(() => {
-          resolve(selected);
-        });
-      }),
+      ),
       quickPick.onDidHide(() => {
-        settle(() => {
+        session.settle(() => {
           resolve(undefined);
         });
       })
@@ -204,21 +178,21 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
     // refresh it, mark it busy) and only the live picker can do that.
     const { onTriggerButton, onTriggerItemButton, onDidSelectItem } = opts ?? {};
     if (onTriggerButton !== undefined) {
-      registrations.push(
+      session.own(
         quickPick.onDidTriggerButton((button) => {
           onTriggerButton(button, quickPick);
         })
       );
     }
     if (onTriggerItemButton !== undefined) {
-      registrations.push(
+      session.own(
         quickPick.onDidTriggerItemButton((event) => {
           onTriggerItemButton(event.button, event.item, quickPick);
         })
       );
     }
     if (onDidSelectItem !== undefined) {
-      registrations.push(
+      session.own(
         quickPick.onDidChangeActive((active) => {
           if (active[0] !== undefined) {
             onDidSelectItem(active[0]);
@@ -227,43 +201,13 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
       );
     }
 
-    if (opts?.signal !== undefined) {
-      const signal = opts.signal;
-      const onAbort = (): void => {
-        // hide() fires onDidHide, which settles with undefined.
-        quickPick.hide();
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      removeAbortListener = () => {
-        signal.removeEventListener('abort', onAbort);
-      };
-    }
+    session.hideOn(opts?.signal);
 
-    if (!isThenable<readonly T[]>(items)) {
-      // Assign before show() so a synchronous list never flashes empty, and
-      // never raise `busy` for a list that is already here.
-      quickPick.items = items;
-      quickPick.show();
-      return;
-    }
-
-    quickPick.busy = true;
-    quickPick.show();
-
-    items.then(
-      (resolved) => {
-        if (settled) {
-          return;
-        }
-        quickPick.items = resolved;
-        quickPick.busy = false;
-      },
-      (error: unknown) => {
-        settle(() => {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        });
-      }
-    );
+    showPickItems(quickPick, items, session, (error) => {
+      session.settle(() => {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      });
+    });
   });
 }
 
@@ -348,9 +292,6 @@ export interface InputTextOptions {
   readonly signal?: AbortSignal;
 }
 
-/** Live validation debounce, matching what VS Code applies to `showInputBox`. */
-const VALIDATE_DEBOUNCE_MS = 100;
-
 /**
  * Shows an InputBox for text input with optional validation.
  *
@@ -381,23 +322,7 @@ export function inputText(
 
   return new Promise((resolve, reject) => {
     const inputBox = capability.createInputBox();
-    const registrations: PlatformRegistration[] = [];
-    let removeAbortListener: (() => void) | undefined;
-    let settled = false;
-
-    const settle = (outcome: () => void): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      debouncedValidate.cancel();
-      outcome();
-      for (const registration of registrations) {
-        registration.dispose();
-      }
-      removeAbortListener?.();
-      inputBox.dispose();
-    };
+    const session = openQuickSession(inputBox);
 
     inputBox.prompt = opts.prompt;
     inputBox.placeholder = opts.placeHolder;
@@ -407,95 +332,30 @@ export function inputText(
       inputBox.value = opts.value;
     }
 
-    const debouncedValidate = debounce((value: string) => {
-      try {
-        Promise.resolve(opts.validate?.(value)).then(
-          (message) => {
-            // Discard a stale result if the value moved on while this
-            // validation was in flight.
-            if (settled || inputBox.value !== value) {
-              return;
-            }
-            inputBox.validationMessage = message;
-          },
-          (error: unknown) => {
-            settle(() => {
-              reject(error instanceof Error ? error : new Error(String(error)));
-            });
-          }
-        );
-      } catch (error) {
-        settle(() => {
+    acceptValidatedInput(
+      inputBox,
+      session,
+      opts.validate,
+      (value) => {
+        session.settle(() => {
+          resolve(value);
+        });
+      },
+      (error) => {
+        session.settle(() => {
           reject(error instanceof Error ? error : new Error(String(error)));
         });
       }
-    }, VALIDATE_DEBOUNCE_MS);
-
-    if (opts.validate !== undefined) {
-      registrations.push(
-        inputBox.onDidChangeValue((value) => {
-          debouncedValidate(value);
-        })
-      );
-    }
-
-    registrations.push(
-      inputBox.onDidAccept(() => {
-        const value = inputBox.value;
-        if (opts.validate === undefined) {
-          settle(() => {
-            resolve(value);
-          });
-          return;
-        }
-        debouncedValidate.cancel();
-        inputBox.enabled = false;
-        inputBox.busy = true;
-        try {
-          Promise.resolve(opts.validate(value)).then(
-            (message) => {
-              if (settled) {
-                return;
-              }
-              inputBox.enabled = true;
-              inputBox.busy = false;
-              if (message !== undefined && message !== '') {
-                inputBox.validationMessage = message;
-                return;
-              }
-              settle(() => {
-                resolve(value);
-              });
-            },
-            (error: unknown) => {
-              settle(() => {
-                reject(error instanceof Error ? error : new Error(String(error)));
-              });
-            }
-          );
-        } catch (error) {
-          settle(() => {
-            reject(error instanceof Error ? error : new Error(String(error)));
-          });
-        }
-      }),
+    );
+    session.own(
       inputBox.onDidHide(() => {
-        settle(() => {
+        session.settle(() => {
           resolve(undefined);
         });
       })
     );
 
-    if (opts.signal !== undefined) {
-      const signal = opts.signal;
-      const onAbort = (): void => {
-        inputBox.hide();
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      removeAbortListener = () => {
-        signal.removeEventListener('abort', onAbort);
-      };
-    }
+    session.hideOn(opts.signal);
 
     inputBox.show();
   });

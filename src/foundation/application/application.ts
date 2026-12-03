@@ -69,7 +69,7 @@ import type {
 } from '../platform/ports.js';
 import { createServiceContainer, resolveInjected } from '../services/container.js';
 import type { ServiceContainer } from '../services/container.js';
-import type { ServiceMap } from '../services/token.js';
+import type { ServiceMap, ServiceToken } from '../services/token.js';
 import { ServiceLifetime } from '../services/descriptors.js';
 import type { ServiceDescriptor } from '../services/descriptors.js';
 import { createSettingsAccessor } from '../settings/accessor.js';
@@ -586,134 +586,91 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         };
       });
 
-      // One notification service for the whole application. Suppressed while
-      // stopping, so teardown never races a dialog; injecting it without a
-      // capability is an error at first resolve, not a silent no-op.
-      const notificationsDescriptor: ServiceDescriptor = {
-        token: Notifications,
+      /**
+       * A framework service that exists only where its capability was supplied.
+       * Injecting it without one is an error at first resolve, not a silent
+       * no-op. The container owns the instance, so whatever it holds is released
+       * with the application.
+       */
+      const capabilityService = <K extends keyof ApplicationCapabilities, T>(
+        token: ServiceToken<T>,
+        subject: string,
+        key: K,
+        create: (capability: NonNullable<ApplicationCapabilities[K]>) => T
+      ): ServiceDescriptor => ({
+        token,
         lifetime: ServiceLifetime.Singleton,
         dependencies: {},
         create: () => {
-          const capability = options.capabilities.notifications;
+          const capability = options.capabilities[key];
           if (capability === undefined) {
             throw new Error(
-              'The Notifications service needs a notifications capability, ' +
+              `${subject} needs ${/^[aeiou]/u.test(key) ? 'an' : 'a'} ${key} capability, ` +
                 'but none was supplied to createApplication.'
             );
           }
-          return createNotifier(capability, {
+          return create(capability);
+        },
+        moduleId: `framework.${key}`,
+      });
+
+      // One notification service for the whole application. Suppressed while
+      // stopping, so teardown never races a dialog.
+      const notificationsDescriptor = capabilityService(
+        Notifications,
+        'The Notifications service',
+        'notifications',
+        (capability) =>
+          createNotifier(capability, {
             isSuppressed: () => signal.aborted,
             onDiagnostic: emitOperationDiagnostic,
-          });
-        },
-        moduleId: 'framework.notifications',
-      };
+          })
+      );
 
-      const webviewsDescriptor: ServiceDescriptor = {
-        token: Webviews,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.webviews;
-          if (capability === undefined) {
-            throw new Error(
-              'The Webviews service needs a webviews capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          // Container-owned, so every panel still open at shutdown closes with
-          // the application rather than outliving it.
-          return createWebviewService(capability);
-        },
-        moduleId: 'framework.webviews',
-      };
+      // Every panel still open at shutdown closes with the application rather
+      // than outliving it.
+      const webviewsDescriptor = capabilityService(
+        Webviews,
+        'The Webviews service',
+        'webviews',
+        createWebviewService
+      );
 
-      const secretsDescriptor: ServiceDescriptor = {
-        token: Secrets,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.secrets;
-          if (capability === undefined) {
-            throw new Error(
-              'The Secrets store needs a secrets capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          // Container-owned, so the change subscription it holds is released
-          // with everything else.
-          return createSecretStore(capability);
-        },
-        moduleId: 'framework.secrets',
-      };
+      // The change subscription it holds is released with everything else.
+      const secretsDescriptor = capabilityService(
+        Secrets,
+        'The Secrets store',
+        'secrets',
+        createSecretStore
+      );
 
-      const statusBarDescriptor: ServiceDescriptor = {
-        token: StatusBar,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.statusBar;
-          if (capability === undefined) {
-            throw new Error(
-              'The StatusBar service needs a statusBar capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          return createStatusBarService(capability);
-        },
-        moduleId: 'framework.statusBar',
-      };
+      const statusBarDescriptor = capabilityService(
+        StatusBar,
+        'The StatusBar service',
+        'statusBar',
+        createStatusBarService
+      );
 
-      const editorsDescriptor: ServiceDescriptor = {
-        token: Editors,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.editors;
-          if (capability === undefined) {
-            throw new Error(
-              'The Editors service needs an editors capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          return createEditorService(capability);
-        },
-        moduleId: 'framework.editors',
-      };
+      const editorsDescriptor = capabilityService(
+        Editors,
+        'The Editors service',
+        'editors',
+        createEditorService
+      );
 
-      const localizationDescriptor: ServiceDescriptor = {
-        token: Localization,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.localization;
-          if (capability === undefined) {
-            throw new Error(
-              'The Localization service needs a localization capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          return createLocalization(capability);
-        },
-        moduleId: 'framework.localization',
-      };
+      const localizationDescriptor = capabilityService(
+        Localization,
+        'The Localization service',
+        'localization',
+        createLocalization
+      );
 
-      const quickInputDescriptor: ServiceDescriptor = {
-        token: QuickInput,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.quickInput;
-          if (capability === undefined) {
-            throw new Error(
-              'The QuickInput service needs a quickInput capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          return createQuickInputService(capability);
-        },
-        moduleId: 'framework.quickInput',
-      };
+      const quickInputDescriptor = capabilityService(
+        QuickInput,
+        'The QuickInput service',
+        'quickInput',
+        createQuickInputService
+      );
 
       /**
        * What a handler finds on its context without declaring anything.
@@ -747,43 +704,23 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         moduleId: 'framework.commands',
       };
 
-      const fileWatchersDescriptor: ServiceDescriptor = {
-        token: FileWatchers,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.fileWatchers;
-          if (capability === undefined) {
-            throw new Error(
-              'The FileWatchers service needs a fileWatchers capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          // Container-owned, so a watcher the application forgot to dispose
-          // still stops with the application.
-          return createFileWatcherService(capability);
-        },
-        moduleId: 'framework.fileWatchers',
-      };
+      // A watcher the application forgot to dispose still stops with the
+      // application.
+      const fileWatchersDescriptor = capabilityService(
+        FileWatchers,
+        'The FileWatchers service',
+        'fileWatchers',
+        createFileWatcherService
+      );
 
-      const workspaceDescriptor: ServiceDescriptor = {
-        token: Workspace,
-        lifetime: ServiceLifetime.Singleton,
-        dependencies: {},
-        create: () => {
-          const capability = options.capabilities.workspace;
-          if (capability === undefined) {
-            throw new Error(
-              'The Workspace service needs a workspace capability, ' +
-                'but none was supplied to createApplication.'
-            );
-          }
-          // Container-owned, so a folder subscription the application forgot
-          // to dispose still ends with the application.
-          return createWorkspaceService(capability);
-        },
-        moduleId: 'framework.workspace',
-      };
+      // A folder subscription the application forgot to dispose still ends with
+      // the application.
+      const workspaceDescriptor = capabilityService(
+        Workspace,
+        'The Workspace service',
+        'workspace',
+        createWorkspaceService
+      );
 
       const logDescriptor: ServiceDescriptor = {
         token: Log,
