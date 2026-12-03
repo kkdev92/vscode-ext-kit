@@ -24,6 +24,7 @@ import { OperationCancelledError } from '../../../src/foundation/operations/canc
 import { serviceToken } from '../../../src/foundation/services/token.js';
 import { createFakeCommands } from '../../../src/testing/fakes/fake-commands.js';
 import { createFakeEnvironment } from '../../../src/testing/fakes/fake-environment.js';
+import { createTestHost } from '../../../src/testing/test-host.js';
 
 /** Collects process-level unhandled rejections for the duration of a test. */
 async function withUnhandledRecorder(
@@ -100,6 +101,37 @@ describe('activation failure with hosted services', () => {
     expect(runSettled).toBe(true);
     expect(timeline).toEqual(['a.start', 'a.run', 'b.start', 'a.stop', 'a.run.settled']);
     expect(app.host.state).toBe('failed');
+  });
+
+  it('stops counting a background loop that finished on its own', async () => {
+    const module = defineModule('a', (builder): undefined => {
+      builder.hostedServices.background({
+        id: 'a.oneShot',
+        // Does its work once and returns, long before the application stops.
+        run: () => Promise.resolve(),
+      });
+      builder.hostedServices.background({
+        id: 'a.loop',
+        run: (context) =>
+          new Promise<void>((resolve) => {
+            context.signal.addEventListener('abort', () => {
+              resolve();
+            });
+          }),
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+    await host.start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Only the loop still running is background work.
+    expect(host.inspect().backgroundTasks).toBe(1);
+
+    await host.stop();
+    expect(host.inspect().backgroundTasks).toBe(0);
   });
 
   it('bounds the failure unwinding by the shutdown budget', async () => {

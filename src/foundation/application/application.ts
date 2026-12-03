@@ -408,19 +408,27 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
       const run = definition.run;
       // Tracked, never fire-and-forget: drained within the budget on stop and
       // on activation failure alike.
-      backgroundTasks.push(
-        (async () => {
-          try {
-            await run(context, injected);
-          } catch (error) {
-            logger.error('background hosted service failed', error);
-            emitDiagnostic({
-              event: 'hostedService.failed',
-              details: { id: definition.id, error },
-            });
-          }
-        })()
-      );
+      const task = (async () => {
+        try {
+          await run(context, injected);
+        } catch (error) {
+          logger.error('background hosted service failed', error);
+          emitDiagnostic({
+            event: 'hostedService.failed',
+            details: { id: definition.id, error },
+          });
+        }
+      })();
+      backgroundTasks.push(task);
+      // A loop that returned is no longer background work. Left in the list it
+      // would be counted by `inspect()` and by the shutdown diagnostics for as
+      // long as the application runs. The task itself never rejects.
+      void task.then(() => {
+        const index = backgroundTasks.indexOf(task);
+        if (index >= 0) {
+          void backgroundTasks.splice(index, 1);
+        }
+      });
     }
 
     emitDiagnostic({ event: 'hostedService.started', details: { id: definition.id } });

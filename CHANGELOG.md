@@ -78,6 +78,8 @@ case.
 - Disposing a file watcher releases every native watcher even when one of them
   fails to dispose, and reports the failure after the rest are released. The
   first failure used to leave the ones after it registered.
+- A hosted service's background `run` that has returned is no longer counted as
+  background work by `inspect()` and the shutdown diagnostics.
 
 ## [7.3.0] - 2026-12-03
 
