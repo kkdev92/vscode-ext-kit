@@ -106,7 +106,9 @@ function cacheKey(language: string, options?: unknown): string {
 
 function interpolate(template: string, values: Readonly<Record<string, string | number>>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => {
-    const value = values[key];
+    // Own names only: `{constructor}` is a placeholder nobody supplied, not
+    // the function every object inherits.
+    const value = Object.hasOwn(values, key) ? values[key] : undefined;
     return value === undefined ? match : String(value);
   });
 }

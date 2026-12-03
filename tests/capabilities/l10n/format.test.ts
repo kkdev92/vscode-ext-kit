@@ -58,6 +58,11 @@ describe('pluralFor', () => {
     expect(pluralFor('en', 1, { other: '{count} {missing}' })).toBe('1 {missing}');
   });
 
+  it('leaves a placeholder named like an inherited member untouched', () => {
+    const forms = { other: '{count} {constructor} {toString}' };
+    expect(pluralFor('en', 2, forms)).toBe('2 {constructor} {toString}');
+  });
+
   it('falls back to other when the selected form is absent', () => {
     expect(pluralFor('en', 1, { other: 'fallback {count}' })).toBe('fallback 1');
   });

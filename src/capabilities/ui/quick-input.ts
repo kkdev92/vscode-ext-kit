@@ -19,6 +19,7 @@ import type {
   QuickPickLike,
 } from '../../foundation/platform/ports.js';
 import {
+  SEPARATOR_KIND,
   acceptValidatedInput,
   onPickAccepted,
   openQuickSession,
@@ -34,9 +35,6 @@ export interface PickItem<T> extends QuickPickItemLike {
   /** The value associated with this item, returned to the caller on selection. */
   readonly value: T;
 }
-
-/** `vscode.QuickPickItemKind.Separator` — a stable public API constant. */
-const SEPARATOR_KIND = -1;
 
 /**
  * Creates a non-selectable separator for grouping items in a QuickPick list.
@@ -377,7 +375,10 @@ export interface PickItemDisplay {
    * no platform call and the helper stays callable in a unit test.
    */
   readonly icon?: string | { readonly id: string };
-  /** Whether this item is initially selected (only honored by `pickMany`). */
+  /**
+   * Whether this item starts ticked. Only where several items can be picked:
+   * `pickMany` and a wizard step with `canPickMany`.
+   */
   readonly picked?: boolean;
   /** Keeps the item visible even when filtered out by the user's typed input. */
   readonly alwaysShow?: boolean;

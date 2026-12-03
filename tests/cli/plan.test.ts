@@ -44,7 +44,8 @@ function run(...args: readonly string[]): Run {
   }
 }
 
-describe.skipIf(!built)('vscode-ext-kit plan', () => {
+// Each case starts a Node process, which a busy machine can hold up for seconds.
+describe.skipIf(!built)('vscode-ext-kit plan', { timeout: 30_000 }, () => {
   it('describes a plan as JSON, attributing each entry to its module', () => {
     const result = run('plan', fixture('sample-plan.mjs'), '--kit', kit);
 

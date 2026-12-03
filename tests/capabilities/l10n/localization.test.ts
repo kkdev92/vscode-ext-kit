@@ -23,6 +23,21 @@ describe('LocalizationService', () => {
     expect(l10n.is('en')).toBe(false);
   });
 
+  it('matches whole subtags, so a longer language code is another language', () => {
+    expect(createLocalization(createFakeLocalization('fil')).is('fi')).toBe(false);
+    expect(createLocalization(createFakeLocalization('kok-IN')).is('ko')).toBe(false);
+    expect(createLocalization(createFakeLocalization('en')).is('en-US')).toBe(false);
+  });
+
+  it('compares tags without regard to case', () => {
+    // The host reports its display language in lower case.
+    const l10n = createLocalization(createFakeLocalization('zh-cn'));
+
+    expect(l10n.is('zh-CN')).toBe(true);
+    expect(l10n.is('ZH')).toBe(true);
+    expect(l10n.is('zh-TW')).toBe(false);
+  });
+
   describe('t', () => {
     it('translates the string form with positional args', () => {
       const capability = createFakeLocalization('ja');

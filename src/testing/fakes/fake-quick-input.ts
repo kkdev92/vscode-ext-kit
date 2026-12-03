@@ -50,7 +50,10 @@ export interface FakeQuickPick<
   readonly disposed: boolean;
   /** Number of listeners still attached, across all events. */
   readonly listenerCount: number;
-  /** Sets the selection and fires `onDidAccept`, like the user pressing Enter. */
+  /**
+   * Fires `onDidAccept`, like the user pressing Enter. With `selected`, the
+   * selection is set to it first; without, what is ticked now is accepted.
+   */
   _accept(selected?: readonly T[]): void;
   /** Fires `onDidHide`, like the user pressing Escape. */
   _hide(): void;
@@ -182,6 +185,13 @@ export function createFakeQuickInput(): FakeQuickInput {
         },
         get selectedItems(): readonly T[] {
           return selectedItems;
+        },
+        set selectedItems(next: readonly T[]) {
+          // As the platform does, keep only what the list holds: a selection
+          // assigned before the items it names is dropped.
+          if (!disposed) {
+            selectedItems = next.filter((item) => items.includes(item));
+          }
         },
         get visible(): boolean {
           return visible;

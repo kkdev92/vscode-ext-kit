@@ -93,6 +93,46 @@ describe('pickOne / pickMany', () => {
     await expect(pending).resolves.toEqual([]);
   });
 
+  it('opens pickMany with the picked items ticked', async () => {
+    const ui = createFakeQuickInput();
+    const offered: PickItem<string>[] = [
+      { label: 'Alpha', value: 'a', picked: true },
+      { label: 'Beta', value: 'b' },
+      { label: 'Gamma', value: 'c', picked: true },
+    ];
+    const pending = pickMany(ui, offered);
+
+    expect(ui.quickPicks[0]?.selectedItems).toEqual([offered[0], offered[2]]);
+    // Enter without touching a row accepts what is ticked.
+    ui.quickPicks[0]?._accept();
+
+    await expect(pending).resolves.toEqual([offered[0], offered[2]]);
+  });
+
+  it('leaves a picked separator out of the ticked items', async () => {
+    const ui = createFakeQuickInput();
+    const offered: PickItem<string>[] = [
+      { label: 'Group', value: 'group', kind: -1, picked: true },
+      { label: 'Alpha', value: 'a', picked: true },
+    ];
+    const pending = pickMany(ui, offered);
+
+    ui.quickPicks[0]?._accept();
+
+    await expect(pending).resolves.toEqual([offered[1]]);
+  });
+
+  it('does not select a picked item in a single picker', async () => {
+    const ui = createFakeQuickInput();
+    const offered: PickItem<string>[] = [{ label: 'Alpha', value: 'a', picked: true }];
+    const pending = pickOne(ui, offered);
+
+    expect(ui.quickPicks[0]?.selectedItems).toEqual([]);
+    ui.quickPicks[0]?._hide();
+
+    await expect(pending).resolves.toBeUndefined();
+  });
+
   it('settles exactly once when accept and hide race', async () => {
     const ui = createFakeQuickInput();
     const pending = pickOne(ui, items);
@@ -126,6 +166,27 @@ describe('pickOne / pickMany', () => {
     expect(toPickSeparator()).toEqual({ label: '', kind: -1 });
   });
 
+  describe("the fake picker's selection", () => {
+    it('keeps only the assigned items that are in the list, as the platform does', () => {
+      const quickPick = createFakeQuickInput().createQuickPick<PickItem<string>>();
+      quickPick.items = items;
+
+      quickPick.selectedItems = [items[1] as PickItem<string>, { label: 'Stranger', value: 'x' }];
+
+      expect(quickPick.selectedItems).toEqual([items[1]]);
+    });
+
+    it('ignores an assignment after disposal', () => {
+      const quickPick = createFakeQuickInput().createQuickPick<PickItem<string>>();
+      quickPick.items = items;
+      quickPick.dispose();
+
+      quickPick.selectedItems = items;
+
+      expect(quickPick.selectedItems).toEqual([]);
+    });
+  });
+
   describe('async items', () => {
     it('opens busy, then populates once the items resolve', async () => {
       const ui = createFakeQuickInput();
@@ -148,6 +209,31 @@ describe('pickOne / pickMany', () => {
 
       quickPick?._accept([items[0] as PickItem<string>]);
       await expect(pending).resolves.toBe(items[0]);
+    });
+
+    it('ticks the picked items of pickMany once the list arrives', async () => {
+      const ui = createFakeQuickInput();
+      const offered: PickItem<string>[] = [
+        { label: 'Alpha', value: 'a' },
+        { label: 'Beta', value: 'b', picked: true },
+      ];
+      let resolveItems: (value: readonly PickItem<string>[]) => void = () => undefined;
+      const pending = pickMany(
+        ui,
+        new Promise<readonly PickItem<string>[]>((resolve) => {
+          resolveItems = resolve;
+        })
+      );
+
+      const quickPick = ui.quickPicks[0];
+      expect(quickPick?.selectedItems).toEqual([]);
+
+      resolveItems(offered);
+      await Promise.resolve();
+      expect(quickPick?.selectedItems).toEqual([offered[1]]);
+
+      quickPick?._accept();
+      await expect(pending).resolves.toEqual([offered[1]]);
     });
 
     it('propagates an item-list rejection instead of swallowing it in the hide reentry', async () => {

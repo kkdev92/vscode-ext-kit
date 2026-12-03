@@ -630,7 +630,11 @@ export interface QuickPickLike<T extends QuickPickItemLike> {
   value: string;
   items: readonly T[];
   readonly activeItems: readonly T[];
-  readonly selectedItems: readonly T[];
+  /**
+   * The ticked items. The framework assigns them, after `items`, to open a
+   * multiple picker with its `picked` items ticked.
+   */
+  selectedItems: readonly T[];
   canSelectMany: boolean;
   matchOnDescription: boolean;
   matchOnDetail: boolean;

@@ -35,11 +35,13 @@ export interface LocalizationService {
   readonly language: string;
 
   /**
-   * Whether the display language matches a locale prefix, so `'ja'` covers
-   * `'ja'` and `'ja-JP'` alike.
+   * Whether the display language is `locale` or a more specific form of it:
+   * `'ja'` covers `'ja'` and `'ja-JP'`, and does not cover `'jam'`.
    *
-   * This is a lexical prefix check, not locale negotiation or canonicalization;
-   * pass normalized tags supplied by the host.
+   * Tags are compared subtag by subtag from the left and without regard to
+   * case, as language tags are: VS Code reports its display language in lower
+   * case (`zh-cn`), so `is('zh-CN')` holds there. This is not locale
+   * negotiation or canonicalization.
    *
    * @example
    * ```ts
@@ -129,6 +131,7 @@ export const Localization: ServiceToken<LocalizationService> =
  */
 export function createLocalization(capability: LocalizationCapability): LocalizationService {
   const language = capability.language;
+  const tag = language.toLowerCase();
 
   function t(message: string, ...args: (string | number | boolean)[]): string;
   function t(message: LocalizedMessage): string;
@@ -143,7 +146,10 @@ export function createLocalization(capability: LocalizationCapability): Localiza
 
   return {
     language,
-    is: (locale) => language.startsWith(locale),
+    is: (locale) => {
+      const wanted = locale.toLowerCase();
+      return tag === wanted || tag.startsWith(`${wanted}-`);
+    },
     t,
     plural: (count, forms, extra) => pluralFor(language, count, forms, extra),
     number: (value, options = {}) => formatNumberFor(language, value, options),

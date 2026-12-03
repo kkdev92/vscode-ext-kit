@@ -94,6 +94,28 @@ case.
 - Writing a secret whose validated value has no JSON form (`undefined`, a
   function) fails with `SECRET_UNSERIALIZABLE`. It used to store something that
   every later read rejected as malformed.
+- `l10n.plural` leaves a placeholder alone when its name is one every object
+  inherits (`{constructor}`, `{toString}`) and no value was passed for it. It
+  printed the source of the inherited function.
+- `l10n.is` compares whole subtags and ignores case. `is('fi')` no longer holds
+  for `fil`, and `is('zh-CN')` holds for the `zh-cn` that VS Code reports as its
+  display language. It was a case-sensitive prefix check on the raw string.
+- A `g` or `y` flag on the pattern of `s.string`, or of a `setting.stringArray`
+  item, no longer makes the answer depend on the value validated before. The
+  same string could pass and then fail.
+- `s.object` reads a declared key from the input's own properties only. For a
+  key named like an inherited member (`constructor`, `toString`) that the input
+  lacks, it validated the inherited function instead of treating the key as
+  absent.
+- `vscode-ext-kit manifest` reports a `package.json` that is not valid JSON as a
+  usage error naming the file. It said the plan could not be loaded and printed
+  a stack trace.
+- `pickMany` and a wizard step with `canPickMany` open with the items marked
+  `picked` ticked. Every row started unticked: VS Code reads the flag only in
+  its one-call picker, and these build theirs piece by piece. The quick pick
+  port's `selectedItems` is assigned for this, after `items`. The test fake
+  takes the assignment, and its `_accept()` without a selection accepts what is
+  ticked.
 
 ## [7.3.0] - 2026-12-03
 

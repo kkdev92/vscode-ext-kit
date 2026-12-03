@@ -96,6 +96,15 @@ describe('s.* schemas', () => {
     expect(issues(validateSchema(s.string({ pattern: /^a/ }), 'b'))[0]).toContain('must match');
   });
 
+  it('gives the same answer every time for a global or sticky pattern', () => {
+    for (const pattern of [/^[a-z]+$/g, /[a-z]+/y]) {
+      const schema = s.string({ pattern });
+      expect(validateSchema(schema, 'abc')).toEqual({ value: 'abc' });
+      expect(validateSchema(schema, 'abc')).toEqual({ value: 'abc' });
+      expect(validateSchema(schema, 'xyz')).toEqual({ value: 'xyz' });
+    }
+  });
+
   it('validates numbers with bounds and integer constraints', () => {
     expect(validateSchema(s.number(), 1)).toEqual({ value: 1 });
     expect(issues(validateSchema(s.number(), Number.NaN))).toEqual(['must be a number']);
@@ -149,6 +158,19 @@ describe('s.* schemas', () => {
     const isTwo = (value: unknown): value is 2 => value === 2;
     expect(validateSchema(s.custom(isTwo, 'must be two'), 2)).toEqual({ value: 2 });
     expect(issues(validateSchema(s.custom(isTwo, 'must be two'), 3))).toEqual(['must be two']);
+  });
+
+  it('reads only the own properties of the input for a declared key', () => {
+    const schema = s.object({
+      constructor: s.optional(s.string()),
+      toString: s.optional(s.string()),
+    });
+
+    // `{}` inherits both names; neither is something the caller supplied.
+    expect(issues(validateSchema(schema, {}))).toEqual([]);
+    expect(validateSchema(schema, { constructor: 'own' })).toEqual({
+      value: { constructor: 'own', toString: undefined },
+    });
   });
 
   it('rejects arrays and null where an object is required', () => {
