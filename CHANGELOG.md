@@ -17,6 +17,22 @@ case.
 
 ## [Unreleased]
 
+## [7.4.0] - 2026-12-03
+
+**Fixes across the VS Code adapters, quick input, settings, timers, file
+watchers, validation and localization, and test fakes that answer as VS Code
+does.** No export is removed or renamed and no signature is narrowed. Some of
+the fixes change what a caller can observe: a file watcher batch reports the
+net effect per file, a single-select picker stays open on an Enter that
+selected nothing, a multiple picker opens with its `picked` items ticked,
+`SimpleTreeDataProvider` refuses an id that is already in use, `settings.watch`
+stays quiet for another key, `l10n.is` compares whole subtags, and a webview
+request with a negative or `NaN` `timeoutMs` rejects. The quick pick port's
+`selectedItems` is now assigned, which a hand-written implementation of the
+port has to accept. The storage, webview, settings and editor fakes are
+stricter, so a test that passed against them may now fail where a real window
+would.
+
 ### Changed
 
 - A file watcher batch carries the net effect of what happened to each file
@@ -1615,7 +1631,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.3.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.4.0...HEAD
+[7.4.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.3.0...v7.4.0
 [7.3.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.2.0...v7.3.0
 [7.2.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.1.0...v7.2.0
 [7.1.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.0.0...v7.1.0
