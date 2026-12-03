@@ -110,6 +110,12 @@ case.
 - `vscode-ext-kit manifest` reports a `package.json` that is not valid JSON as a
   usage error naming the file. It said the plan could not be loaded and printed
   a stack trace.
+- `pickMany` and a wizard step with `canPickMany` open with the items marked
+  `picked` ticked. Every row started unticked: VS Code reads the flag only in
+  its one-call picker, and these build theirs piece by piece. The quick pick
+  port's `selectedItems` is assigned for this, after `items`. The test fake
+  takes the assignment, and its `_accept()` without a selection accepts what is
+  ticked.
 
 ## [7.3.0] - 2026-12-03
 

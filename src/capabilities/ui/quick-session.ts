@@ -26,6 +26,9 @@ import { debounce } from '../std/timing.js';
  */
 const VALIDATE_DEBOUNCE_MS = 100;
 
+/** `vscode.QuickPickItemKind.Separator` — a stable public API constant. */
+export const SEPARATOR_KIND = -1;
+
 /** The lifetime of one widget shown for one answer. */
 export interface QuickSession {
   /** Whether the interaction has produced its outcome. */
@@ -119,6 +122,28 @@ export function onPickAccepted<T extends QuickPickItemLike, R>(
 }
 
 /**
+ * Puts a list in a picker and, where several items can be picked, ticks the
+ * ones marked `picked`.
+ *
+ * The platform reads `picked` only in its one-call picker. A picker built
+ * piece by piece takes its initial ticks through `selectedItems`, which keeps
+ * only items already in the list, hence the order.
+ */
+function fillPicker<T extends QuickPickItemLike>(
+  quickPick: QuickPickLike<T>,
+  items: readonly T[]
+): void {
+  quickPick.items = items;
+  if (!quickPick.canSelectMany) {
+    return;
+  }
+  const picked = items.filter((item) => item.picked === true && item.kind !== SEPARATOR_KIND);
+  if (picked.length > 0) {
+    quickPick.selectedItems = picked;
+  }
+}
+
+/**
  * Shows a picker with its items.
  *
  * A list that is already here is assigned before `show()`, so it never flashes
@@ -133,7 +158,7 @@ export function showPickItems<T extends QuickPickItemLike>(
   fail: (error: unknown) => void
 ): void {
   if (!isThenable(items)) {
-    quickPick.items = items;
+    fillPicker(quickPick, items);
     quickPick.show();
     return;
   }
@@ -144,7 +169,7 @@ export function showPickItems<T extends QuickPickItemLike>(
     if (session.settled) {
       return;
     }
-    quickPick.items = resolved;
+    fillPicker(quickPick, resolved);
     quickPick.busy = false;
   }, fail);
 }

@@ -227,6 +227,28 @@ describe('wizard', () => {
     }
   });
 
+  it('opens a multi-select step with the picked items ticked', async () => {
+    const ui = createFakeQuickInput();
+    const flags = [
+      { ...item('a', 'A'), picked: true },
+      item('b', 'B'),
+      { ...item('c', 'C'), picked: true },
+    ];
+    const pending = createWizard(ui)
+      .step('flags', quickpickStep({ canPickMany: true, items: () => flags }))
+      .run({ title: 'W' });
+
+    expect(ui.quickPicks[0]?.selectedItems).toEqual([flags[0], flags[2]]);
+    // Enter without touching a row accepts what is ticked.
+    ui.quickPicks[0]?._accept();
+
+    const result = await pending;
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.flags).toEqual(['a', 'c']);
+    }
+  });
+
   describe('failures', () => {
     it('wraps an async items failure as WizardStepError with phase load', async () => {
       const ui = createFakeQuickInput();
