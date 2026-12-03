@@ -397,6 +397,21 @@ describe('faithfulness to the real API', () => {
     expect(typeof subscription.dispose).toBe('function');
   });
 
+  it('records which configuration subscriptions were released', () => {
+    const mock = createVSCodeMock(vi);
+    const subscribe = vi.mocked(mock.workspace.onDidChangeConfiguration);
+
+    const kept = subscribe();
+    const released = subscribe();
+    released.dispose();
+
+    // Both stay in the spy's record, in order; the dispose spies tell them apart.
+    expect(subscribe.mock.results[0]?.value).toBe(kept);
+    expect(subscribe.mock.results[1]?.value).toBe(released);
+    expect(kept.dispose).not.toHaveBeenCalled();
+    expect(released.dispose).toHaveBeenCalledTimes(1);
+  });
+
   it("includes workspace.applyEdit — the kit's own editor helpers call it", async () => {
     const mock = createVSCodeMock(vi);
     expect(typeof mock.workspace.applyEdit).toBe('function');

@@ -40,10 +40,19 @@ declare module 'node:path' {
 }
 
 declare module 'node:child_process' {
-  /** The one call the CLI test makes: run, capture, and throw on a non-zero exit. */
+  /**
+   * The one call the process-level tests make: run, capture, and throw on a
+   * non-zero exit. `cwd` and `env` are for a child that runs in a temporary
+   * repository with an environment the test has scrubbed.
+   */
   export function execFileSync(
     file: string,
     args: readonly string[],
-    options: { encoding: 'utf8'; stdio: readonly ['ignore', 'pipe', 'pipe'] }
+    options: {
+      encoding: 'utf8';
+      stdio: readonly ['ignore', 'pipe', 'pipe'];
+      cwd?: string;
+      env?: Readonly<Record<string, string>>;
+    }
   ): string;
 }
