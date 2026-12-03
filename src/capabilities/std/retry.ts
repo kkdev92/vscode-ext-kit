@@ -1,3 +1,5 @@
+import { startTimer } from '../../foundation/internal/timer.js';
+
 import { withTimeout } from './timing.js';
 
 /**
@@ -136,11 +138,11 @@ function sleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
 
   return new Promise<void>((resolve, reject) => {
     const onAbort = (): void => {
-      clearTimeout(timer);
+      timer.cancel();
       const reason: unknown = signal?.reason;
       reject(reason instanceof Error ? reason : new Error(String(reason)));
     };
-    const timer = setTimeout(() => {
+    const timer = startTimer(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
     }, milliseconds);
@@ -217,6 +219,13 @@ export async function retry<T>(
         ? await run(attemptController.signal)
         : await withTimeout(run, timeoutMs, ...(signal === undefined ? [] : [{ signal }]));
     } catch (error) {
+      // The caller cancelled: whatever this attempt failed with, nothing is
+      // going to be retried. The abort reason goes out as it is — not wrapped
+      // as exhaustion on the last attempt, and not after asking `retryIf` and
+      // announcing a retry through `onRetry` that the wait below would then
+      // refuse.
+      signal?.throwIfAborted();
+
       history.push(error);
 
       if (attempt >= maxAttempts || !retryIf(error, attempt)) {

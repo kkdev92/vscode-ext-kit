@@ -8,6 +8,7 @@
  * only their overlap keeps either side free to express what the other cannot.
  */
 import type { CommandDescriptor } from '../foundation/commands/contract.js';
+import { jsonEqual } from '../foundation/internal/equality.js';
 import type { SettingSpec, SettingSpecs } from '../foundation/settings/definition.js';
 
 /**
@@ -124,10 +125,6 @@ const VSCODE_FLOOR: Version = [1, 146, 0];
  * after `-`. VS Code refuses to parse anything else.
  */
 const ENGINE_RANGE = /^(\^|>=)?(\d+|x)\.(\d+|x)\.(\d+|x)(-.*)?$/u;
-
-function equalJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
 
 /**
  * Compares a JSON Schema `type`, which is a name or a list of them.
@@ -253,7 +250,7 @@ function checkSettings(manifest: Manifest, declared: DeclaredContributions): Man
           )
         );
       }
-      if (!equalJson(entry['default'], spec.default)) {
+      if (!jsonEqual(entry['default'], spec.default)) {
         mismatches.push(
           drift(
             key,
@@ -262,7 +259,7 @@ function checkSettings(manifest: Manifest, declared: DeclaredContributions): Man
           )
         );
       }
-      if (spec.enum !== undefined && !equalJson(entry['enum'], [...spec.enum])) {
+      if (spec.enum !== undefined && !jsonEqual(entry['enum'], [...spec.enum])) {
         mismatches.push(
           drift(
             key,

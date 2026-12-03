@@ -1,4 +1,6 @@
 import { InvalidHostStateError } from '../internal/errors.js';
+import { startTimer } from '../internal/timer.js';
+import type { TimerHandle } from '../internal/timer.js';
 import { CancellationReason, OperationCancelledError } from '../operations/cancellation.js';
 import {
   createRegistrationScope,
@@ -341,9 +343,9 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
         return;
       }
 
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let timer: TimerHandle | undefined;
       const timeout = new Promise<'timeout'>((resolve) => {
-        timer = setTimeout(() => {
+        timer = startTimer(() => {
           resolve('timeout');
         }, remaining);
       });
@@ -362,9 +364,7 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
           emit('application.shutdownTimeout', timeoutDetails(phase));
         }
       } finally {
-        if (timer !== undefined) {
-          clearTimeout(timer);
-        }
+        timer?.cancel();
       }
     };
 

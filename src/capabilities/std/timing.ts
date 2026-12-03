@@ -1,3 +1,5 @@
+import { startTimer } from '../../foundation/internal/timer.js';
+import type { TimerHandle } from '../../foundation/internal/timer.js';
 import type { Logger } from '../../foundation/logging/logger.js';
 
 // ---------------------------------------------------------------------------
@@ -389,10 +391,10 @@ export async function withTimeout<T>(
   const settleSource: Promise<T> =
     typeof operation === 'function' ? (async () => operation(controller.signal))() : operation;
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: TimerHandle | undefined;
   try {
     return await new Promise<T>((resolve, reject) => {
-      timer = setTimeout(() => {
+      timer = startTimer(() => {
         controller.abort(new TimeoutError(`Operation timed out after ${String(ms)}ms`));
       }, ms);
 
@@ -408,7 +410,7 @@ export async function withTimeout<T>(
       settleSource.then(resolve, reject);
     });
   } finally {
-    clearTimeout(timer);
+    timer?.cancel();
     externalSignal?.removeEventListener('abort', forwardAbort);
   }
 }

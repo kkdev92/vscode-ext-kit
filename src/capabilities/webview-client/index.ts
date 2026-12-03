@@ -303,7 +303,14 @@ export function createWebviewRpcClient<S extends WebviewRpcSchema = WebviewRpcSc
         return Promise.reject(new Error('WebviewRpcClient has been disposed'));
       }
 
-      const signal = combineRequestSignals(requestOptions);
+      // An unusable `timeoutMs` is a rejection, like every other failure of
+      // this method, not an exception thrown past the promise it returns.
+      let signal: AbortSignal | undefined;
+      try {
+        signal = combineRequestSignals(requestOptions);
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+      }
       if (signal?.aborted) {
         return Promise.reject(
           signal.reason instanceof Error ? signal.reason : new Error('Aborted')

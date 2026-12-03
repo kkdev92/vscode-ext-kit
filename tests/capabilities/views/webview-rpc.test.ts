@@ -185,6 +185,54 @@ describe('webview RPC end to end', () => {
     await expect(host.request('slow', undefined, { timeoutMs: 5 })).rejects.toThrow();
   });
 
+  describe('timeoutMs values a platform timer signal refuses or cuts short', () => {
+    /** A pair whose two ends both answer after a short real delay. */
+    const answering = (): ReturnType<typeof createPair> => {
+      const pair = createPair();
+      const later = (): Promise<string> =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve('late');
+          }, 20);
+        });
+      pair.client.onRequest('slow', later);
+      pair.host.onRequest('slow', later);
+      return pair;
+    };
+
+    it.each([
+      ['Infinity, meaning no time limit', Infinity],
+      ['a value past what a platform timer honours', 2 ** 31],
+      ['a fractional number of milliseconds', 5000.5],
+    ])('waits for the answer with %s', async (_label, timeoutMs) => {
+      const { host, client } = answering();
+
+      await expect(host.request('slow', undefined, { timeoutMs })).resolves.toBe('late');
+      await expect(client.request('slow', undefined, { timeoutMs })).resolves.toBe('late');
+    });
+
+    it('still times out with a fractional budget', async () => {
+      const { host, client } = createPair();
+      client.onRequest('never', () => new Promise(() => undefined));
+
+      await expect(host.request('never', undefined, { timeoutMs: 4.5 })).rejects.toThrow();
+    });
+
+    it.each([
+      ['a negative number', -1],
+      ['NaN', Number.NaN],
+    ])('rejects, rather than throws, for %s', async (_label, timeoutMs) => {
+      const { host, client } = answering();
+
+      // The signature promises a promise: a caller's `.catch` has to see this.
+      const fromHost = host.request('slow', undefined, { timeoutMs });
+      const fromClient = client.request('slow', undefined, { timeoutMs });
+
+      await expect(fromHost).rejects.toBeInstanceOf(RangeError);
+      await expect(fromClient).rejects.toBeInstanceOf(RangeError);
+    });
+  });
+
   describe('a request whose message never lands', () => {
     it('rejects the pending request when postMessage reports non-delivery', async () => {
       const { host, stopDelivering } = createPair();

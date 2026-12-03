@@ -22,7 +22,9 @@ function countingCapability(values: Record<string, unknown>) {
   const capability: SettingsCapability = {
     read<T>(_section: string, key: string): T | undefined {
       reads.push(key);
-      return values[key] as T | undefined;
+      // A fresh copy per read, as the platform hands out: an array setting
+      // never comes back as the same object twice.
+      return structuredClone(values[key]) as T | undefined;
     },
     inspect: () => undefined,
     update: () => Promise.resolve(),
@@ -38,6 +40,18 @@ function countingCapability(values: Record<string, unknown>) {
     fireSectionChange: (): void => {
       for (const listener of [...listeners]) {
         listener({ affects: () => true });
+      }
+    },
+    /**
+     * Fires a change to the named keys only, answering `affects` the way the
+     * platform does: yes for a changed key and for anything it sits under.
+     */
+    fireChangeTo: (...changed: string[]): void => {
+      for (const listener of [...listeners]) {
+        listener({
+          affects: (section) =>
+            changed.some((key) => key === section || key.startsWith(`${section}.`)),
+        });
       }
     },
   };
@@ -83,7 +97,7 @@ describe('settings watch precision', () => {
 
   it('does not fire for a change that leaves the value alone', () => {
     const values: Record<string, unknown> = { watched: 5 };
-    const { capability, fireSectionChange } = countingCapability(values);
+    const { capability, fireChangeTo } = countingCapability(values);
     const accessor = createSettingsAccessor({
       definition: { section: 'demo', values: specs, policy: SettingsValidationPolicy.Lenient },
       capability,
@@ -93,15 +107,99 @@ describe('settings watch precision', () => {
     const seen: number[] = [];
     accessor.watch('watched', undefined, (value) => seen.push(value));
 
+    // The first change that names the key: nothing to compare with yet, so the
+    // listener is told and the value is remembered.
+    fireChangeTo('demo.watched');
+    expect(seen).toEqual([5]);
     // A sibling key changed: the section is affected, this value is not.
-    fireSectionChange();
-    expect(seen).toEqual([5]); // first change seeds the remembered value
-    fireSectionChange();
-    expect(seen).toEqual([5]); // unchanged, so no second call
+    fireChangeTo('demo.sibling');
+    expect(seen).toEqual([5]);
+    // The key is named again, but its effective value is the same — an edit
+    // at a level another level overrides, for one.
+    fireChangeTo('demo.watched');
+    expect(seen).toEqual([5]);
 
     values['watched'] = 9;
-    fireSectionChange();
+    fireChangeTo('demo.watched');
     expect(seen).toEqual([5, 9]);
+    accessor.dispose();
+  });
+
+  it('stays quiet when the first change in the section is to a sibling key', () => {
+    const values: Record<string, unknown> = { watched: 5 };
+    const { capability, fireChangeTo } = countingCapability(values);
+    const accessor = createSettingsAccessor({
+      definition: { section: 'demo', values: specs, policy: SettingsValidationPolicy.Lenient },
+      capability,
+      logger: recordingLogger(),
+    });
+
+    const seen: number[] = [];
+    accessor.watch('watched', undefined, (value) => seen.push(value));
+
+    fireChangeTo('demo.sibling');
+    expect(seen).toEqual([]);
+
+    // The sibling's change still taught the watch the current value, so a
+    // later event that names the key without changing it stays quiet too.
+    fireChangeTo('demo.watched');
+    expect(seen).toEqual([]);
+
+    values['watched'] = 9;
+    fireChangeTo('demo.watched');
+    expect(seen).toEqual([9]);
+    accessor.dispose();
+  });
+
+  // A change reported on the section itself names none of its keys. It may
+  // have carried the watched key with it, so the watch does not stay quiet.
+  it('is told about a first change that names only the section', () => {
+    const values: Record<string, unknown> = { watched: 5 };
+    const { capability, fireChangeTo } = countingCapability(values);
+    const accessor = createSettingsAccessor({
+      definition: { section: 'demo', values: specs, policy: SettingsValidationPolicy.Lenient },
+      capability,
+      logger: recordingLogger(),
+    });
+
+    const seen: number[] = [];
+    accessor.watch('watched', undefined, (value) => seen.push(value));
+
+    fireChangeTo('demo');
+    expect(seen).toEqual([5]);
+    accessor.dispose();
+  });
+
+  it('compares an array setting by its contents, not by identity', () => {
+    const listSpecs = {
+      list: setting.stringArray({ default: [] }),
+      sibling: setting.number({ default: 0 }),
+    };
+    const values: Record<string, unknown> = { list: ['a', 'b'] };
+    const { capability, fireChangeTo } = countingCapability(values);
+    const accessor = createSettingsAccessor({
+      definition: { section: 'demo', values: listSpecs, policy: SettingsValidationPolicy.Lenient },
+      capability,
+      logger: recordingLogger(),
+    });
+
+    const seen: (readonly string[])[] = [];
+    accessor.watch('list', undefined, (value) => seen.push(value));
+
+    fireChangeTo('demo.list');
+    expect(seen).toEqual([['a', 'b']]);
+
+    // Every read returns a new array with the same entries.
+    fireChangeTo('demo.sibling');
+    fireChangeTo('demo.sibling');
+    expect(seen).toEqual([['a', 'b']]);
+
+    values['list'] = ['b', 'a'];
+    fireChangeTo('demo.list');
+    expect(seen).toEqual([
+      ['a', 'b'],
+      ['b', 'a'],
+    ]);
     accessor.dispose();
   });
 

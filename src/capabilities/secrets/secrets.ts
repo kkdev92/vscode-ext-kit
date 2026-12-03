@@ -333,9 +333,13 @@ export function createSecretAccessor<T = string>(
       // the platform's keychain at all.
       const validated = validate(schema, value, 'write');
 
-      let serialized: string;
+      // `JSON.stringify` is typed as returning a string, but returns
+      // `undefined` for a value with no JSON form: `undefined` itself, a
+      // function, a symbol.
+      const stringify: (value: unknown) => string | undefined = JSON.stringify;
+      let serialized: string | undefined;
       try {
-        serialized = JSON.stringify(validated);
+        serialized = stringify(validated);
       } catch (error) {
         // `JSON.stringify` names properties in its own error text, and a
         // circular secret would put them in front of whoever reads the log.
@@ -343,6 +347,15 @@ export function createSecretAccessor<T = string>(
           code: 'SECRET_UNSERIALIZABLE',
           message: `Secret "${key}" could not be serialized.`,
           details: { key, errorName: error instanceof Error ? error.name : typeof error },
+        });
+      }
+      if (serialized === undefined) {
+        // Passed on, this would store something every later read rejects as
+        // malformed: the failure belongs here, where the value came from.
+        throw validationError({
+          code: 'SECRET_UNSERIALIZABLE',
+          message: `Secret "${key}" could not be serialized.`,
+          details: { key, valueType: typeof validated },
         });
       }
       return storage.set(serialized);

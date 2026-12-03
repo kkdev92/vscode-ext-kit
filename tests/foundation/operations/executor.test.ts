@@ -81,6 +81,32 @@ describe('runOperation options', () => {
     }
   });
 
+  // "No time limit." A bare platform timer fires Infinity after 1 ms, which
+  // cancelled the operation before its work could finish.
+  it('never times out when timeoutMs is Infinity', async () => {
+    const { controller, resources, services, logger } = harness();
+
+    const result = await runOperation(
+      {
+        kind: OperationKind.Command,
+        name: 'sample.unbounded',
+        applicationSignal: controller.signal,
+        parentResources: resources,
+        logger,
+        services,
+        timeoutMs: Infinity,
+      },
+      (context) =>
+        new Promise<string>((resolve) => {
+          setTimeout(() => {
+            resolve(context.signal.aborted ? 'aborted' : 'finished');
+          }, 20);
+        })
+    );
+
+    expect(result).toBe('finished');
+  });
+
   it('runs each watcher-style operation under its declared kind', async () => {
     const { controller, resources, services, logger } = harness();
     const events: string[] = [];

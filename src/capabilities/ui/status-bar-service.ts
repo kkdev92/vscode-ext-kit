@@ -1,3 +1,5 @@
+import { startTimer } from '../../foundation/internal/timer.js';
+import type { TimerHandle } from '../../foundation/internal/timer.js';
 import type { StatusBarCapability } from '../../foundation/platform/ports.js';
 import { serviceToken } from '../../foundation/services/token.js';
 import type { ServiceToken } from '../../foundation/services/token.js';
@@ -60,14 +62,12 @@ export function createStatusBarService(
   capability: StatusBarCapability
 ): StatusBarService & { dispose(): void } {
   let handle: ReturnType<StatusBarCapability['createItem']> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: TimerHandle | undefined;
   let disposed = false;
 
   const hide = (): void => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
+    timer?.cancel();
+    timer = undefined;
     handle?.hide();
   };
 
@@ -81,9 +81,7 @@ export function createStatusBarService(
       // not put an item in the status bar at all.
       handle ??= capability.createItem('framework.statusMessage', 'left', -1000);
 
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
+      timer?.cancel();
       handle.patch({ text });
       handle.show();
 
@@ -95,7 +93,7 @@ export function createStatusBarService(
         hide();
       };
 
-      const ownTimer = setTimeout(end, durationMs);
+      const ownTimer = startTimer(end, durationMs);
       timer = ownTimer;
       return { dispose: end };
     },
@@ -107,10 +105,8 @@ export function createStatusBarService(
       disposed = true;
       // The timer holds this closure; leaving it armed would patch a disposed
       // handle.
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
+      timer?.cancel();
+      timer = undefined;
       handle?.dispose();
       handle = undefined;
     },

@@ -1,3 +1,5 @@
+import { startTimer } from '../../foundation/internal/timer.js';
+import type { TimerHandle } from '../../foundation/internal/timer.js';
 import type {
   AccessibilityInformationLike,
   CommandLinkLike,
@@ -127,7 +129,7 @@ export function createManagedStatusBarItem(
   let busyCount = 0;
   let disposed = false;
   let flashText: string | undefined;
-  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  let flashTimer: TimerHandle | undefined;
   /** Identifies the current flash, so an earlier one cannot end a later one. */
   let flashGeneration = 0;
 
@@ -228,9 +230,7 @@ export function createManagedStatusBarItem(
 
       // A second flash replaces the first rather than queueing: the later
       // message is the current truth, and a queue would show stale text.
-      if (flashTimer !== undefined) {
-        clearTimeout(flashTimer);
-      }
+      flashTimer?.cancel();
       flashText = text;
       // Which flash this is, not what it says. Comparing the text would make
       // two flashes of the same message indistinguishable, so the first one's
@@ -245,15 +245,13 @@ export function createManagedStatusBarItem(
           // Already superseded by a later flash; leave that one showing.
           return;
         }
-        if (flashTimer !== undefined) {
-          clearTimeout(flashTimer);
-          flashTimer = undefined;
-        }
+        flashTimer?.cancel();
+        flashTimer = undefined;
         flashText = undefined;
         render();
       };
 
-      flashTimer = setTimeout(end, durationMs);
+      flashTimer = startTimer(end, durationMs);
       return { dispose: end };
     },
 
@@ -264,10 +262,8 @@ export function createManagedStatusBarItem(
       disposed = true;
       // The timer holds a reference to this item; leaving it armed would fire
       // a render against a disposed handle.
-      if (flashTimer !== undefined) {
-        clearTimeout(flashTimer);
-        flashTimer = undefined;
-      }
+      flashTimer?.cancel();
+      flashTimer = undefined;
       handle.dispose();
     },
   };
@@ -333,7 +329,7 @@ export function createStatusMessage(
   handle.show();
 
   let disposed = false;
-  const timeoutId = setTimeout(() => {
+  const timer = startTimer(() => {
     if (!disposed) {
       disposed = true;
       handle.dispose();
@@ -344,7 +340,7 @@ export function createStatusMessage(
     dispose(): void {
       if (!disposed) {
         disposed = true;
-        clearTimeout(timeoutId);
+        timer.cancel();
         handle.dispose();
       }
     },

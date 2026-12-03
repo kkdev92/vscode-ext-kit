@@ -17,6 +17,17 @@ case.
 
 ## [Unreleased]
 
+### Changed
+
+- A file watcher batch carries the net effect of what happened to each file
+  inside the window, where it used to carry the file's latest event. A file
+  created and then changed arrives as `create`; it arrived as `change`, so a
+  listener that picks up new files on `create` never heard of it. A file
+  created and then deleted is not reported. A file deleted and then created
+  arrives as `change`, or not at all when `events` leaves `change` out. Any
+  other sequence is still its latest event. This is the rule VS Code's own
+  watcher applies when it merges events.
+
 ### Fixed
 
 - A markdown tooltip is rendered as markdown. A tree row's tooltip was reduced
@@ -53,6 +64,36 @@ case.
 - A webview request whose host handler returns a value that cannot be
   serialised is answered with an error. The response was dropped, which left
   the request pending until its timeout, or for good without one.
+- `settings.watch` stays quiet for a change to another key. The first change in
+  the section after registration was delivered whichever key it named, and an
+  array setting was delivered on every change in the section, because two reads
+  of the same array are never the same object. The first change is now
+  delivered unless the event names another key of the section and not the
+  watched one, and values are compared by their contents.
+- `retry` rejects with the abort reason when its signal aborts during an
+  attempt. On the last attempt it rejected with `RetryExhaustedError` instead,
+  and on earlier ones it still asked `retryIf` and called `onRetry` about a
+  retry that was not going to happen.
+- A duration longer than a platform timer honours is waited out instead of
+  expiring after 1 ms. A timer holds its delay in a 32-bit signed integer
+  (2^31 - 1 ms, about 24.8 days); past that, and for `Infinity`, it fires almost
+  at once. `withTimeout`, an operation's `timeoutMs`, the wait between `retry`
+  attempts, a hosted service's `context.delay`, the shutdown budget, and the
+  status bar's `flash` and status message durations now take `Infinity` as "no
+  limit" and wait a longer delay out in full.
+- A webview request's `timeoutMs` accepts a fraction of a millisecond (rounded
+  up), `Infinity` (no timeout) and a value past the same limit (waits the
+  limit). `request` threw for the first two and timed out after 1 ms for the
+  third. A negative number or `NaN` now rejects the request with a `RangeError`
+  rather than throwing out of a method that returns a promise.
+- Disposing a file watcher releases every native watcher even when one of them
+  fails to dispose, and reports the failure after the rest are released. The
+  first failure used to leave the ones after it registered.
+- A hosted service's background `run` that has returned is no longer counted as
+  background work by `inspect()` and the shutdown diagnostics.
+- Writing a secret whose validated value has no JSON form (`undefined`, a
+  function) fails with `SECRET_UNSERIALIZABLE`. It used to store something that
+  every later read rejected as malformed.
 
 ## [7.3.0] - 2026-12-03
 
