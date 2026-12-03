@@ -97,6 +97,9 @@ case.
 - `l10n.plural` leaves a placeholder alone when its name is one every object
   inherits (`{constructor}`, `{toString}`) and no value was passed for it. It
   printed the source of the inherited function.
+- `l10n.is` compares whole subtags and ignores case. `is('fi')` no longer holds
+  for `fil`, and `is('zh-CN')` holds for the `zh-cn` that VS Code reports as its
+  display language. It was a case-sensitive prefix check on the raw string.
 
 ## [7.3.0] - 2026-12-03
 
