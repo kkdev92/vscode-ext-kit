@@ -105,10 +105,18 @@ export function createFakeWebviews(): FakeWebviews {
   const files = new Map<string, string>();
   const serializers: (FakeWebviewSerializer & { registered: boolean })[] = [];
 
-  /** Builds the shared host-side surface: HTML assignment, messages and URI text. */
+  /**
+   * Builds the shared host-side surface: HTML assignment, messages and URI text.
+   *
+   * `live` says whether the webview behind it still exists. Once it does not,
+   * the surface answers as VS Code's disposed webview does: a posted message
+   * is reported as not delivered, HTML is refused with the platform's error,
+   * and nothing arrives from the content.
+   */
   const makeSurface = (
     onHtml: (html: string) => void,
-    posted: unknown[]
+    posted: unknown[],
+    live: () => boolean
     // `this: void` on `receive`: it is destructured out of this object, and the
     // linter is right that a plain method signature would leave the receiver
     // ambiguous at the call site.
@@ -117,18 +125,28 @@ export function createFakeWebviews(): FakeWebviews {
     return {
       surface: {
         postMessage(message: unknown): Promise<boolean> {
+          if (!live()) {
+            return Promise.resolve(false);
+          }
           posted.push(message);
           return Promise.resolve(true);
         },
         onDidReceiveMessage: (listener) => incoming.event(listener),
-        setHtml: onHtml,
+        setHtml: (html) => {
+          if (!live()) {
+            throw new Error('Webview is disposed');
+          }
+          onHtml(html);
+        },
         cspSource: 'vscode-webview://fake',
         // Shaped like the real thing so a template's rewritten uris are
         // recognisable in an assertion.
         asWebviewUri: (path) => `vscode-webview://fake/${path}`,
       },
       receive: (message) => {
-        incoming.fire(message);
+        if (live()) {
+          incoming.fire(message);
+        }
       },
     };
   };
@@ -155,9 +173,13 @@ export function createFakeWebviews(): FakeWebviews {
         },
       };
 
-      const { surface, receive } = makeSurface((html) => {
-        entry.html = html;
-      }, posted);
+      const { surface, receive } = makeSurface(
+        (html) => {
+          entry.html = html;
+        },
+        posted,
+        () => !entry.disposed
+      );
 
       const close = (): void => {
         if (entry.disposed) {
@@ -213,11 +235,17 @@ export function createFakeWebviews(): FakeWebviews {
           }
           resolveCount += 1;
           const closed = createEmitter<void>();
-          const { surface, receive } = makeSurface((html) => {
-            entry.html = html;
-          }, posted);
+          let live = true;
+          const { surface, receive } = makeSurface(
+            (html) => {
+              entry.html = html;
+            },
+            posted,
+            () => live
+          );
           current = {
             dispose: () => {
+              live = false;
               closed.fire();
               closed.dispose();
             },
@@ -260,8 +288,9 @@ export function createFakeWebviews(): FakeWebviews {
           // A restored panel is a panel: the same recording surface, so a test
           // can assert on the HTML the restorer set exactly as for a fresh one.
           const surface = createPanel({ viewType, title: viewType });
-          await restore(surface, state);
+          // Read before restoring: a restorer may open panels of its own.
           const opened = panels[panels.length - 1];
+          await restore(surface, state);
           if (opened === undefined) {
             throw new Error('restoring did not open a panel');
           }

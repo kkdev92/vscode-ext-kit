@@ -120,6 +120,12 @@ case.
   trip, as VS Code does on `update`. They kept the object itself, so a later
   change to it changed the store, and a `Date`, a `Set` or an `undefined`
   member read back intact where a real window returns what JSON keeps.
+- Testing: the fake webviews answer for a closed panel and a hidden view as VS
+  Code's disposed webview does: `postMessage` resolves `false` and records
+  nothing, `setHtml` throws `Webview is disposed`, and nothing is delivered
+  from the content. A host that kept posting after the close passed. A
+  serializer's `_restore` returns the panel it restored even when the restorer
+  opens another.
 
 ## [7.3.0] - 2026-12-03
 
