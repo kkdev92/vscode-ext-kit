@@ -32,9 +32,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Nothing here uses git after the clone, so the job's token has no
+          # Nothing here reaches the remote after the clone (the release ref
+          # check below reads local history only), so the job's token has no
           # reason to sit in .git/config where a dependency could read it.
           persist-credentials: false
+          # All branches and their history: the release ref check asks whether
+          # the checked-out commit is on `main`.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -42,6 +46,16 @@ jobs:
           node-version: 26.x
           check-latest: true
           cache: 'npm'
+
+      # Before anything is installed or built. `publish` publishes the version
+      # package.json names, from the commit the tag points at, and a pushed tag
+      # cannot be moved — so a tag that names another version, or one on a commit
+      # `main` does not have, stops here rather than at the approval. A manual
+      # dispatch runs the same script and only reports, so that a tag is never
+      # the first thing to exercise it. This catches mistakes; the gate against
+      # anything else is the environment on `publish`.
+      - name: Check the release ref
+        run: npm run check:release-ref
 
       - name: Install dependencies
         run: npm ci
