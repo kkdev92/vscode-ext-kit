@@ -94,6 +94,9 @@ case.
 - Writing a secret whose validated value has no JSON form (`undefined`, a
   function) fails with `SECRET_UNSERIALIZABLE`. It used to store something that
   every later read rejected as malformed.
+- `l10n.plural` leaves a placeholder alone when its name is one every object
+  inherits (`{constructor}`, `{toString}`) and no value was passed for it. It
+  printed the source of the inherited function.
 
 ## [7.3.0] - 2026-12-03
 
