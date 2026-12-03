@@ -1661,6 +1661,14 @@ function createMockWorkspaceNamespace(framework: MockFrameworkLike) {
   const { fn } = framework;
   return {
     getConfiguration: fn((_section?: string) => createMockWorkspaceConfiguration(framework)),
+    /**
+     * A spy, not an emitter: nothing here delivers a change. A test recovers
+     * the listener from `mock.calls` and calls it. A subscription the code
+     * under test has released stays in that list; the `dispose` spy of the
+     * matching `mock.results` entry tells which ones were, so a test that
+     * calls every recorded listener can leave those out. The settings fake of
+     * the test host delivers changes itself and drops a released listener.
+     */
     onDidChangeConfiguration: fn(() => ({ dispose: fn() })),
     createFileSystemWatcher: fn((_pattern: unknown) => createMockFileSystemWatcher(framework)),
     fs: {
