@@ -19,6 +19,7 @@ import type {
   QuickPickItemLike,
   QuickPickLike,
 } from '../../foundation/platform/ports.js';
+import { isThenable } from '../../foundation/internal/thenable.js';
 import { debounce } from '../std/timing.js';
 
 /**
@@ -116,10 +117,6 @@ export interface PickOptions<T extends QuickPickItemLike = QuickPickItemLike> {
    * the operation that showed it.
    */
   readonly signal?: AbortSignal;
-}
-
-function isThenable<T>(value: unknown): value is Thenable<T> {
-  return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
 }
 
 /**
@@ -239,7 +236,7 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
       };
     }
 
-    if (!isThenable<readonly T[]>(items)) {
+    if (!isThenable(items)) {
       // Assign before show() so a synchronous list never flashes empty, and
       // never raise `busy` for a list that is already here.
       quickPick.items = items;

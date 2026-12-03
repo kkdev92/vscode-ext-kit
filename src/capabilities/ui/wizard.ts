@@ -18,6 +18,7 @@
  */
 import { err, ok } from '../core/result.js';
 import type { Result } from '../core/result.js';
+import { isThenable } from '../../foundation/internal/thenable.js';
 import type { Logger } from '../../foundation/logging/logger.js';
 import type {
   PlatformRegistration,
@@ -26,10 +27,6 @@ import type {
 } from '../../foundation/platform/ports.js';
 import { debounce } from '../std/timing.js';
 import type { PickItem } from './quick-input.js';
-
-function isThenable<T>(value: unknown): value is Thenable<T> {
-  return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
-}
 
 /**
  * What a step resolved to: a value (the user accepted a choice/input), a
@@ -249,7 +246,7 @@ export function quickpickStep<S, V>(
 
         try {
           const rawItems = config.items(ctx.state);
-          if (isThenable<readonly PickItem<V>[]>(rawItems)) {
+          if (isThenable(rawItems)) {
             // Only pay for a busy spinner + an extra microtask hop when the
             // items genuinely are asynchronous — a synchronous list is
             // assigned below, before show(), so it never flashes empty.
