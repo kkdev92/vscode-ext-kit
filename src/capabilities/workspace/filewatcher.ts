@@ -86,7 +86,13 @@ export interface FileWatcherOptions {
 
 /** A file watcher event. */
 export interface FileWatcherEvent {
-  /** Native event kind after the caller's event filter. */
+  /**
+   * What happened to the file inside the batch's window, after the caller's
+   * event filter. Several native events for one file are folded into their net
+   * effect: created and then changed is `create`, created and then deleted is
+   * not reported, deleted and then created is `change`, and any other sequence
+   * is its latest event.
+   */
   readonly type: 'create' | 'change' | 'delete';
   /** URI reported by the host; do not assume a local `file:` scheme. */
   readonly uri: WatchedUri;
@@ -125,12 +131,20 @@ export interface ManagedFileWatcher {
  * Free of any `vscode` import, so tests drive it with a fake capability and
  * `module.fileWatchers.add` builds on the same engine.
  *
- * What it guarantees: per-file dedupe keeping the latest event type; debounced
- * batch delivery to a **snapshot** of the listeners, so one that unsubscribes
- * while the batch is being delivered cannot make the next one be skipped; one
- * listener throwing does not stop the others; an immediate flush once
- * `maxBatchSize` distinct paths are pending; and `pause()` discarding whatever
- * had accumulated rather than replaying it later.
+ * What it guarantees: at most one event per file per batch, carrying the net
+ * effect of what happened to it inside the window; debounced batch delivery to
+ * a **snapshot** of the listeners, so one that unsubscribes while the batch is
+ * being delivered cannot make the next one be skipped; one listener throwing
+ * does not stop the others; an immediate flush once `maxBatchSize` distinct
+ * paths are pending; and `pause()` discarding whatever had accumulated rather
+ * than replaying it later.
+ *
+ * The net effect follows the rule the platform's own watcher uses when it
+ * merges events. A file created and then changed is a `create`: the listener
+ * has not heard of it yet. A file created and then deleted is nothing. A file
+ * deleted and then created is a `change` — it is there before and after, with
+ * new content — and is dropped when `events` leaves `change` out. Any other
+ * sequence is its latest event.
  *
  * @example
  * ```ts
@@ -161,11 +175,15 @@ export function createManagedFileWatcher(
     : [patterns as WatchPattern];
   const handles: FileWatcherHandle[] = [];
   const listeners: ((events: FileWatcherEvent[]) => void)[] = [];
-  // Keyed by uri.toString(): repeated events for one file dedupe in O(1), and
-  // each file flushes with its latest event type.
+  // Keyed by uri.toString(): repeated events for one file fold together in
+  // O(1), and each file flushes with the net effect of its window.
   const pendingEvents = new Map<string, FileWatcherEvent>();
   let isPaused = false;
   let isDisposed = false;
+
+  const ignoreCreateEvents = !events.includes('create');
+  const ignoreChangeEvents = !events.includes('change');
+  const ignoreDeleteEvents = !events.includes('delete');
 
   function flushNow(): void {
     if (pendingEvents.size === 0 || isPaused) {
@@ -195,12 +213,44 @@ export function createManagedFileWatcher(
     return ignoreMatchers.some((matches) => matches(filePath));
   }
 
+  /**
+   * Folds a new event into the one already pending for the same file, the way
+   * the platform's watcher merges its own: the result is what happened to the
+   * file across both, or `undefined` when that is nothing a listener asked
+   * to hear about.
+   */
+  function foldEvent(
+    pending: FileWatcherEvent['type'] | undefined,
+    next: FileWatcherEvent['type']
+  ): FileWatcherEvent['type'] | undefined {
+    if (pending === 'create' && next === 'delete') {
+      // Came and went inside one window.
+      return undefined;
+    }
+    if (pending === 'delete' && next === 'create') {
+      // Replaced: present before and after. A caller that did not ask for
+      // changes sees the same set of files as before, so hears nothing.
+      return ignoreChangeEvents ? undefined : 'change';
+    }
+    if (pending === 'create' && next === 'change') {
+      // Still new to the listener; "changed" alone would hide that.
+      return 'create';
+    }
+    return next;
+  }
+
   function addEvent(type: FileWatcherEvent['type'], uri: WatchedUri): void {
     if (isPaused || isDisposed || shouldIgnore(uri)) {
       return;
     }
 
-    pendingEvents.set(uri.toString(), { type, uri, timestamp: Date.now() });
+    const key = uri.toString();
+    const folded = foldEvent(pendingEvents.get(key)?.type, type);
+    if (folded === undefined) {
+      pendingEvents.delete(key);
+    } else {
+      pendingEvents.set(key, { type: folded, uri, timestamp: Date.now() });
+    }
 
     if (maxBatchSize !== undefined && pendingEvents.size >= maxBatchSize) {
       // Waiting longer only risks unbounded memory growth.
@@ -210,10 +260,6 @@ export function createManagedFileWatcher(
       flushEvents();
     }
   }
-
-  const ignoreCreateEvents = !events.includes('create');
-  const ignoreChangeEvents = !events.includes('change');
-  const ignoreDeleteEvents = !events.includes('delete');
 
   // Construction is a transaction. If `watch()` or `onDid*()` throws, the
   // factory never returns an owner to the caller; this block therefore has to

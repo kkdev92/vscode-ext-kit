@@ -50,20 +50,79 @@ describe('createManagedFileWatcher', () => {
     watcher.dispose();
   });
 
-  it('dedupes per file, keeping the latest event type', () => {
-    vi.useFakeTimers();
-    const capability = createFakeFileWatchers();
-    const watcher = createManagedFileWatcher(capability, { patterns: '**/*.ts' });
-    const { batches, push } = collect();
-    watcher.onDidChange(push);
+  describe('several events for one file inside a window', () => {
+    type Kind = FileWatcherEvent['type'];
 
-    capability._emit('create', '/src/a.ts');
-    capability._emit('change', '/src/a.ts');
-    vi.advanceTimersByTime(100);
+    /** Emits `kinds` for one file in one window and returns what was delivered. */
+    const deliveredFor = (kinds: readonly Kind[], events?: readonly Kind[]): Kind[] => {
+      vi.useFakeTimers();
+      const capability = createFakeFileWatchers();
+      const watcher = createManagedFileWatcher(capability, {
+        patterns: '**/*.ts',
+        ...(events === undefined ? {} : { events }),
+      });
+      const { batches, push } = collect();
+      watcher.onDidChange(push);
 
-    expect(batches[0]).toHaveLength(1);
-    expect(batches[0]?.[0]?.type).toBe('change');
-    watcher.dispose();
+      for (const kind of kinds) {
+        capability._emit(kind, '/src/a.ts');
+      }
+      vi.advanceTimersByTime(100);
+      watcher.dispose();
+
+      return batches.flat().map((event) => event.type);
+    };
+
+    it('delivers one event per file', () => {
+      expect(deliveredFor(['change', 'change', 'change'])).toEqual(['change']);
+    });
+
+    // The listener has not heard of the file yet. Told only that it changed,
+    // one that indexes on creation would never pick it up.
+    it('keeps the creation when a new file is then written', () => {
+      expect(deliveredFor(['create', 'change'])).toEqual(['create']);
+      expect(deliveredFor(['create', 'change', 'change'])).toEqual(['create']);
+    });
+
+    it('delivers nothing for a file that came and went', () => {
+      expect(deliveredFor(['create', 'delete'])).toEqual([]);
+      expect(deliveredFor(['create', 'change', 'delete'])).toEqual([]);
+    });
+
+    // A replace: the file is there before and after, with new content.
+    it('reports a delete followed by a create as a change', () => {
+      expect(deliveredFor(['delete', 'create'])).toEqual(['change']);
+      expect(deliveredFor(['delete', 'create', 'change'])).toEqual(['change']);
+    });
+
+    it('delivers nothing for a replace when changes were not asked for', () => {
+      expect(deliveredFor(['delete', 'create'], ['create', 'delete'])).toEqual([]);
+    });
+
+    it('keeps the latest kind otherwise', () => {
+      expect(deliveredFor(['change', 'delete'])).toEqual(['delete']);
+      expect(deliveredFor(['delete', 'create', 'delete'])).toEqual(['delete']);
+      expect(deliveredFor(['create', 'delete', 'create'])).toEqual(['create']);
+    });
+
+    it('does not mix up two files', () => {
+      vi.useFakeTimers();
+      const capability = createFakeFileWatchers();
+      const watcher = createManagedFileWatcher(capability, { patterns: '**/*.ts' });
+      const { batches, push } = collect();
+      watcher.onDidChange(push);
+
+      capability._emit('create', '/src/a.ts');
+      capability._emit('create', '/src/b.ts');
+      capability._emit('delete', '/src/a.ts');
+      capability._emit('change', '/src/b.ts');
+      vi.advanceTimersByTime(100);
+
+      expect(batches.flat().map((event) => [event.type, event.uri.fsPath])).toEqual([
+        ['create', '/src/b.ts'],
+      ]);
+      watcher.dispose();
+    });
   });
 
   it('anchors ignore globs to a whole trailing segment', () => {

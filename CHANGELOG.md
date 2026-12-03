@@ -17,6 +17,17 @@ case.
 
 ## [Unreleased]
 
+### Changed
+
+- A file watcher batch carries the net effect of what happened to each file
+  inside the window, where it used to carry the file's latest event. A file
+  created and then changed arrives as `create`; it arrived as `change`, so a
+  listener that picks up new files on `create` never heard of it. A file
+  created and then deleted is not reported. A file deleted and then created
+  arrives as `change`, or not at all when `events` leaves `change` out. Any
+  other sequence is still its latest event. This is the rule VS Code's own
+  watcher applies when it merges events.
+
 ### Fixed
 
 - A markdown tooltip is rendered as markdown. A tree row's tooltip was reduced
