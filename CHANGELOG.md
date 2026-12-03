@@ -80,6 +80,9 @@ case.
   first failure used to leave the ones after it registered.
 - A hosted service's background `run` that has returned is no longer counted as
   background work by `inspect()` and the shutdown diagnostics.
+- Writing a secret whose validated value has no JSON form (`undefined`, a
+  function) fails with `SECRET_UNSERIALIZABLE`. It used to store something that
+  every later read rejected as malformed.
 
 ## [7.3.0] - 2026-12-03
 

@@ -226,6 +226,30 @@ describe('createSecretAccessor', () => {
       );
       accessor.dispose();
     });
+
+    // `JSON.stringify(undefined)` does not throw; it returns `undefined`. Passed
+    // on, that stored something every later read rejected as malformed.
+    it('refuses a value that has no JSON form instead of storing one that cannot be read', async () => {
+      const accessor = createSecretAccessor(createFakeSecrets(), {
+        key: 'api',
+        schema: {
+          '~standard': {
+            version: 1 as const,
+            vendor: 'permissive',
+            validate: (value: unknown) => ({ value }),
+          },
+        },
+      });
+
+      const error = await accessor.write(undefined).then(
+        () => undefined,
+        (failure: unknown) => failure
+      );
+
+      expect((error as FrameworkError).code).toBe('SECRET_UNSERIALIZABLE');
+      await expect(accessor.read()).resolves.toBeUndefined();
+      accessor.dispose();
+    });
   });
 });
 
