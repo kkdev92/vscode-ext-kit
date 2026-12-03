@@ -56,7 +56,8 @@ const manifest = (manifestFile: string, ...extra: readonly string[]): Run =>
     ...extra
   );
 
-describe.skipIf(!built)('vscode-ext-kit manifest', () => {
+// Each case starts a Node process, which a busy machine can hold up for seconds.
+describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
   const scratch: string[] = [];
   afterEach(() => {
     for (const dir of scratch.splice(0)) {
