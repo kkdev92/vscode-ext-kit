@@ -1,7 +1,7 @@
 /**
  * In-memory configuration resolver for the settings port.
  *
- * It models tier precedence, shallow object merging, inspection and updates.
+ * It models tier precedence, object merging, inspection and updates.
  * It does not parse `settings.json`, enforce manifest schemas, synchronize
  * profiles, or retain before/after snapshots for resource-aware change events.
  */
@@ -91,12 +91,30 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
+ * Folds one tier's value onto what the tiers before it gave, the way VS Code
+ * merges configuration: where both are objects they merge key by key, at every
+ * depth; anything else replaces what came before. Neither input is changed.
+ */
+function mergeTier(base: unknown, next: unknown): unknown {
+  if (!isPlainObject(next)) {
+    return next;
+  }
+  const merged: Record<string, unknown> = isPlainObject(base) ? { ...base } : {};
+  for (const [key, value] of Object.entries(next)) {
+    merged[key] = mergeTier(Object.hasOwn(merged, key) ? merged[key] : undefined, value);
+  }
+  return merged;
+}
+
+/**
  * Creates a fake settings capability.
  *
  * Implements VS Code's documented resolution rather than a convenient
  * approximation: the supported tiers apply in VS Code precedence order, a language value outranks a
- * more local non-language value, and only object values merge (shallow) while
- * everything else is overridden outright. The same contract suite runs against
+ * more local non-language value, and only object values merge (key by key, at
+ * every depth) while everything else is overridden outright. A tier keeps one
+ * value per placement it has: a folder tier per resource, a language tier per
+ * language, the rest one. The same contract suite runs against
  * this and the real adapter for the port contract. Platform configuration
  * behavior not exposed by the port remains an Extension Host concern.
  *
@@ -114,6 +132,25 @@ export function createFakeSettings(): FakeSettings {
   const listeners = new Set<(event: SettingsChangeSource) => void>();
 
   const path = (section: string, key: string): string => `${section}.${key}`;
+
+  /**
+   * What a tier keys its values by. A write made through a resource or a
+   * language scope still lands on the one value of a tier that has neither.
+   */
+  const placed = (
+    tier: FakeSettingsTier,
+    placement: FakeSettingsPlacement | undefined
+  ): FakeSettingsPlacement => ({
+    resource: RESOURCE_TIERS.has(tier) ? placement?.resource : undefined,
+    languageId: LANGUAGE_TIERS.has(tier) ? placement?.languageId : undefined,
+  });
+
+  /** A key's entries without the one a tier holds at a placement. */
+  const without = (id: string, tier: FakeSettingsTier, at: FakeSettingsPlacement): StoredValue[] =>
+    (store.get(id) ?? []).filter(
+      (entry) =>
+        entry.tier !== tier || entry.resource !== at.resource || entry.languageId !== at.languageId
+    );
 
   const applicable = (entry: StoredValue, scope: SettingsScope | undefined): boolean => {
     if (RESOURCE_TIERS.has(entry.tier)) {
@@ -144,20 +181,8 @@ export function createFakeSettings(): FakeSettings {
   return {
     _set(section, key, tier, value, placement): void {
       const id = path(section, key);
-      const entries = store.get(id) ?? [];
-      const filtered = entries.filter(
-        (entry) =>
-          entry.tier !== tier ||
-          entry.resource !== placement?.resource ||
-          entry.languageId !== placement?.languageId
-      );
-      filtered.push({
-        tier,
-        value,
-        resource: placement?.resource,
-        languageId: placement?.languageId,
-      });
-      store.set(id, filtered);
+      const at = placed(tier, placement);
+      store.set(id, [...without(id, tier, at), { tier, value, ...at }]);
     },
 
     _reset(): void {
@@ -191,16 +216,10 @@ export function createFakeSettings(): FakeSettings {
         return undefined;
       }
 
-      // Objects merge shallowly across tiers; every other type is overridden.
-      if (entries.every((entry) => isPlainObject(entry.value))) {
-        let merged: Record<string, unknown> = {};
-        for (const entry of entries) {
-          merged = { ...merged, ...(entry.value as Record<string, unknown>) };
-        }
-        return merged as T;
-      }
-
-      return entries[entries.length - 1]?.value as T;
+      return entries.reduce<unknown>(
+        (merged, entry) => mergeTier(merged, entry.value),
+        undefined
+      ) as T;
     },
 
     inspect<T>(
@@ -261,28 +280,13 @@ export function createFakeSettings(): FakeSettings {
               : 'workspaceFolderValue';
 
       const id = path(section, key);
-      const entries = store.get(id) ?? [];
-      const placement: FakeSettingsPlacement = {
+      const at = placed(tier, {
         resource: scope?.resource?.toString(),
         languageId: scope?.languageId,
-      };
-      const filtered = entries.filter(
-        (entry) =>
-          entry.tier !== tier ||
-          entry.resource !== placement.resource ||
-          entry.languageId !== placement.languageId
-      );
-
+      });
+      const rest = without(id, tier, at);
       // undefined removes the value, matching WorkspaceConfiguration.update.
-      if (value !== undefined) {
-        filtered.push({
-          tier,
-          value,
-          resource: placement.resource,
-          languageId: placement.languageId,
-        });
-      }
-      store.set(id, filtered);
+      store.set(id, value === undefined ? rest : [...rest, { tier, value, ...at }]);
       return Promise.resolve();
     },
 

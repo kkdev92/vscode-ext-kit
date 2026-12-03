@@ -116,6 +116,27 @@ case.
   port's `selectedItems` is assigned for this, after `items`. The test fake
   takes the assignment, and its `_accept()` without a selection accepts what is
   ticked.
+- Testing: the fake and the mock `Memento` keep an object as its JSON round
+  trip, as VS Code does on `update`. They kept the object itself, so a later
+  change to it changed the store, and a `Date`, a `Set` or an `undefined`
+  member read back intact where a real window returns what JSON keeps.
+- Testing: the fake webviews answer for a closed panel and a hidden view as VS
+  Code's disposed webview does: `postMessage` resolves `false` and records
+  nothing, `setHtml` throws `Webview is disposed`, and nothing is delivered
+  from the content. A host that kept posting after the close passed. A
+  serializer's `_restore` returns the panel it restored even when the restorer
+  opens another.
+- Testing: the fake settings keep one value for a tier that has no resource or
+  language of its own. A write made through a scope left the earlier value
+  beside the new one: `inspect` returned the stale one and a removal left one
+  behind. Object values now merge across tiers key by key at every depth and
+  from the last tier that is not an object, as VS Code merges configuration;
+  they merged one level deep, and only when every tier held an object.
+- Testing: the fake editor reads a URI written in full
+  (`file:///work/notes.md`) and writes a URI back as VS Code does, `//` only
+  before an authority or for `file`. The full form gave a path of
+  `///work/notes.md`, and `untitled:Untitled-1` read back as
+  `untitled://Untitled-1`.
 
 ## [7.3.0] - 2026-12-03
 

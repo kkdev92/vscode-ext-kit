@@ -14,6 +14,18 @@ import type {
   StorageCapability,
 } from '../../foundation/platform/ports.js';
 
+/**
+ * What a Memento keeps of a written value. VS Code stores an object as its
+ * JSON round trip, so the store never aliases the caller's object, and a value
+ * JSON cannot carry (a `Date`, a `Set`, an `undefined` member) reads back the
+ * way it would after a reload.
+ */
+function kept(value: unknown): unknown {
+  return value !== null && typeof value === 'object'
+    ? (JSON.parse(JSON.stringify(value)) as unknown)
+    : value;
+}
+
 /** An in-memory `Memento` with the semantics the real one has. */
 export interface FakeMemento extends MementoLike {
   /** Everything currently stored, for assertions. */
@@ -23,8 +35,9 @@ export interface FakeMemento extends MementoLike {
 /**
  * Creates an in-memory Memento.
  *
- * Mirrors the real contract: `get` is synchronous, `update` is async, and
- * updating to `undefined` removes the key from `keys()`.
+ * Mirrors the real contract: `get` is synchronous, `update` is async, an
+ * object is kept as its JSON round trip, and updating to `undefined` removes
+ * the key from `keys()`.
  */
 export function createFakeMemento(): FakeMemento {
   const entries = new Map<string, unknown>();
@@ -38,7 +51,7 @@ export function createFakeMemento(): FakeMemento {
       if (value === undefined) {
         entries.delete(key);
       } else {
-        entries.set(key, value);
+        entries.set(key, kept(value));
       }
       return Promise.resolve();
     },

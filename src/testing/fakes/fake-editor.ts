@@ -73,12 +73,26 @@ function ordered(range: TextRange): TextRange {
   return startsFirst ? { start, end } : { start: end, end: start };
 }
 
-/** Builds a fake `WatchedUri` from a `scheme:path` string. */
+/**
+ * Builds a fake `WatchedUri` from a URI string: the short `scheme:path`, or the
+ * full `scheme://authority/path` that a URI's own `toString()` gives.
+ *
+ * It reads back as VS Code writes a URI, `//` only before an authority or for
+ * `file`, so `file:///work/a.ts` and `untitled:Untitled-1` both round-trip.
+ * Nothing is percent-encoded or decoded.
+ */
 function fakeDocumentUri(raw: string): WatchedUri {
   const separator = raw.indexOf(':');
   const scheme = separator === -1 ? 'file' : raw.slice(0, separator);
-  const path = separator === -1 ? raw : raw.slice(separator + 1);
-  return { scheme, path, fsPath: path, toString: () => `${scheme}://${path}` };
+  const rest = separator === -1 ? raw : raw.slice(separator + 1);
+  const pathStart = rest.startsWith('//') ? rest.indexOf('/', 2) : 0;
+  const authority = rest.startsWith('//')
+    ? rest.slice(2, pathStart === -1 ? undefined : pathStart)
+    : '';
+  const path = pathStart === -1 ? '' : rest.slice(pathStart);
+  const prefix =
+    authority.length > 0 || scheme === 'file' ? `${scheme}://${authority}` : `${scheme}:`;
+  return { scheme, path, fsPath: path, toString: () => `${prefix}${path}` };
 }
 
 /**

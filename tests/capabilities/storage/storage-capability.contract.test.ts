@@ -14,7 +14,9 @@ import type {
 
 // A stand-in for the ExtensionContext state surface, mirroring the real
 // semantics: Memento.get is synchronous, update(key, undefined) removes the key
-// from keys(), setKeysForSync replaces its entire argument, and
+// from keys(), an object is kept as its JSON round trip (VS Code's
+// extHostMemento does that in `update`), setKeysForSync replaces its entire
+// argument, and
 // secrets.onDidChange fires with the key on both store and delete.
 const vscodeMock = vi.hoisted(() => {
   const makeMemento = () => {
@@ -24,6 +26,8 @@ const vscodeMock = vi.hoisted(() => {
       update: (key: string, value: unknown) => {
         if (value === undefined) {
           entries.delete(key);
+        } else if (value !== null && typeof value === 'object') {
+          entries.set(key, JSON.parse(JSON.stringify(value)) as unknown);
         } else {
           entries.set(key, value);
         }
@@ -116,6 +120,30 @@ function describeStorageCapability(name: string, create: () => StorageCapability
       await capability.global.update('key', envelope);
 
       expect(capability.global.get('key')).toEqual(envelope);
+    });
+
+    it('keeps what was written, not the object that was passed', async () => {
+      const capability = create();
+      const value = { names: ['a'] };
+
+      await capability.global.update('key', value);
+      value.names.push('b');
+
+      expect(capability.global.get('key')).toEqual({ names: ['a'] });
+    });
+
+    it('returns what JSON keeps of a value, as a reload would', async () => {
+      const capability = create();
+
+      await capability.workspace.update('key', {
+        at: new Date(0),
+        seen: new Set(['a']),
+        skipped: undefined,
+      });
+
+      const stored = capability.workspace.get<Record<string, unknown>>('key');
+      expect(stored).toEqual({ at: '1970-01-01T00:00:00.000Z', seen: {} });
+      expect(Object.keys(stored ?? {})).toEqual(['at', 'seen']);
     });
   });
 }
