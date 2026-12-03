@@ -8,7 +8,10 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { SettingsTarget } from '../../src/foundation/platform/ports.js';
 import type { WebviewViewSurface } from '../../src/foundation/platform/ports.js';
+import { fakeUri } from '../../src/testing/fakes/fake-filewatcher.js';
+import { createFakeSettings } from '../../src/testing/fakes/fake-settings.js';
 import { createFakeWebviews } from '../../src/testing/fakes/fake-webview.js';
 import { createMockMemento } from '../../src/testing/mock/vscode-mock.js';
 
@@ -21,6 +24,93 @@ describe("the vscode mock's memento", () => {
     value.names.push('b');
 
     expect(memento.get('key')).toEqual({ names: ['a'], at: '1970-01-01T00:00:00.000Z' });
+  });
+});
+
+describe('the fake settings', () => {
+  describe('a write', () => {
+    it('replaces the value of a tier that has no resource, whatever resource it was written through', async () => {
+      const settings = createFakeSettings();
+      settings._set('sample', 'depth', 'globalValue', 1);
+
+      await settings.update('sample', 'depth', 2, SettingsTarget.Global, {
+        resource: fakeUri('/workspace/a.ts'),
+      });
+
+      expect(settings.inspect<number>('sample', 'depth')?.globalValue).toBe(2);
+      expect(settings.read('sample', 'depth')).toBe(2);
+    });
+
+    it('removes that value whatever scope the removal is made through', async () => {
+      const settings = createFakeSettings();
+      await settings.update('sample', 'depth', 2, SettingsTarget.Global, {
+        resource: fakeUri('/workspace/a.ts'),
+        languageId: 'typescript',
+      });
+
+      await settings.update('sample', 'depth', undefined, SettingsTarget.Global);
+
+      expect(settings.read('sample', 'depth')).toBeUndefined();
+      expect(settings.inspect('sample', 'depth')?.globalValue).toBeUndefined();
+    });
+
+    it('keeps one value per tier when a language is named for a tier that has none', () => {
+      const settings = createFakeSettings();
+      settings._set('sample', 'depth', 'workspaceValue', 1, { languageId: 'typescript' });
+      settings._set('sample', 'depth', 'workspaceValue', 2);
+
+      expect(settings.inspect<number>('sample', 'depth')?.workspaceValue).toBe(2);
+    });
+  });
+
+  describe('object values across tiers', () => {
+    it('merge at every depth, as VS Code merges configuration', () => {
+      const settings = createFakeSettings();
+      settings._set('sample', 'rules', 'defaultValue', {
+        lint: { level: 'warn', fix: true },
+        tabs: 2,
+      });
+      settings._set('sample', 'rules', 'globalValue', { lint: { level: 'error' } });
+
+      expect(settings.read('sample', 'rules')).toEqual({
+        lint: { level: 'error', fix: true },
+        tabs: 2,
+      });
+    });
+
+    it('merge from the last tier that is not an object onwards', () => {
+      const settings = createFakeSettings();
+      settings._set('sample', 'rules', 'defaultValue', 'off');
+      settings._set('sample', 'rules', 'globalValue', { tabs: 2 });
+      settings._set('sample', 'rules', 'workspaceValue', { lint: true });
+
+      expect(settings.read('sample', 'rules')).toEqual({ tabs: 2, lint: true });
+    });
+
+    it('are replaced whole by an array or a scalar in a later tier', () => {
+      const settings = createFakeSettings();
+      settings._set('sample', 'rules', 'defaultValue', { list: [1, 2], tabs: 2 });
+      settings._set('sample', 'rules', 'globalValue', { list: [3] });
+      settings._set('sample', 'other', 'defaultValue', { tabs: 2 });
+      settings._set('sample', 'other', 'globalValue', 'off');
+
+      expect(settings.read('sample', 'rules')).toEqual({ list: [3], tabs: 2 });
+      expect(settings.read('sample', 'other')).toBe('off');
+    });
+
+    it('leave the stored tiers as they were written', () => {
+      const settings = createFakeSettings();
+      const defaults = { lint: { level: 'warn' } };
+      settings._set('sample', 'rules', 'defaultValue', defaults);
+      settings._set('sample', 'rules', 'globalValue', { lint: { fix: true } });
+
+      settings.read('sample', 'rules');
+
+      expect(defaults).toEqual({ lint: { level: 'warn' } });
+      expect(settings.inspect('sample', 'rules')?.defaultValue).toEqual({
+        lint: { level: 'warn' },
+      });
+    });
   });
 });
 

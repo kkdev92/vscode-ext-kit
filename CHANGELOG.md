@@ -126,6 +126,12 @@ case.
   from the content. A host that kept posting after the close passed. A
   serializer's `_restore` returns the panel it restored even when the restorer
   opens another.
+- Testing: the fake settings keep one value for a tier that has no resource or
+  language of its own. A write made through a scope left the earlier value
+  beside the new one: `inspect` returned the stale one and a removal left one
+  behind. Object values now merge across tiers key by key at every depth and
+  from the last tier that is not an object, as VS Code merges configuration;
+  they merged one level deep, and only when every tier held an object.
 
 ## [7.3.0] - 2026-12-03
 
