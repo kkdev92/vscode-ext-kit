@@ -21,6 +21,7 @@
  * loudly instead of being skipped.
  */
 
+import { matchesPattern } from '../../foundation/internal/pattern.js';
 import { defineOwn } from '../../foundation/internal/record.js';
 import { claimRejection, isThenable } from '../../foundation/internal/thenable.js';
 
@@ -147,9 +148,9 @@ export interface StringOptions {
   /** Inclusive maximum number of UTF-16 code units. */
   readonly maxLength?: number;
   /**
-   * Pattern passed to `RegExp.test`. The expression is not implicitly anchored.
-   * Avoid `g`/`y` expressions whose mutable `lastIndex` makes repeated
-   * validation stateful.
+   * Pattern the string must match. The expression is not implicitly anchored.
+   * Every validation tests from the start of the string, so a `g` or `y` flag
+   * carries nothing over from the value validated before.
    */
   readonly pattern?: RegExp;
 }
@@ -196,7 +197,7 @@ export const s = {
       if (options.maxLength !== undefined && value.length > options.maxLength) {
         return fail(`must have at most ${String(options.maxLength)} characters`);
       }
-      if (options.pattern !== undefined && !options.pattern.test(value)) {
+      if (options.pattern !== undefined && !matchesPattern(options.pattern, value)) {
         return fail(`must match ${String(options.pattern)}`);
       }
       return pass(value);

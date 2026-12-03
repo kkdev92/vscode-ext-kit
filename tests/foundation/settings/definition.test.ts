@@ -54,6 +54,15 @@ describe('setting.stringArray items', () => {
     expect(spec.validate(['abc', 'A1']).ok).toBe(false);
   });
 
+  it('gives the same answer for every entry with a global or sticky pattern', () => {
+    for (const pattern of [/^[a-z]+$/g, /[a-z]+/y]) {
+      const spec = setting.stringArray({ default: [], items: { pattern } });
+
+      expect(spec.validate(['ab', 'cd', 'ef']).ok).toBe(true);
+      expect(spec.validate(['ab', 'cd', 'ef']).ok).toBe(true);
+    }
+  });
+
   it('still accepts a list with no constraints', () => {
     expect(setting.stringArray({ default: [] }).validate(['', 'x']).ok).toBe(true);
   });

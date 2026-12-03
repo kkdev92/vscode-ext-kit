@@ -100,6 +100,9 @@ case.
 - `l10n.is` compares whole subtags and ignores case. `is('fi')` no longer holds
   for `fil`, and `is('zh-CN')` holds for the `zh-cn` that VS Code reports as its
   display language. It was a case-sensitive prefix check on the raw string.
+- A `g` or `y` flag on the pattern of `s.string`, or of a `setting.stringArray`
+  item, no longer makes the answer depend on the value validated before. The
+  same string could pass and then fail.
 
 ## [7.3.0] - 2026-12-03
 

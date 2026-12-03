@@ -96,6 +96,15 @@ describe('s.* schemas', () => {
     expect(issues(validateSchema(s.string({ pattern: /^a/ }), 'b'))[0]).toContain('must match');
   });
 
+  it('gives the same answer every time for a global or sticky pattern', () => {
+    for (const pattern of [/^[a-z]+$/g, /[a-z]+/y]) {
+      const schema = s.string({ pattern });
+      expect(validateSchema(schema, 'abc')).toEqual({ value: 'abc' });
+      expect(validateSchema(schema, 'abc')).toEqual({ value: 'abc' });
+      expect(validateSchema(schema, 'xyz')).toEqual({ value: 'xyz' });
+    }
+  });
+
   it('validates numbers with bounds and integer constraints', () => {
     expect(validateSchema(s.number(), 1)).toEqual({ value: 1 });
     expect(issues(validateSchema(s.number(), Number.NaN))).toEqual(['must be a number']);

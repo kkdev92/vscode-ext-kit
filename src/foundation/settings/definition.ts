@@ -1,5 +1,6 @@
 import type { ValidationResult } from '../commands/contract.js';
 import { frozenCopy } from '../internal/immutable.js';
+import { matchesPattern } from '../internal/pattern.js';
 import { serviceToken } from '../services/token.js';
 import type { ServiceToken } from '../services/token.js';
 import type { SettingsAccessor } from './accessor.js';
@@ -188,7 +189,8 @@ export const setting = {
    * `items` constrains each entry. Without it a user can put an empty string in
    * a list of glob patterns and the extension will happily match everything —
    * the kind of value that is better rejected than defaulted around.
-   * Patterns are tested as supplied; avoid stateful `g` or `y` flags.
+   * Each entry is tested from its start, so a `g` or `y` flag on the pattern
+   * carries nothing over from one entry to the next.
    */
   stringArray(
     options: SettingBaseOptions<readonly string[]> & {
@@ -208,7 +210,7 @@ export const setting = {
         if (minLength !== undefined && entries.some((entry) => entry.length < minLength)) {
           return issue(`every entry must be at least ${String(minLength)} character(s)`);
         }
-        if (pattern !== undefined && entries.some((entry) => !pattern.test(entry))) {
+        if (pattern !== undefined && entries.some((entry) => !matchesPattern(pattern, entry))) {
           return issue(`every entry must match ${pattern.source}`);
         }
         return { ok: true, value: entries };
