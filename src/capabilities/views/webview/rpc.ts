@@ -208,7 +208,17 @@ export function createWebviewRpc<S extends WebviewRpcSchema = WebviewRpcSchema>(
         .then(() => handler(raw.params, { signal: controller.signal }))
         .then((result) => {
           inFlightHandlers.delete(raw.id);
-          post({ k: 'res', id: raw.id, ok: true, result });
+          // Not through `post`: somebody is waiting for this one. A result the
+          // platform cannot serialise fails the send — by rejecting or by
+          // throwing — and swallowing that would leave the peer's request
+          // pending for good. Returned from here, the failure reaches the
+          // `catch` below and is sent back in the result's place.
+          return webview.postMessage({
+            k: 'res',
+            id: raw.id,
+            ok: true,
+            result,
+          } satisfies RpcEnvelope);
         })
         .catch((error: unknown) => {
           inFlightHandlers.delete(raw.id);

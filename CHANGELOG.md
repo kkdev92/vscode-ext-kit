@@ -31,6 +31,28 @@ case.
 - A panel's `onDidChangeVisibility` fires only when the panel is shown or
   hidden. It also fired, with the same value, each time focus moved to or from
   the panel or the panel changed column.
+- The RPC channel of a webview panel restored after a window reload is closed
+  when the user closes the tab, and when the application stops with the panel
+  still open. It was left open: a request in flight stayed pending for good,
+  and a running handler was never told to stop.
+- `pickOne` and a single-select wizard step stay open when Enter is pressed
+  with no item active (the filter matched nothing, or the list is still
+  loading), as VS Code's own picker does. They used to close: `pickOne`
+  resolved `undefined` as if cancelled, and the wizard reported a cancellation
+  and dropped the steps already answered.
+- `SimpleTreeDataProvider` keeps the `children` of a stored item in step with
+  the tree. The item `findItem` returns carried the children it was first
+  given, so a node moved by removing it and adding it back came back with
+  those, not with the ones it had. `addItem` and `setChildren` now return
+  `false`, changing nothing, when an id they are given is in use elsewhere in
+  the tree or appears twice among the items; before, the new row took over the
+  index entry of the first.
+- A template placeholder named after a property every object inherits, such as
+  `{{constructor}}`, is left in place like any other unknown name.
+  `setHtmlFromTemplate` rejected with a `TypeError` on it.
+- A webview request whose host handler returns a value that cannot be
+  serialised is answered with an error. The response was dropped, which left
+  the request pending until its timeout, or for good without one.
 
 ## [7.3.0] - 2026-12-03
 

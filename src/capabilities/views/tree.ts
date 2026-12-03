@@ -391,7 +391,10 @@ export class SimpleTreeDataProvider<
    *
    * @param parentId - Parent whose children to replace, or undefined for the roots
    * @param children - The new children
-   * @returns `false` if `parentId` doesn't refer to a known item
+   * @returns `false`, changing nothing, if `parentId` doesn't refer to a known
+   *   item, or if an id in `children` is in use elsewhere in the tree or
+   *   appears twice among them. Ids of the children being replaced are free to
+   *   use again.
    */
   setChildren(parentId: string | undefined, children: T[]): boolean {
     const parent = parentId !== undefined ? this._itemsById.get(parentId) : undefined;
@@ -400,6 +403,18 @@ export class SimpleTreeDataProvider<
     }
 
     const oldContainer = parentId !== undefined ? this._childrenById.get(parentId) : this._roots;
+    // The rows being replaced give their ids back, so a list rebuilt from
+    // fresh objects with the same ids goes through. Every other id in the tree
+    // stays taken.
+    const replaced = new Set<string>();
+    for (const old of oldContainer ?? []) {
+      this._collectIds(old.id, replaced);
+    }
+    const seen = new Set<string>();
+    if (children.some((child) => this._wouldRepeatAnId(child, seen, replaced))) {
+      return false;
+    }
+
     if (oldContainer) {
       for (const old of oldContainer) {
         this._deindex(old.id);
@@ -413,6 +428,7 @@ export class SimpleTreeDataProvider<
       this._childrenById.set(parentId, normalized);
     }
     if (parent) {
+      this._linkChildren(parent, normalized);
       reconcileCollapsibleState(parent, normalized.length > 0);
     }
 
@@ -428,7 +444,9 @@ export class SimpleTreeDataProvider<
    *
    * @param item - Item to add (may itself carry nested `children`)
    * @param parentId - Existing item id to nest under; omit to add at the root
-   * @returns `false` if `parentId` was given but doesn't refer to a known item
+   * @returns `false`, changing nothing, if `parentId` was given but doesn't
+   *   refer to a known item, or if an id in `item` or its `children` is already
+   *   in the tree or appears twice among them
    */
   addItem(item: T, parentId?: string): boolean;
   /**
@@ -442,7 +460,9 @@ export class SimpleTreeDataProvider<
    * @param options - `parentId` to nest under (omit for the root) and `index`
    *   to insert at; `index` is clamped to the sibling list, so `0` always
    *   means first and anything past the end appends
-   * @returns `false` if `parentId` was given but doesn't refer to a known item
+   * @returns `false`, changing nothing, if `parentId` was given but doesn't
+   *   refer to a known item, or if an id in `item` or its `children` is already
+   *   in the tree or appears twice among them
    *
    * @example
    * ```typescript
@@ -460,6 +480,12 @@ export class SimpleTreeDataProvider<
     if (parentId !== undefined && !parent) {
       return false;
     }
+    // An id may be in a view once. A second row with the same id would also
+    // take over the index entry of the first, which stays listed with nothing
+    // pointing at it — so the item is refused before anything is indexed.
+    if (this._wouldRepeatAnId(item, new Set<string>())) {
+      return false;
+    }
 
     const normalized = this._normalize(item, parentId);
     if (parentId === undefined) {
@@ -469,6 +495,7 @@ export class SimpleTreeDataProvider<
       insertAt(siblings, normalized, index);
       this._childrenById.set(parentId, siblings);
       if (parent) {
+        this._linkChildren(parent, siblings);
         reconcileCollapsibleState(parent, true);
       }
     }
@@ -522,6 +549,7 @@ export class SimpleTreeDataProvider<
     if (parent && container.length === 0) {
       parent.collapsibleState = TreeItemCollapsible.None;
       this._childrenById.delete(parent.id);
+      this._linkChildren(parent, undefined);
     }
 
     this.refresh(parent);
@@ -533,7 +561,10 @@ export class SimpleTreeDataProvider<
    *
    * @param id - Item id
    * @returns The provider-owned normalized item, or undefined. It is a shallow
-   *   copy of the object originally supplied.
+   *   copy of the object originally supplied; its `children`, when present, is
+   *   the list the provider serves for it now, so an item taken out with
+   *   {@link removeItem} and put back with {@link addItem} keeps the subtree it
+   *   had at that moment.
    */
   findItem(id: string): T | undefined {
     return this._itemsById.get(id);
@@ -581,7 +612,8 @@ export class SimpleTreeDataProvider<
    * deliberate choice, and only the caller knows which groups should start
    * open. A childless item is always `None` — there would be nothing behind
    * the twistie. The copy is what gets stored and returned to VS Code; the
-   * caller's original object is never mutated.
+   * caller's original object is never mutated. The copy's `children` is the
+   * indexed list of normalized children, not the array that was passed in.
    */
   private _normalize(item: T, parentId: string | undefined): T {
     const children = item.children;
@@ -596,12 +628,54 @@ export class SimpleTreeDataProvider<
     this._itemsById.set(normalized.id, normalized);
     this._parentById.set(normalized.id, parentId);
     if (children && children.length > 0) {
-      this._childrenById.set(
-        normalized.id,
-        children.map((child) => this._normalize(child, normalized.id))
-      );
+      const stored = children.map((child) => this._normalize(child, normalized.id));
+      this._childrenById.set(normalized.id, stored);
+      this._linkChildren(normalized, stored);
+    } else {
+      this._linkChildren(normalized, undefined);
     }
     return normalized;
+  }
+
+  /**
+   * Points a stored item's `children` at the list the index serves for it, or
+   * removes the property when there is none.
+   *
+   * The same array, not a copy: the mutators change that list in place, so the
+   * item and the index cannot disagree afterwards. Left as the array the caller
+   * first passed in, `children` went stale on the first change — and an item
+   * read with {@link findItem}, removed and added back elsewhere, which is how
+   * a node is moved, came back with the children it started with.
+   */
+  private _linkChildren(parent: T, children: T[] | undefined): void {
+    if (children === undefined || children.length === 0) {
+      delete parent.children;
+    } else {
+      parent.children = children;
+    }
+  }
+
+  /**
+   * Whether storing `item` would put an id in the tree twice: one that is
+   * already indexed, or one repeated among the items being stored (`seen`
+   * carries those across calls). Ids in `replaced` belong to rows about to be
+   * dropped and do not count as taken.
+   */
+  private _wouldRepeatAnId(item: T, seen: Set<string>, replaced?: ReadonlySet<string>): boolean {
+    const taken = this._itemsById.has(item.id) && replaced?.has(item.id) !== true;
+    if (taken || seen.has(item.id)) {
+      return true;
+    }
+    seen.add(item.id);
+    return (item.children ?? []).some((child) => this._wouldRepeatAnId(child, seen, replaced));
+  }
+
+  /** Adds `id` and the id of every indexed descendant to `into`. */
+  private _collectIds(id: string, into: Set<string>): void {
+    into.add(id);
+    for (const child of this._childrenById.get(id) ?? []) {
+      this._collectIds(child.id, into);
+    }
   }
 
   /** Removes `id` and, recursively, every descendant from all indices. */
@@ -714,7 +788,13 @@ export function withPagination<T extends TreeItemData>(
  *       onDrop(sourceIds, target) {
  *         for (const id of sourceIds) {
  *           const item = provider.findItem(id);
- *           if (item) {
+ *           // Removing a node takes its subtree with it, so a node dropped
+ *           // onto itself or into its own subtree would have nowhere to land.
+ *           let inside = false;
+ *           for (let at = target; at && !inside; at = provider.getParentOf(at)) {
+ *             inside = at.id === id;
+ *           }
+ *           if (item && !inside) {
  *             provider.removeItem(id);
  *             provider.addItem(item, target?.id);
  *           }

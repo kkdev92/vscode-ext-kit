@@ -216,10 +216,88 @@ describe('SimpleTreeDataProvider', () => {
     expect(provider.findItem('new')).toBeDefined();
   });
 
+  it('keeps the children of a stored item in step with later changes', () => {
+    const provider = new SimpleTreeDataProvider<Item>([item('p', [item('a')]), item('q')]);
+    const ids = (id: string): string[] | undefined =>
+      provider.findItem(id)?.children?.map((child) => child.id);
+
+    provider.addItem(item('b'), 'p');
+    expect(ids('p')).toEqual(['a', 'b']);
+
+    provider.removeItem('a');
+    expect(ids('p')).toEqual(['b']);
+
+    provider.removeItem('b');
+    expect(ids('p')).toBeUndefined();
+
+    // A parent that started without children gains the list it is served.
+    provider.addItem(item('c'), 'q');
+    expect(ids('q')).toEqual(['c']);
+
+    provider.setChildren('q', [item('d'), item('e')]);
+    expect(ids('q')).toEqual(['d', 'e']);
+
+    provider.setChildren('q', []);
+    expect(ids('q')).toBeUndefined();
+  });
+
+  it('moves a subtree with the children it has now, not the ones it started with', () => {
+    const provider = new SimpleTreeDataProvider<Item>([item('p', [item('old')]), item('q')]);
+    provider.removeItem('old');
+    provider.addItem(item('new'), 'p');
+
+    // The documented way to move a node: find, remove, add under the target.
+    const moving = provider.findItem('p');
+    expect(moving).toBeDefined();
+    provider.removeItem('p');
+    provider.addItem(moving as Item, 'q');
+
+    const moved = provider.findItem('p');
+    expect(provider.getParentOf(moved as Item)?.id).toBe('q');
+    expect(provider.getChildrenOf(moved as Item).map((child) => child.id)).toEqual(['new']);
+    expect(provider.findItem('old')).toBeUndefined();
+  });
+
+  it('refuses an item whose id is already in the tree', () => {
+    const provider = new SimpleTreeDataProvider<Item>([item('a', [item('a.1')]), item('b')]);
+
+    expect(provider.addItem(item('b'))).toBe(false);
+    expect(provider.addItem(item('fresh', [item('a.1')]), 'b')).toBe(false);
+    expect(provider.addItem(item('twin', [item('x'), item('x')]))).toBe(false);
+
+    // Nothing was indexed or listed by the refused calls.
+    expect(provider.getRoots().map((root) => root.id)).toEqual(['a', 'b']);
+    expect(provider.findItem('fresh')).toBeUndefined();
+    expect(provider.findItem('twin')).toBeUndefined();
+    expect(provider.getParentOf(provider.findItem('a.1') as Item)?.id).toBe('a');
+  });
+
+  it('refuses replacement children that repeat an id from elsewhere in the tree', () => {
+    const provider = new SimpleTreeDataProvider<Item>([
+      item('a', [item('a.1'), item('a.2')]),
+      item('b', [item('b.1')]),
+    ]);
+    const childIds = (id: string): string[] =>
+      provider.getChildrenOf(provider.findItem(id) as Item).map((child) => child.id);
+
+    // 'b.1' lives under another parent, and 'a' is the parent itself.
+    expect(provider.setChildren('a', [item('b.1')])).toBe(false);
+    expect(provider.setChildren('a', [item('a')])).toBe(false);
+    expect(provider.setChildren('a', [item('x'), item('x')])).toBe(false);
+    expect(childIds('a')).toEqual(['a.1', 'a.2']);
+    expect(provider.getParentOf(provider.findItem('b.1') as Item)?.id).toBe('b');
+
+    // The ids being replaced are free again: the usual rebuild of a list
+    // passes fresh objects carrying the same ids.
+    expect(provider.setChildren('a', [item('a.2'), item('a.1'), item('a.3')])).toBe(true);
+    expect(childIds('a')).toEqual(['a.2', 'a.1', 'a.3']);
+  });
+
   it('never mutates the caller-supplied items', () => {
     const original = item('a', [item('a.1')]);
     new SimpleTreeDataProvider<Item>([original]);
     expect(original.collapsibleState).toBeUndefined();
+    expect(original.children?.[0]?.collapsibleState).toBeUndefined();
   });
 });
 

@@ -158,7 +158,11 @@ function renderTemplate(
     toWebviewUri(path.trim())
   );
   return withUris.replace(PLACEHOLDER, (whole, raw: string | undefined, key: string) => {
-    const value = variables[key.trim()];
+    // Own keys only. A plain lookup also finds what every object inherits, so
+    // `{{constructor}}` or `{{toString}}` in a template would be handed a
+    // function instead of being left in place like any other unknown name.
+    const name = key.trim();
+    const value = Object.hasOwn(variables, name) ? variables[name] : undefined;
     if (value === undefined) {
       return whole;
     }
@@ -233,17 +237,56 @@ export function panelControls(surface: WebviewPanelSurface): {
   };
 }
 
+/** A surface the platform created and will retire on its own schedule. */
+type PlatformOwnedSurface = WebviewSurface & {
+  onDidDispose(listener: () => void): PlatformRegistration;
+};
+
 /**
- * Wraps a platform surface for a module's view provider.
+ * Manages the surfaces the platform hands a module: each incarnation of a
+ * declared view, and each restored panel.
  *
- * Used by the host when it resolves a declared webview view; an application
- * receives the result in its `resolve` callback.
+ * The platform owns these, not the application, so two things have to end a
+ * surface's RPC channel. Its own dispose event does when the platform retires
+ * it — the user closes the tab, or a view is torn down — and `disposeAll` does
+ * for whatever is still on screen when the module unbinds, because nothing
+ * fires a dispose event for a surface that outlives the application. Without
+ * either, a request in flight stays pending for good and a running handler is
+ * never told to stop.
+ *
+ * One tracker per declaration; the caller hands `disposeAll` to the scope that
+ * owns the declaration's registration.
  */
-export function manageWebviewSurface<S extends WebviewRpcSchema = WebviewRpcSchema>(
-  capability: WebviewCapability,
-  surface: WebviewSurface
-): ManagedWebview<S> & { disposeOnce(): void } {
-  return manage<S>(capability, surface);
+export function trackWebviewSurfaces(capability: WebviewCapability): {
+  /** Wraps one surface and closes its channel when the platform retires it. */
+  manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
+    surface: PlatformOwnedSurface
+  ): ManagedWebview<S>;
+  /** Closes the channel of every surface still live. Idempotent. */
+  disposeAll(): void;
+} {
+  const live = new Set<{ disposeOnce(): void }>();
+
+  return {
+    manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
+      surface: PlatformOwnedSurface
+    ): ManagedWebview<S> {
+      const managed = manage<S>(capability, surface);
+      live.add(managed);
+      surface.onDidDispose(() => {
+        live.delete(managed);
+        managed.disposeOnce();
+      });
+      return managed;
+    },
+
+    disposeAll(): void {
+      for (const managed of [...live]) {
+        managed.disposeOnce();
+      }
+      live.clear();
+    },
+  };
 }
 
 /**
