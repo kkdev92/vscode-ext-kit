@@ -17,6 +17,21 @@ case.
 
 ## [Unreleased]
 
+### Fixed
+
+- A markdown tooltip is rendered as markdown. A tree row's tooltip was reduced
+  to its text, so the hover showed the markup characters as written, and a
+  status bar item given the plain `{ value }` form showed an empty tooltip.
+  Both adapters now hand VS Code a `MarkdownString`; one built by the extension
+  goes through untouched, with its own settings.
+- A text editor command whose handler rejects no longer leaves an unhandled
+  rejection in the extension host. VS Code ignores what a text editor callback
+  returns, so nothing observed the promise. The failed operation is logged as
+  before.
+- A panel's `onDidChangeVisibility` fires only when the panel is shown or
+  hidden. It also fired, with the same value, each time focus moved to or from
+  the panel or the panel changed column.
+
 ## [7.3.0] - 2026-12-03
 
 **The VS Code floor moves to `^1.146.0`, and the mock covers the Timeline

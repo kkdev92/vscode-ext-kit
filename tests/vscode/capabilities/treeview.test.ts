@@ -107,6 +107,14 @@ const vscodeMock = vi.hoisted(() => {
     }
   }
 
+  /** Enough of `vscode.MarkdownString` for the adapter to recognise and build one. */
+  class MarkdownString {
+    value: string;
+    constructor(value = '') {
+      this.value = value;
+    }
+  }
+
   class DataTransferItem {
     readonly value: unknown;
     constructor(value: unknown) {
@@ -133,6 +141,7 @@ const vscodeMock = vi.hoisted(() => {
       TreeItem,
       ThemeIcon,
       ThemeColor,
+      MarkdownString,
       DataTransferItem,
       TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
       TreeItemCheckboxState: { Unchecked: 0, Checked: 1 },
@@ -279,12 +288,24 @@ describe('rendering a row', () => {
     ).toEqual({ light, dark });
   });
 
-  it('flattens a markdown tooltip to its text', () => {
+  // VS Code renders a tooltip as markdown only when it is handed its own
+  // MarkdownString; a string is shown as written, markup characters included.
+  it('hands a plain markdown tooltip to the platform as a MarkdownString', () => {
     const { provider } = create(
       sourceOf(() => ({ id: 'x', label: 'X', tooltip: { value: '**bold**' } }))
     );
 
-    expect(provider.getTreeItem({ id: 'x' }).tooltip).toBe('**bold**');
+    const tooltip = provider.getTreeItem({ id: 'x' }).tooltip;
+
+    expect(tooltip).toBeInstanceOf(vscodeMock.module.MarkdownString);
+    expect(tooltip).toMatchObject({ value: '**bold**' });
+  });
+
+  it('passes a MarkdownString tooltip through untouched', () => {
+    const native = new vscodeMock.module.MarkdownString('`code`');
+    const { provider } = create(sourceOf(() => ({ id: 'x', label: 'X', tooltip: native })));
+
+    expect(provider.getTreeItem({ id: 'x' }).tooltip).toBe(native);
   });
 });
 

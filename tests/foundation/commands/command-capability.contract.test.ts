@@ -211,7 +211,9 @@ describe('VS Code adapter, text editor commands', () => {
       return 'ok';
     });
 
-    await expect(capability.execute<string>('test.editor', 7)).resolves.toBe('ok');
+    // VS Code discards what a text editor callback returns, so the adapter
+    // hands nothing back: the handler's result has no caller to reach.
+    await expect(capability.execute('test.editor', 7)).resolves.toBeUndefined();
     expect(seen).toEqual({ text: 'hello', languageId: 'plaintext', args: [7] });
   });
 

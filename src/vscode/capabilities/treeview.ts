@@ -16,6 +16,7 @@ import type {
   TreeViewCapability,
   TreeViewOptionsLike,
 } from '../../foundation/platform/ports.js';
+import { toNativeTooltip } from './markdown.js';
 
 /**
  * The real tree view surface, backed by `vscode.window.createTreeView`.
@@ -63,7 +64,9 @@ function toTreeItem(row: TreeItemLike): vscode.TreeItem {
     item.description = row.description;
   }
   if (row.tooltip !== undefined) {
-    item.tooltip = typeof row.tooltip === 'string' ? row.tooltip : row.tooltip.value;
+    // Not flattened to its text: VS Code renders a tree tooltip as markdown
+    // only for a MarkdownString, and shows a string exactly as written.
+    item.tooltip = toNativeTooltip(row.tooltip);
   }
   if (row.icon !== undefined) {
     item.iconPath = toIconPath(row.icon);

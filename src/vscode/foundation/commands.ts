@@ -11,6 +11,7 @@ import type {
   CommandCapability,
   PlatformRegistration,
 } from '../../foundation/platform/ports.js';
+import { claimRejection } from '../../foundation/internal/thenable.js';
 import { wrapActive } from '../capabilities/editor.js';
 
 /**
@@ -44,8 +45,15 @@ export function createVSCodeCommandCapability(): CommandCapability {
         // VS Code offers as the second callback argument is dropped: it is a
         // nominal platform value valid only while this callback executes, while
         // an operation-wrapped handler may continue asynchronously.
-        (editor: vscode.TextEditor, _edit: vscode.TextEditorEdit, ...args: unknown[]) =>
-          handler(wrapActive(editor), args)
+        (editor: vscode.TextEditor, _edit: vscode.TextEditorEdit, ...args: unknown[]): void => {
+          // VS Code runs this callback inside `TextEditor.edit` and ignores
+          // what it returns, so nobody is left to observe the handler's
+          // promise. The binder has already logged a failed operation; the
+          // rejection is claimed here so it does not also surface as an
+          // unhandled rejection in the extension host. A synchronous throw is
+          // left alone: it rejects the command, which VS Code reports.
+          claimRejection(handler(wrapActive(editor), args));
+        }
       );
     },
 

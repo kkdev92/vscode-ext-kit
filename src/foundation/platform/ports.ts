@@ -525,8 +525,9 @@ export interface AccessibilityInformationLike {
 }
 
 /**
- * A tooltip. A real `vscode.MarkdownString` satisfies the object form and is
- * passed through to the platform untouched.
+ * A tooltip. A string is shown as plain text; the object form is rendered as
+ * markdown. A real `vscode.MarkdownString` satisfies the object form and is
+ * passed through to the platform untouched, with its own settings.
  */
 export type TooltipLike = string | { readonly value: string };
 
@@ -750,7 +751,7 @@ export interface TreeItemLike {
   readonly label: string;
   /** Dimmed text after the label. */
   readonly description?: string | undefined;
-  /** Hover text. */
+  /** Hover text. A string is plain text; the object form is rendered as markdown. */
   readonly tooltip?: string | MarkdownLike | undefined;
   /** The icon, if any. */
   readonly icon?: TreeItemIcon | undefined;

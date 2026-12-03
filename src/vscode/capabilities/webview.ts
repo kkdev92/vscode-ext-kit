@@ -83,11 +83,19 @@ function toPanelSurface(extensionUri: vscode.Uri, panel: vscode.WebviewPanel): W
       panel.reveal(column);
     },
     // The native event carries no visibility flag, so it is read off the panel
-    // at the moment it fires.
-    onDidChangeVisibility: (listener) =>
-      panel.onDidChangeViewState(() => {
-        listener(panel.visible);
-      }),
+    // at the moment it fires. It also fires when only focus or the column
+    // changed, so the last value is remembered per subscription: a panel that
+    // stays on screen while focus moves around it has not been shown or hidden.
+    onDidChangeVisibility: (listener) => {
+      let visible = panel.visible;
+      return panel.onDidChangeViewState(() => {
+        if (panel.visible === visible) {
+          return;
+        }
+        visible = panel.visible;
+        listener(visible);
+      });
+    },
     onDidDispose: (listener) => panel.onDidDispose(listener),
     dispose(): void {
       panel.dispose();

@@ -43,7 +43,7 @@ export interface TreeItemData<T = unknown> {
   label: string;
   /** Secondary label. */
   description?: string;
-  /** Tooltip text. */
+  /** Tooltip. A string is plain text; the object form is rendered as markdown. */
   tooltip?: string | MarkdownLike;
   /**
    * Icon. A bare string is a theme icon id, which covers almost every case:
