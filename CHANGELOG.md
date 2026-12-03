@@ -107,6 +107,9 @@ case.
   key named like an inherited member (`constructor`, `toString`) that the input
   lacks, it validated the inherited function instead of treating the key as
   absent.
+- `vscode-ext-kit manifest` reports a `package.json` that is not valid JSON as a
+  usage error naming the file. It said the plan could not be loaded and printed
+  a stack trace.
 
 ## [7.3.0] - 2026-12-03
 

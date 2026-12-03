@@ -158,4 +158,17 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     expect(result.stderr).toContain('does not exist');
     expect(result.stderr).toContain('--manifest');
   });
+
+  it('explains a manifest that is not JSON as a usage error', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vek-manifest-'));
+    scratch.push(dir);
+    const broken = join(dir, 'package.json');
+    writeFileSync(broken, '{ "name": "sample", ', 'utf8');
+
+    const result = manifest(broken);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('is not valid JSON');
+    expect(result.stderr).not.toContain('could not load the plan');
+  });
 });

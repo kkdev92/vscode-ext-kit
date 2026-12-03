@@ -343,7 +343,14 @@ async function runManifest(options, description) {
     }
     throw error;
   }
-  const manifest = JSON.parse(text);
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch (error) {
+    throw new UsageError(
+      `${manifestPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
   const { diffManifest } = await loadKit(options.kit, './testing', 'diffManifest');
   const declared = declaredContributions(description);
   const mismatches = diffManifest(manifest, declared);
