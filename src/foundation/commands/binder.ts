@@ -1,6 +1,7 @@
 import type { Logger } from '../logging/logger.js';
 import { runOperation } from '../operations/executor.js';
 import { OperationKind } from '../operations/context.js';
+import type { OperationContext } from '../operations/context.js';
 import { validationError } from '../operations/errors.js';
 import type { ActiveTextEditor, CommandCapability, ProgressCapability } from '../platform/ports.js';
 import type { RegistrationScope } from '../resources/registration-scope.js';
@@ -78,97 +79,91 @@ export interface BindCommandsOptions {
  */
 export function bindCommands(options: BindCommandsOptions): void {
   for (const definition of options.commands) {
-    const contract = definition.contract;
-    const id = contract.descriptor.id;
-    const validator = contract.args === undefined ? undefined : toValidator(contract.args);
-
-    const registration = options.capability.register(id, (...rawArgs: readonly unknown[]) => {
-      let args: readonly unknown[] = rawArgs;
-
-      // Untrusted callers (palette, keybinding, menu, other extensions) are
-      // validated before a handler starts, on the synchronous path.
-      if (validator !== undefined) {
-        const outcome = validator.validate(rawArgs);
-        if (!outcome.ok) {
-          throw validationError({
-            code: 'COMMAND_ARGUMENTS_INVALID',
-            message: `Invalid arguments for "${id}".`,
-            details: { commandId: id, issues: outcome.issues },
-          });
-        }
-        args = outcome.value;
-      }
-
-      return runOperation(
-        {
-          kind: OperationKind.Command,
-          name: id,
-          applicationSignal: options.applicationSignal,
-          parentResources: options.resources,
-          logger: options.logger,
-          services: options.services,
-          ...(options.progress === undefined ? {} : { progress: options.progress }),
-          ...(options.onDiagnostic === undefined ? {} : { onDiagnostic: options.onDiagnostic }),
-          ...(options.standard === undefined ? {} : { standard: options.standard }),
-        },
-        (context) =>
-          definition.execute(
-            context,
-            args,
-            resolveInjected(definition.dependencies, context.services)
+    const start = commandStarter(options, definition.contract);
+    options.registrations.own(
+      options.capability.register(
+        definition.contract.descriptor.id,
+        (...rawArgs: readonly unknown[]) =>
+          start(rawArgs, (context, args) =>
+            definition.execute(
+              context,
+              args,
+              resolveInjected(definition.dependencies, context.services)
+            )
           )
-      );
-    });
-
-    options.registrations.own(registration);
+      )
+    );
   }
 
   for (const definition of options.textEditorCommands ?? []) {
-    const contract = definition.contract;
-    const id = contract.descriptor.id;
-    const validator = contract.args === undefined ? undefined : toValidator(contract.args);
-
-    const registration = options.capability.registerTextEditor(
-      id,
-      (editor: ActiveTextEditor, rawArgs: readonly unknown[]) => {
-        let args: readonly unknown[] = rawArgs;
-        if (validator !== undefined) {
-          const outcome = validator.validate(rawArgs);
-          if (!outcome.ok) {
-            throw validationError({
-              code: 'COMMAND_ARGUMENTS_INVALID',
-              message: `Invalid arguments for "${id}".`,
-              details: { commandId: id, issues: outcome.issues },
-            });
-          }
-          args = outcome.value;
-        }
-
-        return runOperation(
-          {
-            kind: OperationKind.Command,
-            name: id,
-            applicationSignal: options.applicationSignal,
-            parentResources: options.resources,
-            logger: options.logger,
-            services: options.services,
-            ...(options.progress === undefined ? {} : { progress: options.progress }),
-            ...(options.onDiagnostic === undefined ? {} : { onDiagnostic: options.onDiagnostic }),
-            ...(options.standard === undefined ? {} : { standard: options.standard }),
-          },
-          (context) =>
+    const start = commandStarter(options, definition.contract);
+    options.registrations.own(
+      options.capability.registerTextEditor(
+        definition.contract.descriptor.id,
+        (editor: ActiveTextEditor, rawArgs: readonly unknown[]) =>
+          start(rawArgs, (context, args) =>
             definition.execute(
               context,
               options.toEditor(editor),
               args,
               resolveInjected(definition.dependencies, context.services)
             )
-        );
-      }
+          )
+      )
     );
-
-    options.registrations.own(registration);
   }
+}
+
+/**
+ * Builds the part of an invocation both kinds of command share: validate the
+ * raw arguments, then run the handler inside one Operation.
+ *
+ * The validation happens before the Operation starts, on the caller's
+ * synchronous path, so invalid arguments are a thrown `ValidationError` and
+ * never an Operation that was started only to fail.
+ */
+function commandStarter(
+  options: BindCommandsOptions,
+  contract: CommandContract<readonly unknown[], unknown>
+): (
+  rawArgs: readonly unknown[],
+  run: (context: OperationContext, args: readonly unknown[]) => unknown
+) => Promise<unknown> {
+  const id = contract.descriptor.id;
+  const validator = contract.args === undefined ? undefined : toValidator(contract.args);
+
+  return (rawArgs, run) => {
+    let args: readonly unknown[] = rawArgs;
+
+    // Untrusted callers (palette, keybinding, menu, other extensions) are
+    // validated before a handler starts.
+    if (validator !== undefined) {
+      const outcome = validator.validate(rawArgs);
+      if (!outcome.ok) {
+        throw validationError({
+          code: 'COMMAND_ARGUMENTS_INVALID',
+          message: `Invalid arguments for "${id}".`,
+          details: { commandId: id, issues: outcome.issues },
+        });
+      }
+      args = outcome.value;
+    }
+
+    return runOperation(
+      {
+        kind: OperationKind.Command,
+        name: id,
+        applicationSignal: options.applicationSignal,
+        parentResources: options.resources,
+        logger: options.logger,
+        services: options.services,
+        ...(options.progress === undefined ? {} : { progress: options.progress }),
+        ...(options.onDiagnostic === undefined ? {} : { onDiagnostic: options.onDiagnostic }),
+        ...(options.standard === undefined ? {} : { standard: options.standard }),
+      },
+      (context) => run(context, args)
+    );
+  };
 }
 
 /** Invokes commands with argument and result types intact. */
