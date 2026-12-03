@@ -359,6 +359,61 @@ describe('inputText', () => {
     expect(ui.inputBoxes[0]?.disposed).toBe(true);
   });
 
+  it('propagates a validator that throws while the user types', async () => {
+    vi.useFakeTimers();
+    const ui = createFakeQuickInput();
+    const pending = inputText(ui, {
+      prompt: 'Branch',
+      validate: () => {
+        throw new Error('validator broke');
+      },
+    });
+    const rejection = expect(pending).rejects.toThrow('validator broke');
+
+    ui.inputBoxes[0]?._type('x');
+    await vi.advanceTimersByTimeAsync(100);
+
+    await rejection;
+    expect(ui.inputBoxes[0]?.disposed).toBe(true);
+  });
+
+  it('propagates a validator that throws on accept', async () => {
+    const ui = createFakeQuickInput();
+    const pending = inputText(ui, {
+      prompt: 'Branch',
+      validate: () => {
+        throw new Error('validator broke');
+      },
+    });
+
+    ui.inputBoxes[0]?._accept();
+    await expect(pending).rejects.toThrow('validator broke');
+    expect(ui.inputBoxes[0]?.disposed).toBe(true);
+  });
+
+  it('drops the result of a validation the box did not wait for', async () => {
+    const ui = createFakeQuickInput();
+    let finishValidation: (message: string | undefined) => void = () => undefined;
+    const pending = inputText(ui, {
+      prompt: 'Branch',
+      validate: () =>
+        new Promise<string | undefined>((resolve) => {
+          finishValidation = resolve;
+        }),
+    });
+    const inputBox = ui.inputBoxes[0];
+
+    inputBox?._accept();
+    inputBox?._hide();
+    await expect(pending).resolves.toBeUndefined();
+
+    // The late result neither re-enables the released box nor changes the outcome.
+    finishValidation('Too late');
+    await Promise.resolve();
+    expect(inputBox?.enabled).toBe(false);
+    expect(inputBox?.validationMessage).toBeUndefined();
+  });
+
   it('honours an abort signal', async () => {
     const ui = createFakeQuickInput();
     const controller = new AbortController();
