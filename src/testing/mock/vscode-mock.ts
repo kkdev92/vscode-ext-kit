@@ -1217,8 +1217,9 @@ export function createMockCancellationToken(
 
 /**
  * Creates an in-memory Memento with get/update/delete-by-undefined semantics.
- * There is no persistence or cross-window propagation; `_storage` is exposed as
- * a test hook.
+ * An object is kept as its JSON round trip, as VS Code keeps it. There is no
+ * persistence or cross-window propagation; `_storage` is exposed as a test
+ * hook.
  */
 export function createMockMemento(framework: MockFrameworkLike) {
   const { fn } = framework;
@@ -1231,6 +1232,8 @@ export function createMockMemento(framework: MockFrameworkLike) {
     update: fn((key: string, value: unknown): Thenable<void> => {
       if (value === undefined) {
         storage.delete(key);
+      } else if (value !== null && typeof value === 'object') {
+        storage.set(key, JSON.parse(JSON.stringify(value)) as unknown);
       } else {
         storage.set(key, value);
       }

@@ -116,6 +116,10 @@ case.
   port's `selectedItems` is assigned for this, after `items`. The test fake
   takes the assignment, and its `_accept()` without a selection accepts what is
   ticked.
+- Testing: the fake and the mock `Memento` keep an object as its JSON round
+  trip, as VS Code does on `update`. They kept the object itself, so a later
+  change to it changed the store, and a `Date`, a `Set` or an `undefined`
+  member read back intact where a real window returns what JSON keeps.
 
 ## [7.3.0] - 2026-12-03
 
