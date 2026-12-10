@@ -2,6 +2,8 @@
  * Mutable point-in-time host snapshot for runtime-preflight tests. It has no
  * workspace/trust events because the current environment port exposes only
  * `read()`; call `_set` before the next read to arrange a different snapshot.
+ * Folders changing and trust being granted while the application runs are the
+ * fake workspace's to report.
  */
 import type { EnvironmentCapability, HostEnvironment } from '../../foundation/platform/ports.js';
 

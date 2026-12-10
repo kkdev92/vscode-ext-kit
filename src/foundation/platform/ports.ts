@@ -88,7 +88,10 @@ export interface HostEnvironment {
   readonly runtime?: 'node' | 'webworker';
   /** Remote authority name, or undefined when local. */
   readonly remoteName: string | undefined;
-  /** Whether the workspace is trusted. */
+  /**
+   * Whether the workspace was trusted when this was read. Trust granted later
+   * is the workspace capability's to report.
+   */
   readonly isTrusted: boolean;
   /** Number of open workspace folders. Zero means no folder is open. */
   readonly workspaceFolderCount: number;
@@ -379,7 +382,7 @@ export interface WorkspaceFolderLike {
 }
 
 /**
- * The open workspace folders, read live.
+ * The open workspace folders and whether the workspace is trusted, read live.
  *
  * The real adapter forwards to `vscode.workspace`, so which folder a resource
  * is in and how its relative path is written are VS Code's decisions. That is
@@ -405,6 +408,10 @@ export interface WorkspaceCapability {
   relativePath(uri: WatchedUri, includeFolderName?: boolean): string;
   /** Fires after folders are added, removed or changed. */
   onDidChangeFolders(listener: () => void): PlatformRegistration;
+  /** Whether the user trusts the workspace, as of the call. */
+  isTrusted(): boolean;
+  /** Fires when the user grants the workspace trust. */
+  onDidGrantTrust(listener: () => void): PlatformRegistration;
 }
 
 /**

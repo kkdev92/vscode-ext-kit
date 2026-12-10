@@ -127,7 +127,11 @@ export interface TestHost {
   readonly editors: FakeEditor;
   /** The fake webview host the plan's panels and views run on. */
   readonly webviews: FakeWebviews;
-  /** The fake workspace folders behind the Workspace service, one at `/workspace`. */
+  /**
+   * The fake workspace behind the Workspace service: one folder at
+   * `/workspace`, and trusted exactly when the environment the host was given
+   * is.
+   */
   readonly workspace: FakeWorkspace;
   /** Everything the application logged. */
   readonly logs: RecordingLogSink;
@@ -214,7 +218,9 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
   const localization = createFakeLocalization();
   const editors = createFakeEditor();
   const webviews = createFakeWebviews();
-  const workspace = createFakeWorkspace();
+  // Trust is one fact with two readers: preflight reads the environment once,
+  // and the Workspace service reads this. They start out agreeing.
+  const workspace = createFakeWorkspace(undefined, { trusted: environment.read().isTrusted });
   const logs = createRecordingLogSink();
   const diagnostics: HostDiagnostic[] = [];
 
