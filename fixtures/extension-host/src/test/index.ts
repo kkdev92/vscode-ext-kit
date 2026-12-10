@@ -37,6 +37,31 @@ export async function run(): Promise<void> {
   await vscode.commands.executeCommand('undo');
   assert.equal(document.getText(), '');
 
+  // The editor fake copies these answers, so they have to be VS Code's: edits
+  // that meet at one position land in the order they were given, an insert at
+  // the start of a replaced span lands before the replacement, and a batch
+  // whose ranges overlap is rejected with nothing applied.
+  assert.deepEqual(
+    JSON.parse((await vscode.commands.executeCommand<string>('extKitFixture.editReport')) ?? '{}'),
+    {
+      touching: 'ABab<X>ef',
+      insertListedAfterReplace: 'ab<Xef',
+      overlapping: 'Overlapping ranges are not allowed!',
+      afterOverlapping: 'abcdef',
+    }
+  );
+  assert.equal(document.getText(), '');
+
+  // The command fakes copy this one: a registration unregisters once. Disposed
+  // again after the id was registered a second time, the first registration
+  // leaves the second in place.
+  const firstRegistration = vscode.commands.registerCommand('extKitFixture.again', () => 'first');
+  firstRegistration.dispose();
+  const secondRegistration = vscode.commands.registerCommand('extKitFixture.again', () => 'second');
+  firstRegistration.dispose();
+  assert.equal(await vscode.commands.executeCommand<string>('extKitFixture.again'), 'second');
+  secondRegistration.dispose();
+
   // The framework registered this through the real capability, and the handler's
   // return value has to survive the real executeCommand round trip.
   const result = await vscode.commands.executeCommand<string>('extKitFixture.probe');

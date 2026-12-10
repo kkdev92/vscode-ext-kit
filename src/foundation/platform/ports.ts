@@ -327,6 +327,11 @@ export interface ActiveTextEditor {
   /**
    * Applies replacements. Resolves false when the platform refused them.
    *
+   * Every range is read against the document as it is when the call starts.
+   * Ranges may touch but not overlap: a batch with overlapping ranges rejects
+   * and none of it is applied. Edits that meet at one position land in the
+   * order they were given.
+   *
    * An empty batch with an explicit `undoStop` places that boundary and
    * changes nothing else — which is how a sequence of batches closes its undo
    * step once the last one turns out to have been the last. With no explicit

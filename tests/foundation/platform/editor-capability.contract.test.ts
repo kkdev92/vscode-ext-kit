@@ -107,23 +107,44 @@ const vscodeMock = vi.hoisted(() => {
     return Math.max(0, Math.min(start + at.character, state.text.length));
   };
 
-  const applyEdits = (edits: readonly Edit[]): void => {
+  const isBefore = (a: Position, b: Position): boolean =>
+    a.line < b.line || (a.line === b.line && a.character < b.character);
+
+  /**
+   * VS Code's order for a batch: by where a range ends, then where it starts,
+   * then by position in the batch. Its text buffer sorts with exactly this
+   * before it looks for overlaps and before it applies anything.
+   */
+  const inBufferOrder = (edits: readonly Edit[]): Edit[] =>
+    edits
+      .map((edit, index) => ({ edit, index }))
+      .sort(
+        (a, b) =>
+          a.edit.range.end.line - b.edit.range.end.line ||
+          a.edit.range.end.character - b.edit.range.end.character ||
+          a.edit.range.start.line - b.edit.range.start.line ||
+          a.edit.range.start.character - b.edit.range.start.character ||
+          a.index - b.index
+      )
+      .map(({ edit }) => edit);
+
+  /** A range that starts before the one ordered ahead of it has ended. */
+  const overlaps = (ordered: readonly Edit[]): boolean =>
+    ordered.some((edit, index) => {
+      const previous = ordered[index - 1];
+      return previous !== undefined && isBefore(edit.range.start, previous.range.end);
+    });
+
+  const applyEdits = (ordered: readonly Edit[]): void => {
     // Resolve every range against the document as it stands, then rebuild in
-    // one pass with a running delta -- a different route to the same "the batch
-    // sees the original document" rule the fake reaches by sorting.
-    const resolved = edits
-      .map((edit) => ({
-        from: offsetOf(edit.range.start),
-        to: offsetOf(edit.range.end),
-        text: edit.text,
-      }))
-      .sort((a, b) => a.from - b.from);
+    // one forward pass -- a different route to the same "the batch sees the
+    // original document" rule the fake reaches by applying from the end.
     let out = '';
     let cursor = 0;
     const source = text();
-    for (const edit of resolved) {
-      out += source.slice(cursor, edit.from) + edit.text;
-      cursor = edit.to;
+    for (const edit of ordered) {
+      out += source.slice(cursor, offsetOf(edit.range.start)) + edit.text;
+      cursor = offsetOf(edit.range.end);
     }
     out += source.slice(cursor);
     state.text = out;
@@ -190,10 +211,6 @@ const vscodeMock = vi.hoisted(() => {
     ): Promise<boolean> {
       state.editCalls += 1;
       state.undoStops.push([options?.undoStopBefore ?? true, options?.undoStopAfter ?? true]);
-      if (state.refuseNext) {
-        state.refuseNext = false;
-        return Promise.resolve(false);
-      }
       const pending: Edit[] = [];
       build({
         replace(range: Range, value: string): void {
@@ -204,7 +221,18 @@ const vscodeMock = vi.hoisted(() => {
           pending.push({ range, text: value });
         },
       });
-      applyEdits(pending);
+      // The extension host checks the finished builder before it asks the
+      // window to apply anything, so an overlapping batch is rejected whether
+      // or not the window would have refused it.
+      const ordered = inBufferOrder(pending);
+      if (overlaps(ordered)) {
+        return Promise.reject(new Error('Overlapping ranges are not allowed!'));
+      }
+      if (state.refuseNext) {
+        state.refuseNext = false;
+        return Promise.resolve(false);
+      }
+      applyEdits(ordered);
       return Promise.resolve(true);
     },
     revealRange(range: Range): void {
@@ -395,6 +423,50 @@ function describeEditorCapability(name: string, makeHarness: () => Harness): voi
       ]);
 
       expect(harness.text()).toBe('xxxxxx bbb y');
+    });
+
+    it('lands edits that meet at one position in the order they were given', async () => {
+      const harness = makeHarness();
+      harness.open('abcdef');
+
+      await expect(
+        harness.capability.active?.applyEdits([
+          { range: span(0, 0, 0, 0), text: 'A' },
+          { range: span(0, 0, 0, 0), text: 'B' },
+          { range: span(0, 2, 0, 2), text: '<' },
+          { range: span(0, 2, 0, 4), text: 'X' },
+          { range: span(0, 4, 0, 4), text: '>' },
+        ])
+      ).resolves.toBe(true);
+
+      expect(harness.text()).toBe('ABab<X>ef');
+    });
+
+    it('puts an insert at the start of a replaced span before the replacement, wherever it sits in the batch', async () => {
+      const harness = makeHarness();
+      harness.open('abcdef');
+
+      await harness.capability.active?.applyEdits([
+        { range: span(0, 2, 0, 4), text: 'X' },
+        { range: span(0, 2, 0, 2), text: '<' },
+      ]);
+
+      expect(harness.text()).toBe('ab<Xef');
+    });
+
+    it('rejects a batch whose ranges overlap, and applies none of it', async () => {
+      const harness = makeHarness();
+      harness.open('abcdef');
+
+      await expect(
+        harness.capability.active?.applyEdits([
+          { range: span(0, 0, 0, 3), text: 'X' },
+          // An insert inside the span the first edit replaces.
+          { range: span(0, 1, 0, 1), text: 'Y' },
+        ])
+      ).rejects.toThrow('Overlapping ranges are not allowed!');
+
+      expect(harness.text()).toBe('abcdef');
     });
 
     it('treats an empty replacement as a deletion', async () => {

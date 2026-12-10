@@ -76,6 +76,22 @@ case.
   package that exports it: with an older copy the command exits 2 and says so,
   where it used to run. `vscode-ext-kit plan` accepts the copies it always did.
 
+### Fixed
+
+- Testing: the fake editor treats a batch of edits as VS Code does. A batch
+  whose ranges overlap is rejected with `Overlapping ranges are not allowed!`
+  and none of it is applied; it was applied, so a command that built such a
+  batch passed its test and failed in a window. Edits that meet at one position
+  land in the order they were given, and an insert at the start of a replaced
+  span lands before the replacement: two inserts at one position came out
+  reversed, and an insert listed before a replacement starting at the same
+  position was overwritten by it.
+- Testing: a command registration in the fake commands and in the `vscode` mock
+  unregisters once, as a `vscode.Disposable` does. Disposed a second time after
+  the id had been registered again, it removed the later registration. The
+  fake's `registeredIds` lists a command that was registered again once; it
+  listed it twice.
+
 ## [7.4.0] - 2026-12-03
 
 **Fixes across the VS Code adapters, quick input, settings, timers, file

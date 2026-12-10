@@ -1591,6 +1591,22 @@ function createMockCommandsNamespace(
   // invoke one is to reach into `_callback`.
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
 
+  /**
+   * What a registration's `dispose` does. A `vscode.Disposable` runs its
+   * callback once, so only the first call unregisters: by a second call the id
+   * may belong to a later registration. The spy around it still counts every
+   * call.
+   */
+  const unregisterOnce = (commandId: string): (() => void) => {
+    let live = true;
+    return () => {
+      if (live) {
+        live = false;
+        handlers.delete(commandId);
+      }
+    };
+  };
+
   return {
     registerCommand: fn((commandId: string, callback: (...args: unknown[]) => unknown) => {
       if (handlers.has(commandId)) {
@@ -1600,9 +1616,7 @@ function createMockCommandsNamespace(
       }
       handlers.set(commandId, callback);
       return {
-        dispose: fn(() => {
-          handlers.delete(commandId);
-        }),
+        dispose: fn(unregisterOnce(commandId)),
         /** Test hook: the handler passed to `registerCommand`, so tests can invoke it directly. */
         _callback: callback,
       };
@@ -1622,9 +1636,7 @@ function createMockCommandsNamespace(
           callback(activeEditor(), { replace: fn(), insert: fn(), delete: fn() }, ...args)
         );
         return {
-          dispose: fn(() => {
-            handlers.delete(commandId);
-          }),
+          dispose: fn(unregisterOnce(commandId)),
           /** Test hook: the handler passed to `registerTextEditorCommand`. */
           _callback: callback,
         };

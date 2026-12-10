@@ -19,6 +19,11 @@ const GroupedEdit = defineCommandContract<readonly [], boolean>({
   id: 'extKitFixture.groupedEdit',
 });
 
+const EditReport = defineCommandContract<readonly [], string>({
+  id: 'extKitFixture.editReport',
+  title: 'Edit Report',
+});
+
 const ViewReport = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.viewReport',
   title: 'View Report',
@@ -98,6 +103,58 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
       if (editor === undefined) return false;
       const atStart = editor.rangeOfOffsets(0, 0);
       return editor.editStages([() => [{ range: atStart, text: 'kit' }], () => []]);
+    },
+  });
+
+  // What becomes of a batch of edits is VS Code's to decide, and the editor
+  // fake copies the answer. Each batch here goes through the framework's editor
+  // to the real one; the driver holds the report to the same strings the fake
+  // is held to.
+  module.commands.handle(EditReport, {
+    inject: { editors: Editors },
+    execute: async (_context, _args, { editors }) => {
+      const editor = editors.active;
+      if (editor === undefined) return 'no editor';
+      const at = (offset: number) => editor.rangeOfOffsets(offset, offset);
+      const fill = (text: string) =>
+        editor.edit([{ range: editor.rangeOfOffsets(0, editor.text().length), text }]);
+
+      // Edits that meet at one position: two inserts at the start, and an
+      // insert at either end of a replaced span.
+      await fill('abcdef');
+      await editor.edit([
+        { range: at(0), text: 'A' },
+        { range: at(0), text: 'B' },
+        { range: at(2), text: '<' },
+        { range: editor.rangeOfOffsets(2, 4), text: 'X' },
+        { range: at(4), text: '>' },
+      ]);
+      const touching = editor.text();
+
+      // The same insert at the start of a replaced span, listed after it.
+      await fill('abcdef');
+      await editor.edit([
+        { range: editor.rangeOfOffsets(2, 4), text: 'X' },
+        { range: at(2), text: '<' },
+      ]);
+      const insertListedAfterReplace = editor.text();
+
+      // An insert inside a replaced span.
+      await fill('abcdef');
+      let overlapping: string;
+      try {
+        const applied = await editor.edit([
+          { range: editor.rangeOfOffsets(0, 3), text: 'X' },
+          { range: at(1), text: 'Y' },
+        ]);
+        overlapping = `resolved ${String(applied)}`;
+      } catch (error) {
+        overlapping = error instanceof Error ? error.message : String(error);
+      }
+      const afterOverlapping = editor.text();
+
+      await fill('');
+      return JSON.stringify({ touching, insertListedAfterReplace, overlapping, afterOverlapping });
     },
   });
 

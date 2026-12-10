@@ -358,6 +358,27 @@ describe('faithfulness to the real API', () => {
     expect(mock.commands.executeCommand).toHaveBeenCalledWith('setContext', 'ext.enabled', true);
   });
 
+  it('unregisters a command once, however often its registration is disposed', async () => {
+    // A `vscode.Disposable` runs its callback once. Disposed again after the id
+    // was registered a second time, the first registration must leave the new
+    // one in place.
+    const mock = createVSCodeMock(vi);
+    const first = mock.commands.registerCommand('ext.again', () => 'first');
+    first.dispose();
+    mock.commands.registerCommand('ext.again', () => 'second');
+    const editorFirst = mock.commands.registerTextEditorCommand('ext.editorAgain', () => 'first');
+    editorFirst.dispose();
+    mock.commands.registerCommand('ext.editorAgain', () => 'plain');
+
+    first.dispose();
+    editorFirst.dispose();
+
+    await expect(mock.commands.executeCommand('ext.again')).resolves.toBe('second');
+    await expect(mock.commands.executeCommand('ext.editorAgain')).resolves.toBe('plain');
+    // Still a spy that counts every call.
+    expect(first.dispose).toHaveBeenCalledTimes(2);
+  });
+
   it('still rejects a built-in it cannot stand in for', () => {
     // Narrow on purpose: resolving `undefined` for something with real effects
     // would let a test claim it did something it never did.

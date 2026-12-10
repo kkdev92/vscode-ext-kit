@@ -1,10 +1,13 @@
 /**
  * Port-level editor fake backed by one in-memory text document.
  *
- * Text and range arithmetic are real enough to exercise feature logic, while
- * workbench concerns remain out of scope: there is no dirty/version state,
- * language service, undo implementation, concurrent edit conflict, file system
- * or rendered viewport. Cross-file edits are recorded, not applied.
+ * Text and range arithmetic are real enough to exercise feature logic, and a
+ * batch of edits follows VS Code's rules: overlapping ranges are rejected, and
+ * edits that meet at one position land in the order they were given. Workbench
+ * concerns remain out of scope: there is no dirty/version state, language
+ * service, undo implementation, concurrent edit conflict, file system or
+ * rendered viewport, and inserted text keeps its own line endings rather than
+ * taking the document's. Cross-file edits are recorded, not applied.
  */
 import { buildLineStartOffsets } from '../../capabilities/workspace/text-math.js';
 import type {
@@ -71,6 +74,31 @@ function ordered(range: TextRange): TextRange {
   const startsFirst =
     start.line < end.line || (start.line === end.line && start.character <= end.character);
   return startsFirst ? { start, end } : { start: end, end: start };
+}
+
+/** Where `a` sits relative to `b` in the document: negative when before. */
+const comparePositions = (a: TextPosition, b: TextPosition): number =>
+  a.line === b.line ? a.character - b.character : a.line - b.line;
+
+/**
+ * VS Code's own test for a batch it will not apply.
+ *
+ * With the ranges ordered by where they end and then by where they start, one
+ * that starts before its predecessor ended overlaps it. Ranges that only touch
+ * pass, so an insert at either end of a replaced span is a legal batch.
+ */
+function hasOverlap(edits: readonly TextEdit[]): boolean {
+  const ranges = edits
+    .map((edit) => ordered(edit.range))
+    .sort((a, b) => comparePositions(a.end, b.end) || comparePositions(a.start, b.start));
+  let previous: TextRange | undefined;
+  for (const range of ranges) {
+    if (previous !== undefined && comparePositions(range.start, previous.end) < 0) {
+      return true;
+    }
+    previous = range;
+  }
+  return false;
 }
 
 /**
@@ -203,6 +231,12 @@ export function createFakeEditor(): FakeEditor {
     },
 
     applyEdits(edits: readonly TextEdit[], options?: TextEditOptions): Promise<boolean> {
+      // Before anything else, as VS Code checks before a batch leaves the
+      // extension host: overlapping ranges are a rejection rather than a
+      // refusal, and none of the batch is applied.
+      if (hasOverlap(edits)) {
+        return Promise.reject(new Error('Overlapping ranges are not allowed!'));
+      }
       if (refuseNextEdit) {
         refuseNextEdit = false;
         return Promise.resolve(false);
@@ -211,19 +245,22 @@ export function createFakeEditor(): FakeEditor {
       // with no in-memory equivalent, and a test that cares asserts on what the
       // service asked for.
       undoStops.push(options?.undoStop ?? 'both');
-      // Applied back to front so an earlier edit's offsets stay valid, which is
-      // how VS Code resolves a batch against the document it started from.
+      // Applied from the end of the document backwards, so every edit's
+      // offsets are still those of the document the batch started from. The
+      // order is VS Code's: by where a range ends, then where it starts, then
+      // by position in the batch. That last part is what makes two inserts at
+      // one position land in the order they were given, and an insert at the
+      // start of a replaced span land before the replacement.
       const resolved = edits
-        .map((edit) => ({
-          from: offsetOf(document.text, edit.range.start),
-          to: offsetOf(document.text, edit.range.end),
-          text: edit.text,
-        }))
-        .sort((a, b) => b.from - a.from);
+        .map((edit, index) => {
+          const one = offsetOf(document.text, edit.range.start);
+          const other = offsetOf(document.text, edit.range.end);
+          return { from: Math.min(one, other), to: Math.max(one, other), text: edit.text, index };
+        })
+        .sort((a, b) => b.to - a.to || b.from - a.from || b.index - a.index);
       for (const edit of resolved) {
-        const from = Math.min(edit.from, edit.to);
-        const to = Math.max(edit.from, edit.to);
-        document.text = document.text.slice(0, from) + edit.text + document.text.slice(to);
+        document.text =
+          document.text.slice(0, edit.from) + edit.text + document.text.slice(edit.to);
       }
       return Promise.resolve(true);
     },

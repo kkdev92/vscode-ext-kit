@@ -112,7 +112,10 @@ export interface ActiveEditor {
    * Replaces spans, as one undo step.
    *
    * The whole batch is resolved against the document as it stands when the call
-   * starts, so the ranges do not shift out from under each other.
+   * starts, so the ranges do not shift out from under each other. Ranges may
+   * touch, and edits that meet at one position land in the order they were
+   * given. Ranges that overlap are rejected, as VS Code rejects them, with none
+   * of the batch applied.
    * Resolves `false` when the platform refuses the edit and rejects on an
    * adapter failure.
    *
