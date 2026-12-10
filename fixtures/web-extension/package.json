@@ -18,6 +18,11 @@
         "category": "Ext Kit Web Fixture"
       },
       {
+        "command": "extKitWebFixture.eventReport",
+        "title": "Event Report",
+        "category": "Ext Kit Web Fixture"
+      },
+      {
         "command": "extKitWebFixture.probe",
         "title": "Probe",
         "category": "Ext Kit Web Fixture"

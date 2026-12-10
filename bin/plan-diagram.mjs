@@ -44,6 +44,7 @@ function graphOf(plan) {
       ['cmd', 'editor command', module.textEditorCommands],
       ['hosted', 'hosted service', module.hostedServices],
       ['watch', 'watcher', module.fileWatchers],
+      ['watch', 'editor watcher', module.editorWatchers],
       ['treeview', 'tree view', module.treeViews],
       ['webview', 'webview', module.webviewViews],
       ['restorer', 'panel restorer', module.webviewSerializers],

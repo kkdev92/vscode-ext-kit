@@ -105,6 +105,24 @@ describe('ApplicationPlan immutability', () => {
     expect(Object.isFrozen(plan.fileWatchers[0]?.patterns)).toBe(true);
   });
 
+  it('snapshots what an editor watcher collects and what it keeps', () => {
+    const events: ('save' | 'change')[] = ['save'];
+    const languages = ['markdown'];
+    const module = defineModule('m', (builder): undefined => {
+      builder.editorWatchers.add({ id: 'w', events, languages, handle: () => undefined });
+      return undefined;
+    });
+    const plan = compileApplication({ name: 'app', modules: [module] });
+
+    events.push('change');
+    languages.push('typescript');
+
+    expect(plan.editorWatchers[0]?.events).toEqual(['save']);
+    expect(plan.editorWatchers[0]?.languages).toEqual(['markdown']);
+    expect(Object.isFrozen(plan.editorWatchers[0]?.events)).toBe(true);
+    expect(Object.isFrozen(plan.editorWatchers[0]?.languages)).toBe(true);
+  });
+
   it('snapshots tree view option bags', () => {
     const options = { showCollapseAll: true };
     const module = defineModule('m', (builder): undefined => {

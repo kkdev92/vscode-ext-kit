@@ -16,6 +16,7 @@ import type { OperationProgress } from './progress.js';
 export const OperationKind = {
   Command: 'command',
   FileWatcher: 'file-watcher',
+  EditorWatcher: 'editor-watcher',
   /** Work the application started itself, through the `Operations` service. */
   Task: 'task',
 } as const;

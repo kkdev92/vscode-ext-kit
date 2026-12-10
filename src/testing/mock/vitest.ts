@@ -71,6 +71,8 @@ export const {
   ViewColumn,
   ColorThemeKind,
   TextEditorRevealType,
+  TextEditorSelectionChangeKind,
+  TextDocumentChangeReason,
   TimelineTriggerKind,
   EventEmitter,
   TreeItem,

@@ -110,6 +110,20 @@ const everything = defineModule(
       handle: () => undefined,
     });
 
+    module.editorWatchers.add({
+      id: 'projects.outline',
+      events: ['save', 'change'],
+      languages: ['markdown'],
+      maxWait: 2_000,
+      inject: { repository: Repository },
+      handle: () => undefined,
+    });
+    module.editorWatchers.add({
+      id: 'projects.focus',
+      events: ['active'],
+      handle: () => undefined,
+    });
+
     module.treeViews.add({ id: 'sample.tree', resolveProvider: () => ({}) });
     module.webviews.addView({ id: 'sample.panel', resolve: () => undefined });
     module.webviews.restorePanel({ viewType: 'sample.preview', restore: () => undefined });
@@ -299,6 +313,31 @@ describe('describePlan', () => {
         maxWaitMs: undefined,
         maxBatchSize: undefined,
         dependencies: { log: 'framework.log', notify: 'framework.notifications' },
+        moduleId: 'projects',
+      },
+    ]);
+  });
+
+  it('describes an editor watcher by what it collects and how long it waits', () => {
+    expect(describePlan(plan).editorWatchers).toEqual([
+      {
+        id: 'projects.outline',
+        // In the order they were declared, as a file watcher's are.
+        events: ['save', 'change'],
+        languages: ['markdown'],
+        // Undefined where the declaration left the default to the framework.
+        debounceDelayMs: undefined,
+        maxWaitMs: 2_000,
+        dependencies: { log: 'framework.log', repository: 'projects.repository' },
+        moduleId: 'projects',
+      },
+      {
+        id: 'projects.focus',
+        events: ['active'],
+        languages: undefined,
+        debounceDelayMs: undefined,
+        maxWaitMs: undefined,
+        dependencies: { log: 'framework.log' },
         moduleId: 'projects',
       },
     ]);

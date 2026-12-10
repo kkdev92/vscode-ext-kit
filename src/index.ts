@@ -51,6 +51,7 @@ export { defineModule } from './foundation/modules/definition.js';
 export type {
   CommandCollection,
   DefineModuleOptions,
+  EditorWatcherCollection,
   FileWatcherCollection,
   HostedServiceCollection,
   LanguageStatusCollection,
@@ -74,6 +75,7 @@ export { describePlan } from './foundation/application/describe.js';
 export type {
   ApplicationPlanDescription,
   CommandDescription,
+  EditorWatcherDescription,
   FileWatcherDescription,
   HostedServiceDescription,
   LanguageStatusItemDescription,
@@ -231,11 +233,18 @@ export type { LocalizationService } from './capabilities/l10n/localization.js';
 export { Editors } from './capabilities/editor/editor.js';
 export type {
   ActiveEditor,
+  DocumentChange,
   DocumentLocation,
   EditorService,
   EditStage,
   OpenDocument,
+  SelectionChange,
 } from './capabilities/editor/editor.js';
+export type {
+  EditorWatcherEvent,
+  EditorWatcherEventType,
+  EditorWatcherOptions,
+} from './capabilities/editor/editor-watcher.js';
 export { Webviews } from './capabilities/views/webview/host.js';
 export type {
   ManagedWebview,
@@ -276,6 +285,7 @@ export type {
 export type {
   NewTextDocument,
   ShowDocumentOptions,
+  TextContentChange,
   TextEdit,
   TextEditOptions,
   TextPosition,

@@ -193,6 +193,186 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
   }
 
+  // The events of the Editors service are VS Code's, and the editor fake fires
+  // them in the order VS Code does. So the order has to be read off a real
+  // window: one change for a batch, with its spans last-first; a change that
+  // carries no text when a document turns unsaved or saved; a selection set
+  // from code reported once the call has returned; and a change of language as
+  // the same document closing and opening.
+  const watchedFile = vscode.Uri.joinPath(firstFolder.uri, 'events.txt');
+  await vscode.workspace.fs.writeFile(watchedFile, new TextEncoder().encode('one\ntwo\nthree\n'));
+  const events = JSON.parse(
+    (await vscode.commands.executeCommand<string>('extKitFixture.eventReport', watchedFile)) ?? '{}'
+  ) as {
+    steps: Record<string, { lines: string[]; batches: string[][] } | undefined>;
+    reportedBeforeReturn: boolean;
+    sameAfterLanguage: boolean;
+    createdUri: string;
+  };
+  const createdName = events.createdUri.replace(/^untitled:/u, '');
+  /** The lines of one step that start with `prefix`, in the order they arrived. */
+  const reported = (step: string, prefix: string): string[] =>
+    (events.steps[step]?.lines ?? []).filter((line) => line.startsWith(prefix));
+  /** The lines of one step about one document, whatever their kind. */
+  const about = (step: string, name: string): string[] =>
+    (events.steps[step]?.lines ?? []).filter((line) => line.split(' ')[1] === name);
+  /** Everything the declared watcher was handed during one step. */
+  const batched = (step: string): string[] => (events.steps[step]?.batches ?? []).flat();
+  const everyStep = Object.keys(events.steps);
+
+  // Loading opens the document and moves no editor.
+  assert.deepEqual(reported('load', 'open events.txt'), [
+    'open events.txt plaintext v1 closed=false',
+  ]);
+  assert.deepEqual(reported('load', 'active'), []);
+
+  // Showing it makes its editor the active one, and by the time a listener is
+  // told, the service reads the same editor it was handed.
+  for (const step of ['show', 'create', 'back']) {
+    const moves = reported(step, 'active');
+    assert.ok(moves.length > 0, `no active editor change was reported while "${step}" ran`);
+    for (const move of moves) {
+      assert.match(move, /^active (\S+) \(reads \1\)$/u);
+    }
+  }
+  assert.equal(reported('show', 'active').at(-1), 'active events.txt (reads events.txt)');
+  assert.equal(reported('create', 'active').at(-1), `active ${createdName} (reads ${createdName})`);
+  assert.equal(reported('back', 'active').at(-1), 'active events.txt (reads events.txt)');
+
+  // A batch is one change, its spans last-first and in the coordinates the
+  // document had before it. The first edit of a saved document is followed by
+  // a change with no spans, which is the document turning unsaved.
+  assert.deepEqual(reported('edit', 'change events.txt'), [
+    'change events.txt v2 dirty=false undefined [3+0:">"@0:3-0:3 | 0+0:"<"@0:0-0:0]',
+    'change events.txt v2 dirty=true undefined []',
+  ]);
+  assert.deepEqual(reported('again', 'change events.txt'), [
+    'change events.txt v3 dirty=true undefined [0+0:"!"@0:0-0:0]',
+  ]);
+  // An undo and a redo say so, and are changes like any other.
+  const undone = reported('undo', 'change events.txt');
+  assert.equal(undone.length, 1, `an undo was reported as ${JSON.stringify(undone)}`);
+  assert.match(undone[0] ?? '', /^change events\.txt v4 dirty=true undo \[[^\]]+\]$/u);
+  const redone = reported('redo', 'change events.txt');
+  assert.equal(redone.length, 1, `a redo was reported as ${JSON.stringify(redone)}`);
+  assert.match(redone[0] ?? '', /^change events\.txt v5 dirty=true redo \[[^\]]+\]$/u);
+
+  // A selection set through the service's editor is reported after that call
+  // has returned, as the work of a command; one the cursor keys made, as theirs.
+  assert.equal(
+    events.reportedBeforeReturn,
+    false,
+    'a selection set from code was reported before the call returned'
+  );
+  assert.deepEqual(reported('select', 'selection events.txt'), [
+    'selection events.txt command 1:0-1:3',
+  ]);
+  const byKeyboard = reported('keyboard', 'selection events.txt');
+  assert.equal(byKeyboard.length, 1, `a cursor key was reported as ${JSON.stringify(byKeyboard)}`);
+  assert.match(byKeyboard[0] ?? '', /^selection events\.txt keyboard \d+:\d+-\d+:\d+$/u);
+
+  // Saving: the document turns saved, which is reported as changes with no
+  // spans, and then it is saved. Its text does not change.
+  const saving = about('save', 'events.txt');
+  const savedAt = saving.findIndex((line) => line.startsWith('save '));
+  assert.equal(saving[savedAt], 'save events.txt v5 dirty=false');
+  assert.equal(
+    reported('save', 'save events.txt').length,
+    1,
+    `one save was reported as ${saving.join(' / ')}`
+  );
+  const beforeSave = saving.slice(0, savedAt).filter((line) => line.startsWith('change '));
+  assert.ok(beforeSave.length > 0, `nothing was reported before the save: ${saving.join(' / ')}`);
+  for (const change of reported('save', 'change events.txt')) {
+    assert.equal(change, 'change events.txt v5 dirty=false undefined []');
+  }
+
+  // A change of language is the same document closing and opening, and it is
+  // not closed.
+  assert.deepEqual(
+    about('language', 'events.txt').filter((line) => /^(?:open|close) /u.test(line)),
+    ['close events.txt plaintext closed=false', 'open events.txt markdown v5 closed=false']
+  );
+  assert.equal(
+    events.sameAfterLanguage,
+    true,
+    'the document at the URI was another object once its language had changed'
+  );
+
+  // A document made from text opens, and then turns unsaved.
+  assert.deepEqual(
+    about('create', createdName)
+      .filter((line) => /^(?:open|change|save|close) /u.test(line))
+      .slice(0, 2),
+    [
+      `open ${createdName} markdown v1 closed=false`,
+      `change ${createdName} v1 dirty=true undefined []`,
+    ]
+  );
+
+  // The declared watcher, on what VS Code really reports. A change with no
+  // spans is not a change to it: one entry for the edit that had two events,
+  // and none for the save. A change of language reaches it as both halves.
+  assert.equal(
+    batched('edit').filter((entry) => entry === 'change events.txt').length,
+    1,
+    `the watcher was handed ${JSON.stringify(events.steps['edit']?.batches)} for one edit`
+  );
+  assert.ok(
+    batched('save').includes('save events.txt'),
+    `the watcher was not told of the save: ${JSON.stringify(events.steps['save']?.batches)}`
+  );
+  assert.equal(
+    batched('save').includes('change events.txt'),
+    false,
+    `the watcher took the document turning saved for a change to its text: ` +
+      JSON.stringify(events.steps['save']?.batches)
+  );
+  assert.deepEqual(
+    batched('language').filter((entry) => /^(?:open|close) events\.txt$/u.test(entry)),
+    ['close events.txt', 'open events.txt']
+  );
+  // A channel of the Output panel is a document to VS Code: showing one opens
+  // it and every line written to it is a change, which is what the service
+  // reports. The watcher hears none of it, or a handler that logs would be
+  // woken by its own lines.
+  const fromChannel = (events.steps['output']?.lines ?? []).filter((line) =>
+    /^(?:open|change) output /u.test(line)
+  );
+  assert.ok(
+    fromChannel.some((line) => line.startsWith('open ')) &&
+      fromChannel.some((line) => line.startsWith('change ')),
+    `the Output channel was not reported as a document: ${JSON.stringify(events.steps['output'])}`
+  );
+  for (const step of everyStep) {
+    assert.deepEqual(
+      batched(step).filter((entry) => entry.endsWith(' output') && !entry.startsWith('active ')),
+      [],
+      `the watcher was told about the Output channel while "${step}" ran`
+    );
+  }
+  // Whether a move between two editors passes through no editor is how the
+  // workbench happened to swap them, so it is recorded rather than required.
+  mark(
+    `events:report:${JSON.stringify({
+      steps: everyStep.length,
+      throughNone: ['show', 'create', 'back'].map(
+        (step) => `${step}:${String(reported(step, 'active none').length > 0)}`
+      ),
+      changesBeforeSave: beforeSave.length,
+      fromChannel: fromChannel.length,
+    })}`
+  );
+  // Left as they were found: nothing unsaved, and the panel closed again.
+  await vscode.commands.executeCommand('workbench.action.closePanel');
+  const createdForEvents = vscode.workspace.textDocuments.find(
+    (candidate) => candidate.uri.toString() === events.createdUri
+  );
+  if (createdForEvents !== undefined) {
+    await vscode.window.showTextDocument(createdForEvents);
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  }
+
   // The fixture registered a timeline provider through a raw registration. VS
   // Code refuses a second provider under an id that is in use, so the refusal
   // shows the host holds the one registered at activation.

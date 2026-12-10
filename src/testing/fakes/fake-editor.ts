@@ -8,25 +8,44 @@
  * whether they are saved, and one object per document for as long as it stays
  * open.
  *
+ * Events are fired the way VS Code fires them, in the order it was measured
+ * to: a move between two editors passes through no editor, the first edit of a
+ * saved document is followed by a change that carries no text, a save is
+ * preceded by two of those, and a change of language is a close and an open of
+ * the same document. A control fires its events before it returns. A selection
+ * set through the port is reported after that call returns, as VS Code
+ * reports it.
+ *
  * Workbench concerns remain out of scope: there is no language service, undo
  * implementation, concurrent edit conflict, file system or rendered viewport,
- * an edit does not move the selections, and inserted text keeps its own line
- * endings rather than taking the document's. With no file system, a document
- * exists once `_open` has put it there, and saving one only marks it saved.
- * Cross-file edits are recorded, not applied.
+ * and inserted text keeps its own line endings rather than taking the
+ * document's. An edit does not move the selections, so no selection change
+ * follows one, and returning to an editor reports no selection either; VS Code
+ * reports both. With no file system, a document exists once `_open` has put it
+ * there, and saving one only marks it saved. Cross-file edits are recorded,
+ * not applied, and fire nothing.
  */
-import { buildLineStartOffsets } from '../../capabilities/workspace/text-math.js';
+import {
+  buildLineStartOffsets,
+  offsetToLineCharacter,
+} from '../../capabilities/workspace/text-math.js';
+import { createEmitter } from '../../foundation/internal/emitter.js';
+import type { Emitter } from '../../foundation/internal/emitter.js';
 import type {
   ActiveTextEditor,
   EditorCapability,
   NewTextDocument,
   OpenTextDocument,
+  PlatformRegistration,
   ResourceUri,
   ShowDocumentOptions,
+  TextContentChange,
+  TextDocumentChange,
   TextEdit,
   TextEditOptions,
   TextPosition,
   TextRange,
+  TextSelectionChange,
   WatchedUri,
   WorkspaceEditOptions,
   WorkspaceTextEdit,
@@ -55,7 +74,8 @@ export interface RecordedShownDocument {
  */
 export interface FakeEditor extends EditorCapability {
   /**
-   * Opens a document and gives its editor the focus.
+   * Opens a document and gives its editor the focus, as a user opening a file
+   * does: the document opens, then the active editor changes.
    *
    * Several documents can be open at once. Opening a URI that is already open
    * replaces that document, the way closing it and opening it again would.
@@ -84,17 +104,47 @@ export interface FakeEditor extends EditorCapability {
    * one in the active editor leaves `active` undefined, whatever else is open.
    */
   _close(uri?: string): void;
-  /** Moves the focus to the editor of an open document, or to no editor at all. */
+  /**
+   * Moves the focus to the editor of an open document, or to no editor at all.
+   * From one editor to another the active editor changes twice, to none and
+   * then to the new one.
+   */
   _focus(uri: string | undefined): void;
   /**
    * Changes a document's text the way typing in it does: the version goes up
    * and the document has unsaved changes. Follows the rules of a batch given
    * to the port, and a batch that changes nothing is ignored.
+   *
+   * The batch is one change event, whatever it holds. Pass `reason` to make it
+   * the change an undo or a redo causes.
    */
-  _edit(edits: readonly TextEdit[], options?: { readonly uri?: string }): void;
-  /** Marks a document saved. */
+  _edit(
+    edits: readonly TextEdit[],
+    options?: { readonly uri?: string; readonly reason?: 'undo' | 'redo' | undefined }
+  ): void;
+  /**
+   * Sets the selections of a document's editor the way the user does, and
+   * reports the change. Selections the editor already has report nothing.
+   */
+  _select(
+    selections: readonly TextRange[],
+    options?: {
+      readonly uri?: string;
+      /**
+       * What the change says moved them. An `undefined` that is passed is
+       * kept: VS Code gives no cause for a cursor carried along by an edit.
+       *
+       * @defaultValue 'keyboard'
+       */
+      readonly kind?: TextSelectionChange['kind'];
+    }
+  ): void;
+  /** Saves a document that has unsaved changes. Saving any other does nothing. */
   _save(uri?: string): void;
-  /** Changes a document's language. The document stays the same object. */
+  /**
+   * Changes a document's language. The document stays the same object, and the
+   * change is reported as that document closing and opening.
+   */
   _setLanguage(languageId: string, uri?: string): void;
   /** A document's current text, including every edit applied so far. */
   _text(uri?: string): string;
@@ -135,6 +185,26 @@ function ordered(range: TextRange): TextRange {
 /** Where `a` sits relative to `b` in the document: negative when before. */
 const comparePositions = (a: TextPosition, b: TextPosition): number =>
   a.line === b.line ? a.character - b.character : a.line - b.line;
+
+/**
+ * Whether two lists of selections are the same, direction included.
+ *
+ * VS Code reports a selection change only when they are not, so setting the
+ * selections an editor already has is silent.
+ */
+function sameSelections(a: readonly TextRange[], b: readonly TextRange[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((range, index) => {
+      const other = b[index];
+      return (
+        other !== undefined &&
+        comparePositions(range.start, other.start) === 0 &&
+        comparePositions(range.end, other.end) === 0
+      );
+    })
+  );
+}
 
 /**
  * VS Code's own test for a batch it will not apply.
@@ -221,6 +291,13 @@ export function createFakeEditor(): FakeEditor {
   const undoStops: NonNullable<TextEditOptions['undoStop']>[] = [];
   const shown: RecordedShownDocument[] = [];
 
+  const activeChanged = createEmitter<ActiveTextEditor | undefined>();
+  const selectionChanged = createEmitter<TextSelectionChange>();
+  const documentOpened = createEmitter<OpenTextDocument>();
+  const documentChanged = createEmitter<TextDocumentChange>();
+  const documentSaved = createEmitter<OpenTextDocument>();
+  const documentClosed = createEmitter<OpenTextDocument>();
+
   /** Offset of a position in `text`, clamped to the document. */
   const offsetOf = (text: string, at: TextPosition): number => {
     const starts = buildLineStartOffsets(text);
@@ -300,15 +377,27 @@ export function createFakeEditor(): FakeEditor {
     return document;
   };
 
-  /** Takes a document out of the open ones. What still holds its view sees it closed. */
+  /**
+   * Takes a document out of the open ones. What still holds its view sees it
+   * closed.
+   *
+   * Everything is put right before anything is reported, and the document is
+   * reported before the editor, which is the order VS Code works in: a
+   * listener told a document closed already reads `active` without it.
+   */
   const unload = (document: Document): void => {
     const index = open.indexOf(document);
     if (index >= 0) {
       open.splice(index, 1);
     }
     document.closed = true;
-    if (focused === document) {
+    const hadFocus = focused === document;
+    if (hadFocus) {
       focused = undefined;
+    }
+    documentClosed.fire(document.view);
+    if (hadFocus) {
+      activeChanged.fire(undefined);
     }
   };
 
@@ -337,7 +426,8 @@ export function createFakeEditor(): FakeEditor {
   };
 
   /**
-   * Applies a batch to a document's text. False when the batch changed nothing.
+   * Applies a batch to a document's text and reports it. False when the batch
+   * changed nothing.
    *
    * Applied from the end of the document backwards, so every edit's offsets
    * are still those of the document the batch started from. The order is VS
@@ -345,12 +435,22 @@ export function createFakeEditor(): FakeEditor {
    * the batch. That last part is what makes two inserts at one position land
    * in the order they were given, and an insert at the start of a replaced
    * span land before the replacement.
+   *
+   * Reported as VS Code reports a batch: one change, its spans in that same
+   * order and in the coordinates the batch started from. A document that had
+   * no unsaved changes turns unsaved in a second change, which carries no
+   * text, so the listener of the first still reads `isDirty` as false.
    */
-  const applyBatch = (document: Document, edits: readonly TextEdit[]): boolean => {
+  const applyBatch = (
+    document: Document,
+    edits: readonly TextEdit[],
+    reason?: 'undo' | 'redo'
+  ): boolean => {
+    const before = document.text;
     const resolved = edits
       .map((edit, index) => {
-        const one = offsetOf(document.text, edit.range.start);
-        const other = offsetOf(document.text, edit.range.end);
+        const one = offsetOf(before, edit.range.start);
+        const other = offsetOf(before, edit.range.end);
         return { from: Math.min(one, other), to: Math.max(one, other), text: edit.text, index };
       })
       // An empty replacement of an empty span is nothing at all, and VS Code
@@ -360,13 +460,63 @@ export function createFakeEditor(): FakeEditor {
     if (resolved.length === 0) {
       return false;
     }
+    const starts = buildLineStartOffsets(before);
+    const changes: TextContentChange[] = resolved.map((edit) => ({
+      range: {
+        start: offsetToLineCharacter(starts, before.length, edit.from),
+        end: offsetToLineCharacter(starts, before.length, edit.to),
+      },
+      rangeOffset: edit.from,
+      rangeLength: edit.to - edit.from,
+      text: edit.text,
+    }));
     for (const edit of resolved) {
       document.text = document.text.slice(0, edit.from) + edit.text + document.text.slice(edit.to);
     }
     // One step per batch, however many replacements it carried.
     document.version += 1;
-    document.dirty = true;
+    documentChanged.fire({ document: document.view, changes, reason });
+    if (!document.dirty) {
+      document.dirty = true;
+      documentChanged.fire({ document: document.view, changes: [], reason: undefined });
+    }
     return true;
+  };
+
+  /**
+   * Moves the focus and reports it. Between two editors VS Code reports no
+   * editor first, and `active` reads undefined while it does.
+   */
+  const focus = (next: Document | undefined): void => {
+    if (focused === next) {
+      return;
+    }
+    if (focused !== undefined && next !== undefined) {
+      focused = undefined;
+      activeChanged.fire(undefined);
+    }
+    focused = next;
+    activeChanged.fire(next === undefined ? undefined : editorOf(next));
+  };
+
+  /**
+   * Sets a document's selections and reports the change, unless they are the
+   * ones it already has.
+   */
+  const select = (
+    document: Document,
+    selections: readonly TextRange[],
+    kind: TextSelectionChange['kind'],
+    report: (fire: () => void) => void
+  ): void => {
+    if (selections.length === 0 || sameSelections(document.selections, selections)) {
+      return;
+    }
+    document.selections = [...selections];
+    const reported = selections.map(ordered);
+    report(() => {
+      selectionChanged.fire({ editor: editorOf(document), selections: reported, kind });
+    });
   };
 
   const editorOf = (document: Document): ActiveTextEditor => ({
@@ -436,15 +586,27 @@ export function createFakeEditor(): FakeEditor {
     },
 
     select(selections): void {
-      if (selections.length > 0) {
-        document.selections = [...selections];
-      }
+      // Reported once this call has returned: VS Code applies the selection in
+      // the window and tells the extension host afterwards, so code that sets
+      // a selection never finds its own listener called in the middle of it.
+      select(document, selections, 'command', (fire) => {
+        queueMicrotask(fire);
+      });
     },
 
     reveal(range): void {
       revealed.push(range);
     },
   });
+
+  /**
+   * One subscription per call. A listener passed twice is called twice and
+   * each handle ends its own, which is how VS Code counts them.
+   */
+  const subscribe = <T>(emitter: Emitter<T>, listener: (value: T) => void): PlatformRegistration =>
+    emitter.event((value) => {
+      listener(value);
+    });
 
   /** What VS Code says about a resource it cannot read, with the fake's reason. */
   const cannotOpen = (uri: ResourceUri): Error =>
@@ -490,6 +652,11 @@ export function createFakeEditor(): FakeEditor {
         // VS Code marks a document made this way unsaved, with or without text.
         dirty: true,
       });
+      // Marking it unsaved is a step of its own in VS Code, reported as a
+      // change that carries no text. Both events are out before the caller has
+      // the document.
+      documentOpened.fire(created.view);
+      documentChanged.fire({ document: created.view, changes: [], reason: undefined });
       return Promise.resolve(created.view);
     },
 
@@ -502,12 +669,23 @@ export function createFakeEditor(): FakeEditor {
       shown.push({ uri: document.uri, options });
       // Whatever `preserveFocus` says: VS Code keeps the keyboard where it was
       // and still reports the shown editor as the active one.
-      focused = document;
+      focus(document);
       if (options.selection !== undefined) {
-        document.selections = [options.selection];
+        // Unlike a selection set on an editor, this one is reported before the
+        // caller has the editor.
+        select(document, [options.selection], 'command', (fire) => {
+          fire();
+        });
       }
       return Promise.resolve(editorOf(document));
     },
+
+    onDidChangeActive: (listener) => subscribe(activeChanged, listener),
+    onDidChangeSelection: (listener) => subscribe(selectionChanged, listener),
+    onDidOpenDocument: (listener) => subscribe(documentOpened, listener),
+    onDidChangeDocument: (listener) => subscribe(documentChanged, listener),
+    onDidSaveDocument: (listener) => subscribe(documentSaved, listener),
+    onDidCloseDocument: (listener) => subscribe(documentClosed, listener),
 
     _open(options): void {
       const uri = fakeDocumentUri(options.uri ?? 'file:/workspace/sample.ts');
@@ -522,8 +700,11 @@ export function createFakeEditor(): FakeEditor {
         selections: options.selections,
         dirty: options.dirty ?? (uri.scheme === 'untitled' && options.text.length > 0),
       });
+      // Reported while the editor that had the focus still has it: VS Code
+      // announces a document before the editor it is about to appear in.
+      documentOpened.fire(document.view);
       if (options.show !== false) {
-        focused = document;
+        focus(document);
       }
     },
 
@@ -535,7 +716,7 @@ export function createFakeEditor(): FakeEditor {
     },
 
     _focus(uri): void {
-      focused = uri === undefined ? undefined : target(uri);
+      focus(uri === undefined ? undefined : target(uri));
     },
 
     _edit(edits, options = {}): void {
@@ -546,21 +727,45 @@ export function createFakeEditor(): FakeEditor {
       if (hasOverlap(edits)) {
         throw new Error('Overlapping ranges are not allowed!');
       }
-      applyBatch(document, edits);
+      applyBatch(document, edits, options.reason);
+    },
+
+    _select(selections, options = {}): void {
+      const document = target(options.uri);
+      if (document === undefined) {
+        return;
+      }
+      // `in`, because an `undefined` that was passed is a kind in its own right.
+      const kind = 'kind' in options ? options.kind : 'keyboard';
+      select(document, selections, kind, (fire) => {
+        fire();
+      });
     },
 
     _save(uri): void {
       const document = target(uri);
-      if (document !== undefined) {
-        document.dirty = false;
+      if (document === undefined || !document.dirty) {
+        return;
       }
+      document.dirty = false;
+      // VS Code reports the document turning saved twice before it reports the
+      // save, and both read `isDirty` as false already.
+      documentChanged.fire({ document: document.view, changes: [], reason: undefined });
+      documentChanged.fire({ document: document.view, changes: [], reason: undefined });
+      documentSaved.fire(document.view);
     },
 
     _setLanguage(languageId, uri): void {
       const document = target(uri);
-      if (document !== undefined) {
-        document.languageId = languageId;
+      // Setting the language a document already has is nothing to VS Code.
+      if (document === undefined || document.languageId === languageId) {
+        return;
       }
+      // Closed under the old language, opened under the new: the listener of
+      // the first still reads the language the document is leaving.
+      documentClosed.fire(document.view);
+      document.languageId = languageId;
+      documentOpened.fire(document.view);
     },
 
     _text(uri): string {

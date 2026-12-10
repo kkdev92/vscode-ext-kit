@@ -37,6 +37,7 @@ import type {
   StatusBarItemDefinition,
 } from '../../capabilities/ui/definition.js';
 import { Editors } from '../../capabilities/editor/editor.js';
+import type { EditorWatcherDefinition } from '../../capabilities/editor/watcher-definition.js';
 import { Secrets } from '../../capabilities/secrets/secrets.js';
 import { StatusBar } from '../../capabilities/ui/status-bar-service.js';
 import { Localization } from '../../capabilities/l10n/localization.js';
@@ -96,6 +97,8 @@ export interface ApplicationPlan {
   readonly secrets: readonly SecretRegistration[];
   /** @internal */
   readonly fileWatchers: readonly FileWatcherDefinition[];
+  /** @internal */
+  readonly editorWatchers: readonly EditorWatcherDefinition[];
   /** @internal */
   readonly statusBarItems: readonly StatusBarItemDefinition[];
   /** @internal */
@@ -276,10 +279,10 @@ function reportUnregistered<T extends Injecting>(
  * - `SETTINGS_SECTION_DUPLICATE`, `STORAGE_KEY_DUPLICATE`, `SECRET_KEY_DUPLICATE`
  * - `STORAGE_SYNCABLE_WORKSPACE` — `syncable` on a workspace-scoped key,
  *   which VS Code never syncs
- * - `FILE_WATCHER_DUPLICATE`, `STATUS_BAR_ITEM_DUPLICATE`,
- *   `LANGUAGE_STATUS_ITEM_DUPLICATE`, `TREE_VIEW_DUPLICATE`,
- *   `WEBVIEW_VIEW_DUPLICATE`, `WEBVIEW_RESTORER_DUPLICATE`,
- *   `RAW_REGISTRATION_DUPLICATE`
+ * - `FILE_WATCHER_DUPLICATE`, `EDITOR_WATCHER_DUPLICATE`,
+ *   `STATUS_BAR_ITEM_DUPLICATE`, `LANGUAGE_STATUS_ITEM_DUPLICATE`,
+ *   `TREE_VIEW_DUPLICATE`, `WEBVIEW_VIEW_DUPLICATE`,
+ *   `WEBVIEW_RESTORER_DUPLICATE`, `RAW_REGISTRATION_DUPLICATE`
  * - `SERVICE_DUPLICATE`, `SERVICE_MISSING_DEPENDENCY`,
  *   `SERVICE_CIRCULAR_DEPENDENCY`, `SERVICE_CAPTIVE_DEPENDENCY` — the service
  *   graph; a cycle and a captive dependency carry the `path` they were found on
@@ -305,6 +308,7 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
   const storage = options.modules.flatMap((module) => module.storage);
   const secrets = options.modules.flatMap((module) => module.secrets);
   const fileWatchers = options.modules.flatMap((module) => module.fileWatchers);
+  const editorWatchers = options.modules.flatMap((module) => module.editorWatchers);
   const statusBarItems = options.modules.flatMap((module) => module.statusBarItems);
   const languageStatusItems = options.modules.flatMap((module) => module.languageStatusItems);
   const treeViews = options.modules.flatMap((module) => module.treeViews);
@@ -327,6 +331,12 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
   reportRepeated(problems, fileWatchers, {
     code: 'FILE_WATCHER_DUPLICATE',
     name: (watcher) => `File watcher "${watcher.id}"`,
+    subject: (watcher) => watcher.id,
+    moduleId: (watcher) => watcher.moduleId,
+  });
+  reportRepeated(problems, editorWatchers, {
+    code: 'EDITOR_WATCHER_DUPLICATE',
+    name: (watcher) => `Editor watcher "${watcher.id}"`,
     subject: (watcher) => watcher.id,
     moduleId: (watcher) => watcher.moduleId,
   });
@@ -460,6 +470,7 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
   injects(hostedServices, (hostedService) => `Hosted service "${hostedService.id}"`);
   injects(rawRegistrations, (registration) => `Raw registration "${registration.id}"`);
   injects(fileWatchers, (watcher) => `File watcher "${watcher.id}"`);
+  injects(editorWatchers, (watcher) => `Editor watcher "${watcher.id}"`);
   injects(treeViews, (view) => `Tree view "${view.id}"`);
   injects(webviewViews, (view) => `Webview view "${view.id}"`);
   injects(webviewSerializers, (serializer) => `Webview panel restorer "${serializer.viewType}"`);
@@ -479,6 +490,7 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
     storage: Object.freeze(storage),
     secrets: Object.freeze(secrets),
     fileWatchers: Object.freeze(fileWatchers),
+    editorWatchers: Object.freeze(editorWatchers),
     statusBarItems: Object.freeze(statusBarItems),
     languageStatusItems: Object.freeze(languageStatusItems),
     treeViews: Object.freeze(treeViews),

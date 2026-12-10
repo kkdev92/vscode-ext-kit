@@ -37,6 +37,7 @@ same code runs in a test and in the editor.
 - [Clipboard](#clipboard)
 - [Text editor commands](#text-editor-commands)
 - [Documents](#documents)
+- [Editor and document events](#editor-and-document-events)
 - [UI](#ui)
 - [Views: trees and webviews](#views-trees-and-webviews)
 - [Testing](#testing)
@@ -87,19 +88,26 @@ changes, buttons, and a signal that closes the picker.
 
 ### The editor
 
-| With `vscode`                                    | Here                                                                                                                             |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `window.activeTextEditor`                        | `Editors.active`, or `module.commands.handleTextEditor`, whose handler is handed it                                              |
-| `TextEditor.edit`                                | `ActiveEditor.edit`, or the shorter `ActiveEditor.replace`, `ActiveEditor.insertAtCursor` and `ActiveEditor.transformSelections` |
-| several `TextEditor.edit` calls in one undo step | `ActiveEditor.editStages`                                                                                                        |
-| `workspace.applyEdit`                            | `Editors.editFiles`                                                                                                              |
-| `workspace.textDocuments`                        | `Editors.documents`, or `Editors.document` for the one at a URI                                                                  |
-| `workspace.openTextDocument`                     | `Editors.openDocument`                                                                                                           |
-| `window.showTextDocument`                        | `Editors.show`                                                                                                                   |
-| `TextEditor.document`                            | `ActiveEditor.document`, an `OpenDocument`                                                                                       |
-| `TextDocument.version`, `TextDocument.isDirty`   | `OpenDocument.version`, `OpenDocument.isDirty`                                                                                   |
+| With `vscode`                                                         | Here                                                                                                                             |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `window.activeTextEditor`                                             | `Editors.active`, or `module.commands.handleTextEditor`, whose handler is handed it                                              |
+| `TextEditor.edit`                                                     | `ActiveEditor.edit`, or the shorter `ActiveEditor.replace`, `ActiveEditor.insertAtCursor` and `ActiveEditor.transformSelections` |
+| several `TextEditor.edit` calls in one undo step                      | `ActiveEditor.editStages`                                                                                                        |
+| `workspace.applyEdit`                                                 | `Editors.editFiles`                                                                                                              |
+| `workspace.textDocuments`                                             | `Editors.documents`, or `Editors.document` for the one at a URI                                                                  |
+| `workspace.openTextDocument`                                          | `Editors.openDocument`                                                                                                           |
+| `window.showTextDocument`                                             | `Editors.show`                                                                                                                   |
+| `TextEditor.document`                                                 | `ActiveEditor.document`, an `OpenDocument`                                                                                       |
+| `TextDocument.version`, `TextDocument.isDirty`                        | `OpenDocument.version`, `OpenDocument.isDirty`                                                                                   |
+| `window.onDidChangeActiveTextEditor`                                  | `Editors.onDidChangeActive`                                                                                                      |
+| `window.onDidChangeTextEditorSelection`                               | `Editors.onDidChangeSelection`                                                                                                   |
+| `workspace.onDidOpenTextDocument`, `workspace.onDidCloseTextDocument` | `Editors.onDidOpenDocument`, `Editors.onDidCloseDocument`                                                                        |
+| `workspace.onDidChangeTextDocument`                                   | `Editors.onDidChangeDocument`                                                                                                    |
+| `workspace.onDidSaveTextDocument`                                     | `Editors.onDidSaveDocument`                                                                                                      |
+| any of those six, to react once the editor has gone quiet             | `module.editorWatchers.add`                                                                                                      |
 
-See [Text editor commands](#text-editor-commands) and [Documents](#documents).
+See [Text editor commands](#text-editor-commands), [Documents](#documents) and
+[Editor and document events](#editor-and-document-events).
 
 ### The workspace and settings
 
@@ -167,9 +175,10 @@ handler's context. Code with no context — a provider, a listener, a class of
 your own — reaches the same services through `inject`, as
 [a class with no context](#a-class-with-no-context) shows.
 
-What has no row has no model here: language providers, document and editor
-events, `workspace.fs`, dialogs, terminals, tasks. `module.raw.register` is how
-to call those and still have them owned.
+What has no row has no model here: language providers, the editors that are
+visible without the focus, the save that is about to happen, `workspace.fs`,
+dialogs, terminals, tasks. `module.raw.register` is how to call those and still
+have them owned.
 
 ## Ambient services
 
@@ -258,8 +267,6 @@ the map.
 <!-- sample: docs/samples/ambient-class.ts -->
 
 ```ts
-import * as vscode from 'vscode';
-
 import {
   Localization,
   StatusBar,
@@ -301,18 +308,16 @@ export const reportingModule = defineModule('reporting', (module): undefined => 
     create: (services) => new SaveReporter(services),
   });
 
-  // Document events have no model here, so the subscription is a raw
-  // registration -- and it asks for the class like anything else would.
-  module.raw.register({
+  // What listens for a save is a declaration, and its handler asks for the
+  // class like anything else would.
+  module.editorWatchers.add({
     id: 'sample.saveListener',
+    events: ['save'],
     inject: { reporter: Reporter },
-    bind: ({ registrations }, { reporter }): undefined => {
-      registrations.own(
-        vscode.workspace.onDidSaveTextDocument((document) => {
-          reporter.saved(document.lineCount);
-        })
-      );
-      return undefined;
+    handle: (_context, events, { reporter }) => {
+      for (const { document } of events) {
+        reporter.saved(document.lineCount);
+      }
     },
   });
 
@@ -920,6 +925,136 @@ In a test, `host.editors._open({ uri, text, show: false })` puts a document
 where `openDocument` will find it; `_edit`, `_save` and `_setLanguage` change
 one the way a user would; `_focus` and `_close` move the focus and close one;
 and `host.editors.shown` lists what was shown, with the options asked for.
+
+## Editor and document events
+
+What happens to editors and documents reaches an extension in two ways, and
+which one fits depends on when the reaction has to come.
+
+<!-- sample: docs/samples/editor-events.ts -->
+
+```ts
+import {
+  Editors,
+  defineModule,
+  serviceToken,
+  type OpenDocument,
+  type TextContentChange,
+} from '@kkdev92/vscode-ext-kit';
+
+interface Outline {
+  /** Reads the headings of a document again. */
+  rebuild(document: OpenDocument): void;
+  /** Moves the headings it has along with an edit, until the next rebuild. */
+  shift(document: OpenDocument, changes: readonly TextContentChange[]): void;
+  forget(document: OpenDocument): void;
+}
+const Outline = serviceToken<Outline>('sample.outline');
+
+export const outlineModule = defineModule('outline', (module): undefined => {
+  module.services.singleton(Outline, () => ({
+    rebuild: () => undefined,
+    shift: () => undefined,
+    forget: () => undefined,
+  }));
+
+  // Reacting once the editor has gone quiet is a declaration. What happened in
+  // the quiet window arrives as one batch, each kind once for a document, and
+  // the batch runs as an operation: its own id, logger, cancellation signal
+  // and resource scope.
+  module.editorWatchers.add({
+    id: 'outline.refresh',
+    events: ['open', 'change', 'close'],
+    languages: ['markdown'],
+    debounceDelay: 300,
+    // Without a bound, typing that never pauses is never delivered; with it,
+    // the pending batch goes out at least this often.
+    maxWait: 2_000,
+    inject: { outline: Outline },
+    handle: (context, events, { outline }) => {
+      for (const event of events) {
+        // Every kind listed is about a document, so every entry has one. It is
+        // live: it reads the text as it is now, not as it was at the event.
+        if (event.type === 'close') {
+          outline.forget(event.document);
+        } else {
+          outline.rebuild(event.document);
+        }
+      }
+      context.logger.debug('outline refreshed', { count: events.length });
+    },
+  });
+
+  // Seeing every event as it happens is a subscription on `Editors`. A batch
+  // says that a document changed; a listener is told what changed, edit by
+  // edit, which is what keeps the line of each heading right in between.
+  module.hostedServices.add({
+    id: 'outline.shift',
+    inject: { editors: Editors, outline: Outline },
+    start: (context, { editors, outline }) => {
+      const subscription = editors.onDidChangeDocument(({ document, changes }) => {
+        // A document that only became unsaved, or saved, reports no spans.
+        if (changes.length > 0 && document.languageId === 'markdown') {
+          outline.shift(document, changes);
+        }
+      });
+      context.signal.addEventListener('abort', () => {
+        subscription.dispose();
+      });
+    },
+  });
+
+  return undefined;
+});
+```
+
+`module.editorWatchers.add` is for reacting once things have settled: a preview
+that follows the text, an index that follows saves, a status item that follows
+the focus. `events` lists the kinds to collect — `'active'`, `'selection'`,
+`'open'`, `'change'`, `'save'` and `'close'` — and the handler's batch is typed
+by that list, so a watcher whose kinds are all about documents reads
+`event.document` without asking for `event.type` first. A batch holds each kind
+once for a document, in the order things last happened, and a change of the
+active editor once, with where the focus ended up. Its entries are live views,
+so a handler reads what is true when it runs rather than replaying what
+happened.
+
+Three things are kept out of a batch. `languages` drops documents and
+selections in any other language, by the language a document had when the event
+happened; `'active'` is not filtered, because a handler has to hear that the
+focus left its language as well as that it arrived. A document that only became
+unsaved, or saved again, is not a `'change'`. And a channel showing in the
+Output panel, which VS Code reports as a document that changes with every line
+written to it, is left out except as the active editor: a handler that logs
+would otherwise be woken by its own lines.
+
+The `onDid*` members of `Editors` are for the rest: a listener that has to see
+every event as it happens, or one that lives only as long as something the
+extension opened. They report what VS Code reports, when it reports it, with
+what a batch leaves behind — the spans of a change and whether undo or redo
+caused it, what moved a selection. Nothing is filtered there, so a listener
+that writes to the log has to leave documents whose `uri.scheme` is `'output'`
+alone. The caller owns the subscription: `context.resources.own` ties one to an
+operation, and one still open when the application stops is released with it.
+
+VS Code's own order shows through both, and it is not always the obvious one:
+
+- Moving from one editor to another can arrive as two changes of the active
+  editor, the first with none, so `undefined` does not mean the last editor
+  closed.
+- Changing a document's language is reported as the document closing and then
+  opening. It is the same `OpenDocument` both times, and its `isClosed` stays
+  false.
+- A document closes when VS Code lets go of it, which is not when its tab
+  closes.
+- Edits applied together are one change, with its spans last in the document
+  first.
+
+In a test, driving the fake editor fires the same events in the same order:
+`_open`, `_edit`, `_select`, `_save`, `_setLanguage`, `_focus` and `_close` on
+`host.editors` each report what the same act reports in a window. A declared
+watcher waits for its quiet window there too, so a test of one uses fake timers
+and advances them past `debounceDelay`.
 
 ## UI
 

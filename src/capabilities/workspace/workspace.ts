@@ -5,6 +5,7 @@ import type {
   WorkspaceCapability,
   WorkspaceFolderLike,
 } from '../../foundation/platform/ports.js';
+import { createOwnedSubscriptions } from '../../foundation/internal/subscriptions.js';
 import { serviceToken } from '../../foundation/services/token.js';
 import type { ServiceToken } from '../../foundation/services/token.js';
 
@@ -120,25 +121,7 @@ export const Workspace: ServiceToken<WorkspaceService> =
 export function createWorkspaceService(
   capability: WorkspaceCapability
 ): WorkspaceService & { dispose(): void } {
-  const open = new Set<PlatformRegistration>();
-  let disposed = false;
-
-  /** Subscribes, and keeps the subscription to release if its caller does not. */
-  const tracked = (subscribe: () => PlatformRegistration): PlatformRegistration => {
-    if (disposed) {
-      // Past teardown nothing would ever release it, so it is never made.
-      return { dispose: () => undefined };
-    }
-    const registration = subscribe();
-    open.add(registration);
-    return {
-      dispose: () => {
-        if (open.delete(registration)) {
-          registration.dispose();
-        }
-      },
-    };
-  };
+  const subscriptions = createOwnedSubscriptions();
 
   return {
     folders: () => capability.folders(),
@@ -147,18 +130,15 @@ export function createWorkspaceService(
 
     relativePath: (uri, includeFolderName) => capability.relativePath(uri, includeFolderName),
 
-    onDidChangeFolders: (listener) => tracked(() => capability.onDidChangeFolders(listener)),
+    onDidChangeFolders: (listener) =>
+      subscriptions.track(() => capability.onDidChangeFolders(listener)),
 
     isTrusted: () => capability.isTrusted(),
 
-    onDidGrantTrust: (listener) => tracked(() => capability.onDidGrantTrust(listener)),
+    onDidGrantTrust: (listener) => subscriptions.track(() => capability.onDidGrantTrust(listener)),
 
-    dispose(): void {
-      disposed = true;
-      for (const registration of open) {
-        registration.dispose();
-      }
-      open.clear();
+    dispose: () => {
+      subscriptions.dispose();
     },
   };
 }

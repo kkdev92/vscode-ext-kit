@@ -234,6 +234,7 @@ from a `vscode` call instead, the guide has
 | `module.settings.add`                                | a `defineSettings` group                                        |
 | `module.storage.add` / `module.secrets.add`          | a `defineStorage` / `defineSecret`                              |
 | `module.fileWatchers.add`                            | a debounced, batched watcher                                    |
+| `module.editorWatchers.add`                          | the same for editors and documents: focus, selection, changes   |
 | `module.statusBar.add` / `module.languageStatus.add` | a declared UI item                                              |
 | `module.treeViews.add`                               | a tree view with static or dependency-injected options          |
 | `module.webviews.addView` / `.restorePanel`          | a webview view, or a panel restorer                             |
@@ -245,7 +246,7 @@ from a `vscode` call instead, the guide has
 | --------------------------- | ------------------------------------------------------------------------- |
 | `Notifications`             | `info` `warn` `error` `confirm`                                           |
 | `QuickInput`                | `one` `many` `text` `wizard`                                              |
-| `Editors`                   | the active editor, and cross-file edits                                   |
+| `Editors`                   | the active editor, the open documents, their events, and cross-file edits |
 | `Localization`              | `t` `plural` `number` `date` `relativeTime`, in the host's language       |
 | `Commands`                  | invoking a command, this extension's or the platform's                    |
 | `Webviews`                  | `openPanel`                                                               |
@@ -337,7 +338,6 @@ trusted for things it cannot do.
 - **Leak detection has the same boundary**: it sees what the framework tracks, and nothing else
 - **Cancellation is cooperative**: aborting a signal asks a handler to stop; one that ignores its signal keeps running, and the framework cannot terminate it
 - **The Test Host does not reproduce VS Code**: it renders no UI, interprets no contribution point, and does not substitute a direct `import "vscode"`
-- **No editor events yet**: `Editors` hands you the active editor, the open documents and cross-file edits, but there is no `onDidChangeActive` / `onDidChangeSelection` / `onDidChangeDocument`; subscribing means reaching for `vscode` directly and disposing by hand, which is the one place the single-cleanup-owner rule leaks
 - **No log-level filtering, deliberately**: the framework writes to a `LogOutputChannel` and VS Code owns the level — per channel, persisted, in the Output panel. An extension cannot raise its own channel's level, so a `logLevel` setting of your own can only ever make the log quieter; `filterLogger` applies one to the loggers you hand out
 
 ---

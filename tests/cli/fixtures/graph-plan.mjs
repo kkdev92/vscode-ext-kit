@@ -22,6 +22,12 @@ const module = defineModule('quick', (m) => {
     inject: { history: History, other: Other },
     resolveProvider: ({ history }) => history,
   });
+  m.editorWatchers.add({
+    id: 'quick.follow',
+    events: ['save'],
+    inject: { history: History },
+    handle: () => undefined,
+  });
   return undefined;
 });
 

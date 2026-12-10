@@ -209,6 +209,19 @@ try {
     `confirmed: the Editors service loaded, showed and created documents as VS Code does ${documentsReport.slice('documents:report:'.length)}\n`
   );
 
+  // And for the events it reports, with the batches a declared editor watcher
+  // was handed for them. The marker also carries what is recorded rather than
+  // required: whether a move between two editors passed through no editor.
+  const eventsReport = markers.find((entry) => entry.startsWith('events:report:'));
+  if (eventsReport === undefined) {
+    fail("the Editors service's events were never checked against VS Code", markers);
+  }
+  process.stdout.write(
+    'confirmed: the Editors service reported documents and editors in the order the ' +
+      'editor fake does, and the declared watcher left out changes without text and the ' +
+      `Output channel ${eventsReport.slice('events:report:'.length)}\n`
+  );
+
   process.stdout.write(`extension host contract OK (VS Code ${version})\n`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });

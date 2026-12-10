@@ -1,9 +1,10 @@
 /**
  * Pure unit suite for `FakeEditor`'s scripting controls: what `_open`,
- * `_close`, `_focus`, `_edit`, `_save` and `_setLanguage` make the port report
- * afterwards. These are the fake's own rules, the ones a test author leans on
- * when setting a scene. Where the fake has to behave as VS Code does is pinned
- * by the shared port contract and by `fake-fidelity.test.ts`, not here.
+ * `_close`, `_focus`, `_edit`, `_select`, `_save` and `_setLanguage` make the
+ * port report afterwards, and which events each one fires. These are the
+ * fake's own rules, the ones a test author leans on when setting a scene. Where
+ * the fake has to behave as VS Code does is pinned by the shared port contract
+ * and by `fake-fidelity.test.ts`, not here.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -235,6 +236,176 @@ describe('a control aimed at nothing', () => {
 
     expect(editors._text()).toBe('');
     expect(editors.documents()).toEqual([]);
+  });
+});
+
+describe('events', () => {
+  /** Subscribes to all six events and writes each down as a short line. */
+  function record(editors: FakeEditor): string[] {
+    const seen: string[] = [];
+    const active = (): string => editors.active?.uri.toString() ?? 'none';
+    editors.onDidChangeActive((editor) => {
+      seen.push(`active ${editor?.uri.toString() ?? 'none'}`);
+    });
+    editors.onDidChangeSelection((change) => {
+      const spans = change.selections.map(
+        (range) => `${String(range.start.character)}-${String(range.end.character)}`
+      );
+      seen.push(`selection ${change.editor.uri.toString()} ${String(change.kind)} ${spans.join()}`);
+    });
+    editors.onDidOpenDocument((document) => {
+      seen.push(`open ${document.uri.toString()} (active ${active()})`);
+    });
+    editors.onDidChangeDocument((change) => {
+      seen.push(
+        `change ${change.document.uri.toString()} ${String(change.changes.length)} ${String(change.reason)}`
+      );
+    });
+    editors.onDidSaveDocument((document) => {
+      seen.push(`save ${document.uri.toString()}`);
+    });
+    editors.onDidCloseDocument((document) => {
+      seen.push(`close ${document.uri.toString()} (active ${active()})`);
+    });
+    return seen;
+  }
+
+  it('opens a document the way a user does: the document first, then its editor by way of none', () => {
+    const editors = scene();
+    const seen = record(editors);
+
+    editors._open({ uri: 'file:/workspace/b.ts', text: 'b' });
+
+    expect(seen).toEqual([
+      // The editor that had the focus still has it while the document opens.
+      `open file:///workspace/b.ts (active ${SAMPLE})`,
+      'active none',
+      'active file:///workspace/b.ts',
+    ]);
+  });
+
+  it('opens a document that is not shown and reports nothing about editors', () => {
+    const editors = scene();
+    const seen = record(editors);
+
+    editors._open({ uri: 'file:/workspace/b.ts', text: 'b', show: false });
+
+    expect(seen).toEqual([`open file:///workspace/b.ts (active ${SAMPLE})`]);
+  });
+
+  it('replaces a document by closing the one that was there first', () => {
+    const editors = createFakeEditor();
+    editors._open({ text: 'first' });
+    const seen = record(editors);
+
+    editors._open({ text: 'second' });
+
+    expect(seen).toEqual([
+      `close ${SAMPLE} (active none)`,
+      'active none',
+      `open ${SAMPLE} (active none)`,
+      `active ${SAMPLE}`,
+    ]);
+  });
+
+  it('moves the focus by way of no editor, and says nothing when it does not move', () => {
+    const editors = scene();
+    const seen = record(editors);
+
+    editors._focus(SAMPLE);
+    editors._focus(NOTES);
+    editors._focus(undefined);
+    editors._focus(undefined);
+
+    expect(seen).toEqual(['active none', `active ${NOTES}`, 'active none']);
+  });
+
+  it('selects as the keyboard does unless told what moved the selections', () => {
+    const editors = scene();
+    const seen = record(editors);
+
+    editors._select([span(0, 3)]);
+    editors._select([span(1, 2)], { kind: 'mouse' });
+    // Passed, so kept: this is the selection change VS Code reports with no
+    // cause, as it does for a cursor an edit carried along.
+    editors._select([span(2, 2)], { kind: undefined });
+    // The selections the editor has already. Nothing moved, nothing is said.
+    editors._select([span(2, 2)]);
+    editors._select([]);
+
+    expect(seen).toEqual([
+      `selection ${SAMPLE} keyboard 0-3`,
+      `selection ${SAMPLE} mouse 1-2`,
+      `selection ${SAMPLE} undefined 2-2`,
+    ]);
+    expect(editors.active?.selections).toEqual([span(2, 2)]);
+  });
+
+  it('selects in the document it is pointed at, whose editor need not have the focus', () => {
+    const editors = scene();
+    const seen = record(editors);
+
+    editors._select([span(2, 7)], { uri: NOTES });
+
+    expect(seen).toEqual([`selection ${NOTES} keyboard 2-7`]);
+    expect(editors.active?.uri.toString()).toBe(SAMPLE);
+  });
+
+  it('marks an edit as an undo or a redo when told to', () => {
+    const editors = scene();
+    editors._edit([{ range: span(0, 0), text: '!' }]);
+    const seen = record(editors);
+
+    editors._edit([{ range: span(0, 1), text: '' }], { reason: 'undo' });
+    editors._edit([{ range: span(0, 0), text: '!' }], { reason: 'redo' });
+    editors._edit([{ range: span(0, 0), text: '?' }]);
+
+    expect(seen).toEqual([
+      `change ${SAMPLE} 1 undo`,
+      `change ${SAMPLE} 1 redo`,
+      `change ${SAMPLE} 1 undefined`,
+    ]);
+  });
+
+  it('has fired every event of a control by the time the control returns', () => {
+    const editors = scene();
+    const seen = record(editors);
+
+    editors._edit([{ range: span(0, 0), text: '!' }]);
+    const afterTheEdit = seen.length;
+    editors._save();
+    const afterTheSave = seen.length;
+    editors._setLanguage('plaintext');
+    const afterTheLanguage = seen.length;
+    editors._close();
+
+    // A test can assert straight after a control, with nothing to wait for.
+    expect([afterTheEdit, afterTheSave, afterTheLanguage, seen.length]).toEqual([2, 5, 7, 9]);
+  });
+
+  it('lets a listener that throws fail the control that fired the event', () => {
+    // VS Code catches such a listener and writes to its log. A test is better
+    // served by the failure arriving where it can be seen.
+    const editors = scene();
+    editors.onDidChangeDocument(() => {
+      throw new Error('listener failed');
+    });
+
+    expect(() => {
+      editors._edit([{ range: span(0, 0), text: '!' }]);
+    }).toThrow('listener failed');
+  });
+
+  it('says nothing about a cross-file edit, which it only records', async () => {
+    const editors = scene();
+    const seen = record(editors);
+
+    await editors.applyWorkspaceEdit([
+      { uri: documentAt(editors, NOTES).uri, range: span(0, 0), text: '!' },
+    ]);
+
+    expect(seen).toEqual([]);
+    expect(editors.workspaceEdits).toHaveLength(1);
   });
 });
 
