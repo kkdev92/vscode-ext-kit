@@ -220,7 +220,9 @@ before VS Code is touched, runs it, and unwinds it through one path.
 
 ## Usage
 
-Every ability is reached through a declaration or an injected token.
+Every ability is reached through a declaration or an injected token. Starting
+from a `vscode` call instead, the guide has
+[the lookup from each one to its entry here](docs/guide.md#coming-from-the-vs-code-api).
 
 **A module declares:**
 
