@@ -17,6 +17,31 @@ case.
 
 ## [Unreleased]
 
+### Added
+
+- `declaredContributions(plan)` in `./testing`, for `assertManifestMatches` and
+  `diffManifest`. It reads off a compiled plan what the manifest check
+  compares: every command a module handles, text editor commands included;
+  every settings group a module adds; and the id of every tree view and webview
+  view. A test no longer lists them itself, so a command or a view added to a
+  module is asked of the manifest without the test being edited — a list kept
+  by hand was a second copy of the declarations, and the one that fell behind
+  was the one the check trusted.
+
+  `keybindings` and `engines` are checks a test opts in to rather than facts a
+  plan holds, so spread the result and add them. The three lists can still be
+  written out or added to, which is how to name something the manifest
+  contributes and the plan cannot know about, such as a view created through a
+  raw registration.
+
+### Changed
+
+- `vscode-ext-kit manifest` reads what the plan declares through
+  `declaredContributions`, so the command line and a test compare the same
+  lists. Its output is unchanged. `--kit` now has to name a copy of this
+  package that exports it: with an older copy the command exits 2 and says so,
+  where it used to run. `vscode-ext-kit plan` accepts the copies it always did.
+
 ## [7.4.0] - 2026-12-03
 
 **Fixes across the VS Code adapters, quick input, settings, timers, file

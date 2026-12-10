@@ -171,4 +171,42 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     expect(result.stderr).toContain('is not valid JSON');
     expect(result.stderr).not.toContain('could not load the plan');
   });
+
+  it('counts a section the extension only reads out of the summary', () => {
+    // The fixture plan reads `editor.tabSize` beside its own two settings.
+    const result = manifest(fixture('manifest-agreeing.json'));
+
+    expect(result.stdout).toContain('2 setting(s)');
+  });
+
+  it('refuses a --kit copy too old to say what a plan declares', () => {
+    // A copy from before the package read the lists itself: it would compare
+    // nothing and call that agreement, so it is turned away by name instead.
+    const dir = mkdtempSync(join(tmpdir(), 'vek-old-kit-'));
+    scratch.push(dir);
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ type: 'module', exports: { './testing': { import: './testing.js' } } }),
+      'utf8'
+    );
+    writeFileSync(
+      join(dir, 'testing.js'),
+      'export function diffManifest() { return []; }\n',
+      'utf8'
+    );
+
+    const result = run(
+      'manifest',
+      fixture('manifest-plan.mjs'),
+      '--manifest',
+      fixture('manifest-drifted.json'),
+      '--kit',
+      dir
+    );
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('does not export declaredContributions');
+    expect(result.stderr).toContain('7.5 or later');
+    expect(result.stdout).not.toContain('manifest ok');
+  });
 });

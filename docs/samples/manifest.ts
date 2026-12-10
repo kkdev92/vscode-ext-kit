@@ -1,5 +1,11 @@
-import { defineCommandContract, defineSettings, setting } from '@kkdev92/vscode-ext-kit';
-import { assertManifestMatches } from '@kkdev92/vscode-ext-kit/testing';
+import {
+  defineCommandContract,
+  defineExtension,
+  defineModule,
+  defineSettings,
+  setting,
+} from '@kkdev92/vscode-ext-kit';
+import { assertManifestMatches, declaredContributions } from '@kkdev92/vscode-ext-kit/testing';
 
 // VS Code reads package.json before any extension code runs, so the manifest
 // and `src` can never collapse into one file. What overlaps is small and
@@ -13,10 +19,18 @@ const Settings = defineSettings({
   },
 });
 
-const Contracts = {
-  Refresh: defineCommandContract<readonly [], void>({ id: 'sample.refresh' }),
-  Clear: defineCommandContract<readonly [], void>({ id: 'sample.clear' }),
-};
+const Refresh = defineCommandContract<readonly [], void>({ id: 'sample.refresh' });
+
+const projects = defineModule('projects', (module) => {
+  module.settings.add(Settings);
+  module.commands.handle(Refresh, () => undefined);
+  module.treeViews.add({ id: 'sample.projects', resolveProvider: () => ({}) });
+  return undefined;
+});
+
+// The export of the extension's entry module, which a test can import: nothing
+// here touches VS Code until `activate` runs.
+export const app = defineExtension({ name: 'sample', modules: [projects] });
 
 // Call this from whichever test runner you use, with the parsed package.json
 // (`JSON.parse(readFileSync('package.json', 'utf8'))`). It has no runner
@@ -24,11 +38,12 @@ const Contracts = {
 // printing the JSON to paste, so the fix is always "update the manifest".
 export function checkManifest(manifest: unknown): void {
   assertManifestMatches(manifest, {
-    settings: [Settings],
-    commands: Object.values(Contracts),
-    views: ['sample.projects'],
-    // Opting in checks that every contributed keybinding binds a command
-    // declared above. VS Code accepts one naming a command nothing registers
+    // Every command, settings group and view the modules declare, read off the
+    // plan. Listing them again here would be a second copy to keep in step by
+    // hand, and the copy that falls behind is the one this check trusts.
+    ...declaredContributions(app.plan),
+    // Opting in checks that every contributed keybinding binds a command the
+    // plan declares. VS Code accepts one naming a command nothing registers
     // and then does nothing when the key is pressed; `allow` is for the
     // built-ins an extension deliberately puts a key on.
     keybindings: { allow: ['workbench.action.files.save'] },

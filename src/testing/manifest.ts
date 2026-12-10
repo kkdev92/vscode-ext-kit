@@ -7,6 +7,7 @@
  * presentation and contribution metadata consumed before activation. Comparing
  * only their overlap keeps either side free to express what the other cannot.
  */
+import type { ApplicationPlan } from '../foundation/application/plan.js';
 import type { CommandDescriptor } from '../foundation/commands/contract.js';
 import { jsonEqual } from '../foundation/internal/equality.js';
 import type { SettingSpec, SettingSpecs } from '../foundation/settings/definition.js';
@@ -14,9 +15,11 @@ import type { SettingSpec, SettingSpecs } from '../foundation/settings/definitio
 /**
  * The manifest facts a declaration in `src` is the authority for.
  *
- * Structural on purpose: a `defineSettings` result, a `defineCommandContract`
- * result and a plain list of view ids all satisfy these without importing
- * anything from here.
+ * {@link declaredContributions} reads `settings`, `commands` and `views` off a
+ * compiled plan, which is the way to fill them in. They are structural all the
+ * same — a `defineSettings` result, a `defineCommandContract` result and a
+ * plain list of view ids satisfy them — so a list can be written out, or added
+ * to, without importing anything from here.
  */
 export interface DeclaredContributions {
   /**
@@ -69,6 +72,44 @@ export interface DeclaredContributions {
    * Omitting this checks no engines at all.
    */
   readonly engines?: boolean;
+}
+
+/**
+ * What a compiled plan declares, in the shape the manifest check compares:
+ * every command a module handles, every settings group a module adds, and the
+ * id of every tree view and webview view.
+ *
+ * The plan already is the list of what the extension registers, so a test that
+ * writes those lists out again is keeping a second copy in step by hand — and
+ * the copy that falls behind is the one the check trusts. Reading them from the
+ * plan leaves nothing to forget when a command or a view is added.
+ *
+ * `keybindings` and `engines` are not here: they are checks to opt in to rather
+ * than facts a plan holds, so spread the result and add them. The same goes for
+ * anything the manifest contributes that the plan cannot know about, such as a
+ * view created through a raw registration.
+ *
+ * @example
+ * ```ts
+ * it('the manifest agrees with what src declares', () => {
+ *   assertManifestMatches(JSON.parse(readFileSync('package.json', 'utf8')), {
+ *     ...declaredContributions(app.plan),
+ *     keybindings: {},
+ *     engines: true,
+ *   });
+ * });
+ * ```
+ *
+ * @param plan - The plan `defineExtension` or `compileApplication` produced
+ */
+export function declaredContributions(
+  plan: ApplicationPlan
+): Required<Pick<DeclaredContributions, 'settings' | 'commands' | 'views'>> {
+  return {
+    settings: plan.settings,
+    commands: [...plan.commands, ...plan.textEditorCommands].map((command) => command.contract),
+    views: [...plan.treeViews, ...plan.webviewViews].map((view) => view.id),
+  };
 }
 
 /**
@@ -434,7 +475,7 @@ function checkEngines(manifest: Manifest, declared: DeclaredContributions): Mani
  *
  * @example
  * ```ts
- * const mismatches = diffManifest(manifest, { commands: Object.values(Contracts) });
+ * const mismatches = diffManifest(manifest, declaredContributions(app.plan));
  * for (const mismatch of mismatches.filter((m) => m.direction === 'missing-in-manifest')) {
  *   console.log(mismatch.paste ?? mismatch.summary);
  * }
@@ -485,9 +526,7 @@ export function diffManifest(
  * ```ts
  * it('the manifest agrees with what src declares', () => {
  *   assertManifestMatches(JSON.parse(readFileSync('package.json', 'utf8')), {
- *     settings: [Settings, EditorSettings],
- *     commands: Object.values(Contracts),
- *     views: Object.values(VIEWS),
+ *     ...declaredContributions(app.plan),
  *     keybindings: { allow: ['workbench.action.files.save'] },
  *     engines: true,
  *   });

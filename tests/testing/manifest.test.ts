@@ -10,9 +10,15 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { compileApplication } from '../../src/foundation/application/plan.js';
 import { defineCommandContract } from '../../src/foundation/commands/contract.js';
+import { defineModule } from '../../src/foundation/modules/definition.js';
 import { defineSettings, setting } from '../../src/foundation/settings/definition.js';
-import { assertManifestMatches, diffManifest } from '../../src/testing/manifest.js';
+import {
+  assertManifestMatches,
+  declaredContributions,
+  diffManifest,
+} from '../../src/testing/manifest.js';
 
 const Refresh = defineCommandContract({ id: 'sample.refresh' });
 const Clear = defineCommandContract({ id: 'sample.clear' });
@@ -266,6 +272,136 @@ describe('assertManifestMatches, on a nullable setting', () => {
     expect(pasted).toMatchObject({
       'sample.preset': { type: ['string', 'null'], default: null, enum: [null, 'ai'] },
     });
+  });
+});
+
+/**
+ * The lists, read off the plan instead of written out.
+ *
+ * A test that names its commands, settings and views by hand is a second copy
+ * of what the modules declare, and it is the copy the check trusts. These pin
+ * that the plan supplies all three, so adding a command or a view to a module
+ * is enough to have the manifest asked for it.
+ */
+describe('declaredContributions', () => {
+  const Reformat = defineCommandContract({ id: 'sample.reformat' });
+  const Editor = defineSettings({
+    section: 'editor',
+    values: { tabSize: setting.integer({ default: 4 }) },
+    contributed: false,
+  });
+
+  const projects = defineModule('projects', (module): undefined => {
+    module.settings.add(Options);
+    module.settings.add(Editor);
+    module.commands.handle(Refresh, () => undefined);
+    module.treeViews.add({ id: 'sample.tree', resolveProvider: () => ({}) });
+    return undefined;
+  });
+  const editing = defineModule('editing', (module): undefined => {
+    module.commands.handle(Clear, () => undefined);
+    module.commands.handleTextEditor(Reformat, () => undefined);
+    module.webviews.addView({ id: 'sample.notes', resolve: () => undefined });
+    // Declared, and nothing the manifest contributes: none of these may leak
+    // into the lists below.
+    module.webviews.restorePanel({ viewType: 'sample.preview', restore: () => undefined });
+    module.raw.register({ id: 'sample.raw', bind: () => undefined });
+    module.hostedServices.add({ id: 'sample.index', start: () => undefined });
+    return undefined;
+  });
+  const plan = compileApplication({ name: 'sample', modules: [projects, editing] });
+
+  /** The agreeing manifest, with what the second module adds. */
+  function manifestForPlan(): { contributes: { commands: unknown[]; views: object } } {
+    const manifest = agreeingManifest() as { contributes: { commands: unknown[]; views: object } };
+    manifest.contributes.commands.push({ command: 'sample.reformat', title: 'Reformat' });
+    manifest.contributes.views = {
+      sampleContainer: [
+        { id: 'sample.tree', name: 'Tree' },
+        { id: 'sample.notes', name: 'Notes', type: 'webview' },
+      ],
+    };
+    return manifest;
+  }
+
+  it('lists every command a module handles, text editor commands included', () => {
+    expect(declaredContributions(plan).commands.map((contract) => contract.descriptor.id)).toEqual([
+      'sample.refresh',
+      'sample.clear',
+      'sample.reformat',
+    ]);
+  });
+
+  it('lists tree views and webview views, and nothing else that has an id', () => {
+    expect(declaredContributions(plan).views).toEqual(['sample.tree', 'sample.notes']);
+  });
+
+  it('lists every settings group, saying which ones the extension only reads', () => {
+    expect(
+      declaredContributions(plan).settings.map((group) => [group.section, group.contributed])
+    ).toEqual([
+      ['sample', true],
+      ['editor', false],
+    ]);
+  });
+
+  it('is what the manifest check takes, so a plan checks itself', () => {
+    expect(diffManifest(manifestForPlan(), declaredContributions(plan))).toEqual([]);
+  });
+
+  it('asks the manifest for a command the moment a module handles it', () => {
+    const Archive = defineCommandContract({ id: 'sample.archive' });
+    const archiving = defineModule('archiving', (module): undefined => {
+      module.commands.handle(Archive, () => undefined);
+      return undefined;
+    });
+    const grown = compileApplication({ name: 'sample', modules: [projects, editing, archiving] });
+
+    expect(
+      diffManifest(manifestForPlan(), declaredContributions(grown)).map((mismatch) => [
+        mismatch.kind,
+        mismatch.direction,
+        mismatch.id,
+      ])
+    ).toEqual([['command', 'missing-in-manifest', 'sample.archive']]);
+  });
+
+  it('leaves the opt-in checks to be added beside it', () => {
+    const manifest = {
+      ...manifestForPlan(),
+      contributes: {
+        ...manifestForPlan().contributes,
+        keybindings: [{ command: 'sample.gone', key: 'ctrl+alt+g' }],
+      },
+    };
+
+    // Not asked for, so not checked.
+    expect(diffManifest(manifest, declaredContributions(plan))).toEqual([]);
+    expect(
+      diffManifest(manifest, { ...declaredContributions(plan), keybindings: {} }).map(
+        (mismatch) => mismatch.id
+      )
+    ).toEqual(['sample.gone']);
+  });
+
+  it('can be added to, for what the manifest contributes and the plan cannot know', () => {
+    const manifest = manifestForPlan();
+    manifest.contributes.views = {
+      sampleContainer: [
+        { id: 'sample.tree', name: 'Tree' },
+        { id: 'sample.notes', name: 'Notes', type: 'webview' },
+        // Created through a raw registration, say.
+        { id: 'sample.outline', name: 'Outline' },
+      ],
+    };
+    const declared = declaredContributions(plan);
+
+    expect(diffManifest(manifest, declared).map((mismatch) => mismatch.id)).toEqual([
+      'sample.outline',
+    ]);
+    expect(
+      diffManifest(manifest, { ...declared, views: [...declared.views, 'sample.outline'] })
+    ).toEqual([]);
   });
 });
 
