@@ -253,6 +253,7 @@ from a `vscode` call instead, the guide has
 | `StatusBar`                 | `flash` — a short-lived message with no item of its own                   |
 | `FileWatchers`              | `watch`, for a glob known only at runtime                                 |
 | `Workspace`                 | the open folders, a resource's folder and Explorer path, and trust        |
+| `Clipboard`                 | `readText` `writeText` — the system clipboard, as text                    |
 | `Operations`                | `run`, for work that did not start in a handler                           |
 | `Log`                       | a logger for a service, which has no operation to borrow one from         |
 | a definition's own `.token` | the settings accessor, typed storage, secret or UI controller it declared |

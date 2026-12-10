@@ -28,6 +28,8 @@ import { createFakeEnvironment } from './fakes/fake-environment.js';
 import type { FakeEnvironment } from './fakes/fake-environment.js';
 import { createFakeSettings } from './fakes/fake-settings.js';
 import type { FakeSettings } from './fakes/fake-settings.js';
+import { createFakeClipboard } from './fakes/fake-clipboard.js';
+import type { FakeClipboard } from './fakes/fake-clipboard.js';
 import { createFakeFileWatchers } from './fakes/fake-filewatcher.js';
 import type { FakeFileWatchers } from './fakes/fake-filewatcher.js';
 import { createFakeSecrets, createFakeStorage } from './fakes/fake-storage.js';
@@ -133,6 +135,8 @@ export interface TestHost {
    * is.
    */
   readonly workspace: FakeWorkspace;
+  /** The fake clipboard behind the Clipboard service, empty to begin with. */
+  readonly clipboard: FakeClipboard;
   /** Everything the application logged. */
   readonly logs: RecordingLogSink;
   /** Lifecycle and operation diagnostics, in order. */
@@ -221,6 +225,7 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
   // Trust is one fact with two readers: preflight reads the environment once,
   // and the Workspace service reads this. They start out agreeing.
   const workspace = createFakeWorkspace(undefined, { trusted: environment.read().isTrusted });
+  const clipboard = createFakeClipboard();
   const logs = createRecordingLogSink();
   const diagnostics: HostDiagnostic[] = [];
 
@@ -269,6 +274,7 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
       editors,
       webviews,
       workspace,
+      clipboard,
     },
     logSink: logs.sink,
     onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
@@ -297,6 +303,7 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
     editors,
     webviews,
     workspace,
+    clipboard,
     logs,
     get diagnostics(): readonly HostDiagnostic[] {
       return diagnostics;

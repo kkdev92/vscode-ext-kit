@@ -12,6 +12,7 @@ import { compileApplication } from '../../../src/foundation/application/plan.js'
 import { defineCommandContract } from '../../../src/foundation/commands/contract.js';
 import { defineModule } from '../../../src/foundation/modules/definition.js';
 import type { ServiceToken } from '../../../src/foundation/services/token.js';
+import { Clipboard } from '../../../src/capabilities/clipboard/clipboard.js';
 import { Editors } from '../../../src/capabilities/editor/editor.js';
 import { Localization } from '../../../src/capabilities/l10n/localization.js';
 import { Secrets } from '../../../src/capabilities/secrets/secrets.js';
@@ -34,6 +35,7 @@ const cases: readonly (readonly [string, ServiceToken<unknown>, string])[] = [
   ['QuickInput', QuickInput, 'The QuickInput service needs a quickInput capability'],
   ['FileWatchers', FileWatchers, 'The FileWatchers service needs a fileWatchers capability'],
   ['Workspace', Workspace, 'The Workspace service needs a workspace capability'],
+  ['Clipboard', Clipboard, 'The Clipboard service needs a clipboard capability'],
 ];
 
 describe('a framework service without its capability', () => {

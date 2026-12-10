@@ -50,6 +50,18 @@ case.
   test. `WorkspaceService` gains the two members, so an object written by hand
   to stand in for it has to supply them; `createFakeWorkspace` already does.
 
+- `Clipboard`, a framework service for the system clipboard as text:
+  `readText()` and `writeText(text)`. Extensions had been calling
+  `vscode.env.clipboard` directly for this, which a test could only observe
+  through a mock of `vscode`. `createFakeClipboard` and the test host's
+  `clipboard` now hold the text: `writes` lists what the application wrote,
+  `_set(text)` puts text there the way another application would, and
+  `_failNext(error)` fails the next read or write. A rejection from VS Code is
+  passed on to the caller.
+
+  Like `Workspace`, it is injectable without being declared, and `describePlan`
+  lists it among `frameworkServices`.
+
 - `SettingSpec.minimum` and `SettingSpec.maximum`: `setting.number` and
   `setting.integer` now state the bounds they enforce, and `setting.nullable`
   keeps the ones its inner spec states. Each is present only when it was given,

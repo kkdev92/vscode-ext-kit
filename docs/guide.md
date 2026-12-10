@@ -34,6 +34,7 @@ same code runs in a test and in the editor.
 - [Storage and secrets](#storage-and-secrets)
 - [Hosted services and file watchers](#hosted-services-and-file-watchers)
 - [Workspace folders](#workspace-folders)
+- [Clipboard](#clipboard)
 - [Text editor commands](#text-editor-commands)
 - [UI](#ui)
 - [Views: trees and webviews](#views-trees-and-webviews)
@@ -142,12 +143,14 @@ See [Views: trees and webviews](#views-trees-and-webviews).
 | -------------------------------------------------------------------- | --------------------------------------------------------------- |
 | `l10n.t`                                                             | `Localization.t`                                                |
 | `env.language`                                                       | `Localization.language`                                         |
+| `env.clipboard`                                                      | `Clipboard.readText`, `Clipboard.writeText`                     |
 | setup that `activate` waits for, a loop that runs until `deactivate` | `module.hostedServices.add`, `module.hostedServices.background` |
 | work that an event or a timer starts, outside any handler            | `Operations.run`                                                |
 | the value `activate` returns                                         | `exports` on `defineExtension`                                  |
 | anything else                                                        | `module.raw.register`                                           |
 
-See [Hosted services and file watchers](#hosted-services-and-file-watchers),
+See [Clipboard](#clipboard),
+[Hosted services and file watchers](#hosted-services-and-file-watchers),
 [Publishing an API](#publishing-an-api) and
 [The escape hatch](#the-escape-hatch).
 
@@ -730,6 +733,60 @@ withdrawn, and the service is the same. In a test, start the host restricted
 with `createTestHost({ plan, environment: { isTrusted: false } })` and call
 `host.workspace._grantTrust()`; a unit test of a feature that takes the service
 passes `createFakeWorkspace(['/repo'], { trusted: false })`.
+
+## Clipboard
+
+`Clipboard` reads and writes the system clipboard as text.
+
+<!-- sample: docs/samples/clipboard.ts -->
+
+```ts
+import {
+  Clipboard,
+  defineCommandContract,
+  defineModule,
+  type WatchedUri,
+} from '@kkdev92/vscode-ext-kit';
+
+export const CopyPath = defineCommandContract<readonly [WatchedUri], void>({
+  id: 'sample.copyPath',
+});
+export const UpperCaseClipboard = defineCommandContract<readonly [], void>({
+  id: 'sample.upperCaseClipboard',
+});
+
+export const clipboardModule = defineModule('clipboard', (module): undefined => {
+  module.commands.handle(CopyPath, {
+    inject: { clipboard: Clipboard },
+    execute: async (context, [target], { clipboard }) => {
+      await clipboard.writeText(target.fsPath);
+      context.status.flash('$(clippy) Copied');
+    },
+  });
+
+  module.commands.handle(UpperCaseClipboard, {
+    inject: { clipboard: Clipboard },
+    execute: async (context, _args, { clipboard }) => {
+      const text = await clipboard.readText();
+      // Empty is also what VS Code answers in a browser when the page may not
+      // read the clipboard, so the message does not claim to know which.
+      if (text.length === 0) {
+        await context.notify.warn(context.l10n.t('There is no text on the clipboard.'));
+        return;
+      }
+      await clipboard.writeText(text.toUpperCase());
+    },
+  });
+
+  return undefined;
+});
+```
+
+A read or a write that VS Code rejects is rejected here too, and the command
+with it unless the handler catches it. In a test, `host.clipboard.writes` lists
+what the application wrote, `host.clipboard._set(text)` puts text there the way
+another application would, and `host.clipboard._failNext(error)` fails the next
+read or write.
 
 ## Text editor commands
 
