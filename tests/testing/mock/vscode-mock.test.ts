@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, it, expect, vi } from 'vitest';
 import {
   createVSCodeMock,
@@ -22,10 +24,17 @@ import {
  */
 describe('createVSCodeMock: consumer-facing surface', () => {
   describe('version', () => {
-    it('reports a plausible version string', () => {
+    it('reports the oldest VS Code the package supports', () => {
       const mock = createVSCodeMock(vi);
+      const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as {
+        engines: { vscode: string };
+      };
 
-      expect(mock.version).toBe('1.125.0');
+      // The mock's value is written out by hand, and the floor moves with
+      // `engines.vscode`. This is what notices when the two part: a version
+      // below the floor sends code that branches on it down a path no editor
+      // the extension can be installed on takes.
+      expect(mock.version).toBe(manifest.engines.vscode.replace(/^[^\d]*/, ''));
     });
 
     it('is distinct from TextDocument.version, which is a document revision', async () => {

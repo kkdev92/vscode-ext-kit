@@ -1910,11 +1910,13 @@ export function createVSCodeMock(framework: MockFrameworkLike) {
 
   return {
     /**
-     * A plausible `vscode.version` baseline, pinned by the mock's tests. It is
-     * fixture data—not a claim about the editor running the test. Assign the
-     * exact version a scenario requires instead of branching on this default.
+     * The oldest VS Code this package supports, as `vscode.version`: code that
+     * branches on the editor's version takes, on the mock, the path it takes on
+     * the oldest editor the extension can be installed on. It is fixture
+     * data—not a claim about the editor running the test. Assign the exact
+     * version a scenario requires instead of branching on this default.
      */
-    version: '1.125.0',
+    version: '1.146.0',
     LogLevel,
     ProgressLocation,
     ConfigurationTarget,

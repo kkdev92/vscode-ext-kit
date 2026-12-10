@@ -91,6 +91,10 @@ case.
   the id had been registered again, it removed the later registration. The
   fake's `registeredIds` lists a command that was registered again once; it
   listed it twice.
+- Testing: the `vscode` mock reports the VS Code floor of this package as
+  `vscode.version`. It reported `1.125.0`, older than any editor an extension
+  built on this package can be installed on, so code that branched on the
+  version took, on the mock, a path no such editor takes.
 
 ## [7.4.0] - 2026-12-03
 
