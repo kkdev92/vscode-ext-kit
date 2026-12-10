@@ -13,6 +13,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "extKitWebFixture.documentReport",
+        "title": "Document Report",
+        "category": "Ext Kit Web Fixture"
+      },
+      {
         "command": "extKitWebFixture.probe",
         "title": "Probe",
         "category": "Ext Kit Web Fixture"

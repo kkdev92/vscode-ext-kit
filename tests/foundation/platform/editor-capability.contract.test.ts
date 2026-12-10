@@ -7,17 +7,23 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createEditorService } from '../../../src/capabilities/editor/editor.js';
-import type { EditorCapability, TextRange } from '../../../src/foundation/platform/ports.js';
+import type {
+  EditorCapability,
+  OpenTextDocument,
+  ResourceUri,
+  TextRange,
+} from '../../../src/foundation/platform/ports.js';
 
 /**
- * A stand-in for `vscode.window.activeTextEditor` and the text model behind it.
+ * A stand-in for `vscode.window.activeTextEditor`, the documents VS Code has
+ * loaded, and the text models behind them.
  *
- * Deliberately built a different way than the fake: the document here is an
- * array of lines and the positions are real classes with `instanceof`, which is
- * how VS Code actually models it — the fake keeps a flat string and computes
- * offsets. Two implementations that disagree cannot both pass this suite, which
- * is the point: a helper shared by both sides would let one wrong idea satisfy
- * the suite twice and prove nothing.
+ * Deliberately built a different way than the fake: a document here is a class
+ * that splits its text into lines and the positions are real classes with
+ * `instanceof`, which is how VS Code actually models it — the fake keeps a flat
+ * string per document and computes offsets. Two implementations that disagree
+ * cannot both pass this suite, which is the point: a helper shared by both
+ * sides would let one wrong idea satisfy the suite twice and prove nothing.
  *
  * The classes matter beyond style. `TextEditorEdit.replace` validates with
  * `instanceof Range`, so this stand-in throws on a plain object exactly as the
@@ -64,23 +70,24 @@ const vscodeMock = vi.hoisted(() => {
     readonly text: string;
   }
 
-  const state = {
-    /** The document text, terminators and all. */
-    text: '',
-    languageId: 'typescript',
-    uri: { scheme: 'file', path: '/workspace/sample.ts', fsPath: '/workspace/sample.ts' },
-    selections: [] as Selection[],
-    revealed: [] as Range[],
-    hasEditor: true,
-    refuseNext: false,
-    editCalls: 0,
-    undoStops: [] as [boolean, boolean][],
+  /** A URI as the stand-in keeps it. The adapter only ever hands it back. */
+  interface MockUri {
+    readonly scheme: string;
+    readonly path: string;
+    readonly fsPath: string;
+    toString(): string;
+  }
+
+  const uriOf = (raw: string): MockUri => {
+    const colon = raw.indexOf(':');
+    const scheme = raw.slice(0, colon);
+    // Whatever follows `scheme://authority`, or `scheme:` when there is none.
+    const path = raw.slice(colon + 1).replace(/^\/\/[^/]*/, '');
+    return { scheme, path, fsPath: path, toString: () => raw };
   };
 
-  const text = (): string => state.text;
-
   /**
-   * The document's lines with the offset each begins at.
+   * The lines of a text with the offset each begins at.
    *
    * All three terminators, matching VS Code's own piece tree — a model that
    * split on `\n` alone would agree for LF and CRLF documents and disagree on
@@ -88,23 +95,23 @@ const vscodeMock = vi.hoisted(() => {
    * rather than the char-by-char scan `buildLineStartOffsets` uses, so the two
    * sides of this suite reach the same answer by different routes.
    */
-  const lines = (): { readonly body: string; readonly start: number }[] => {
+  const linesOf = (text: string): { readonly body: string; readonly start: number }[] => {
     const out: { body: string; start: number }[] = [];
     let start = 0;
     const terminators = /\r\n|\n|\r/g;
-    for (const match of state.text.matchAll(terminators)) {
-      out.push({ body: state.text.slice(start, match.index), start });
+    for (const match of text.matchAll(terminators)) {
+      out.push({ body: text.slice(start, match.index), start });
       start = match.index + match[0].length;
     }
-    out.push({ body: state.text.slice(start), start });
+    out.push({ body: text.slice(start), start });
     return out;
   };
 
-  const offsetOf = (at: Position): number => {
-    const table = lines();
+  const offsetIn = (text: string, at: Position): number => {
+    const table = linesOf(text);
     const line = Math.max(0, Math.min(at.line, table.length - 1));
     const start = table[line]?.start ?? 0;
-    return Math.max(0, Math.min(start + at.character, state.text.length));
+    return Math.max(0, Math.min(start + at.character, text.length));
   };
 
   const isBefore = (a: Position, b: Position): boolean =>
@@ -135,76 +142,101 @@ const vscodeMock = vi.hoisted(() => {
       return previous !== undefined && isBefore(edit.range.start, previous.range.end);
     });
 
-  const applyEdits = (ordered: readonly Edit[]): void => {
-    // Resolve every range against the document as it stands, then rebuild in
-    // one forward pass -- a different route to the same "the batch sees the
-    // original document" rule the fake reaches by applying from the end.
-    let out = '';
-    let cursor = 0;
-    const source = text();
-    for (const edit of ordered) {
-      out += source.slice(cursor, offsetOf(edit.range.start)) + edit.text;
-      cursor = offsetOf(edit.range.end);
+  /**
+   * One text model, as `vscode.TextDocument` presents it. VS Code keeps a
+   * single object per open document, so this one is kept too and never
+   * rebuilt: that identity is part of what the adapter has to carry.
+   */
+  class TextDocument {
+    readonly uri: MockUri;
+    languageId: string;
+    /** The document text, terminators and all. */
+    text: string;
+    version = 1;
+    isDirty: boolean;
+    isClosed = false;
+    constructor(uri: MockUri, text: string, languageId: string, isDirty: boolean) {
+      this.uri = uri;
+      this.text = text;
+      this.languageId = languageId;
+      this.isDirty = isDirty;
     }
-    out += source.slice(cursor);
-    state.text = out;
+    get isUntitled(): boolean {
+      return this.uri.scheme === 'untitled';
+    }
+    get lineCount(): number {
+      return linesOf(this.text).length;
+    }
+    getText(range?: Range): string {
+      if (range === undefined) {
+        return this.text;
+      }
+      if (!(range instanceof Range)) {
+        throw new Error('Unrecognized location');
+      }
+      return this.text.slice(offsetIn(this.text, range.start), offsetIn(this.text, range.end));
+    }
+    lineAt(line: number): { text: string; range: Range } {
+      const body = linesOf(this.text)[line]?.body ?? '';
+      return {
+        text: body,
+        range: new Range(new Position(line, 0), new Position(line, body.length)),
+      };
+    }
+    getWordRangeAtPosition(at: Position, pattern?: RegExp): Range | undefined {
+      const body = linesOf(this.text)[at.line]?.body;
+      if (body === undefined) {
+        return undefined;
+      }
+      const source = pattern ?? /[A-Za-z0-9_]+/;
+      const scanner = new RegExp(source.source, `${source.flags.replace('g', '')}g`);
+      let match = scanner.exec(body);
+      while (match !== null) {
+        const from = match.index;
+        const to = from + match[0].length;
+        if (at.character >= from && at.character <= to) {
+          return new Range(new Position(at.line, from), new Position(at.line, to));
+        }
+        match = scanner.exec(body);
+      }
+      return undefined;
+    }
+  }
+
+  const state = {
+    /** Every loaded document, in the order VS Code would list them. */
+    documents: [] as TextDocument[],
+    /** The focused editor, or undefined when none is. */
+    active: undefined as TextEditor | undefined,
+    revealed: [] as Range[],
+    refuseNext: false,
+    editCalls: 0,
+    undoStops: [] as [boolean, boolean][],
+    /** What `showTextDocument` and `openTextDocument` were called with. */
+    shown: [] as { readonly uri: unknown; readonly options: unknown }[],
+    created: [] as unknown[],
+    untitled: 0,
   };
 
-  const editor = {
-    get document() {
-      return {
-        uri: state.uri,
-        languageId: state.languageId,
-        get lineCount(): number {
-          return lines().length;
-        },
-        getText(range?: Range): string {
-          if (range === undefined) {
-            return text();
-          }
-          if (!(range instanceof Range)) {
-            throw new Error('Unrecognized location');
-          }
-          return text().slice(offsetOf(range.start), offsetOf(range.end));
-        },
-        lineAt(line: number) {
-          const body = lines()[line]?.body ?? '';
-          return {
-            text: body,
-            range: new Range(new Position(line, 0), new Position(line, body.length)),
-          };
-        },
-        getWordRangeAtPosition(at: Position, pattern?: RegExp): Range | undefined {
-          const body = lines()[at.line]?.body;
-          if (body === undefined) {
-            return undefined;
-          }
-          const source = pattern ?? /[A-Za-z0-9_]+/;
-          const scanner = new RegExp(source.source, `${source.flags.replace('g', '')}g`);
-          let match = scanner.exec(body);
-          while (match !== null) {
-            const from = match.index;
-            const to = from + match[0].length;
-            if (at.character >= from && at.character <= to) {
-              return new Range(new Position(at.line, from), new Position(at.line, to));
-            }
-            match = scanner.exec(body);
-          }
-          return undefined;
-        },
-      };
-    },
+  /** One editor on one document, as `vscode.TextEditor` presents it. */
+  class TextEditor {
+    readonly document: TextDocument;
+    picked: Selection[];
+    constructor(document: TextDocument, selections: Selection[]) {
+      this.document = document;
+      this.picked = selections;
+    }
     get selections(): Selection[] {
-      return state.selections;
-    },
+      return this.picked;
+    }
     set selections(next: Selection[]) {
       for (const selection of next) {
         if (!(selection instanceof Selection)) {
           throw new Error('Unrecognized selection');
         }
       }
-      state.selections = next;
-    },
+      this.picked = next;
+    }
     edit(
       build: (builder: unknown) => void,
       options?: { undoStopBefore: boolean; undoStopAfter: boolean }
@@ -232,16 +264,43 @@ const vscodeMock = vi.hoisted(() => {
         state.refuseNext = false;
         return Promise.resolve(false);
       }
-      applyEdits(ordered);
+      // Resolve every range against the document as it stands, then rebuild in
+      // one forward pass -- a different route to the same "the batch sees the
+      // original document" rule the fake reaches by applying from the end.
+      const source = this.document.text;
+      let out = '';
+      let cursor = 0;
+      let changed = false;
+      for (const edit of ordered) {
+        const from = offsetIn(source, edit.range.start);
+        const to = offsetIn(source, edit.range.end);
+        // Nothing replaced by nothing is not a change, and the text buffer
+        // drops it before the model's version moves.
+        changed ||= from !== to || edit.text.length > 0;
+        out += source.slice(cursor, from) + edit.text;
+        cursor = to;
+      }
+      out += source.slice(cursor);
+      if (changed) {
+        this.document.text = out;
+        this.document.version += 1;
+        this.document.isDirty = true;
+      }
       return Promise.resolve(true);
-    },
+    }
     revealRange(range: Range): void {
       if (!(range instanceof Range)) {
         throw new Error('Unrecognized location');
       }
       state.revealed.push(range);
-    },
-  };
+    }
+  }
+
+  const findDocument = (uri: { toString(): string }): TextDocument | undefined =>
+    state.documents.find((document) => document.uri.toString() === uri.toString());
+
+  const cannotOpen = (uri: { toString(): string }): Error =>
+    new Error(`cannot open ${uri.toString()}. Detail: Unable to read file`);
 
   const workspaceEdits: unknown[] = [];
   class WorkspaceEdit {
@@ -254,23 +313,111 @@ const vscodeMock = vi.hoisted(() => {
     }
   }
 
+  /** Loads a document without an editor on it. */
+  const load = (raw: string, text: string, languageId = 'typescript'): TextDocument => {
+    const document = new TextDocument(uriOf(raw), text, languageId, false);
+    state.documents.push(document);
+    return document;
+  };
+
+  /** Puts the focus on a document's editor, with the cursor at the start unless told. */
+  const focus = (document: TextDocument, selections?: Selection[]): TextEditor => {
+    const editor = new TextEditor(
+      document,
+      selections ?? [new Selection(new Position(0, 0), new Position(0, 0))]
+    );
+    state.active = editor;
+    return editor;
+  };
+
   return {
     state,
     workspaceEdits,
-    setText: (value: string): void => {
-      state.text = value;
+    uriOf,
+    load,
+    focus,
+    /** Starts over with nothing loaded. */
+    reset: (): void => {
+      state.documents.length = 0;
+      state.active = undefined;
+      state.revealed.length = 0;
+      state.refuseNext = false;
+      state.shown.length = 0;
+      state.created.length = 0;
+      state.untitled = 0;
     },
+    /** Starts over with one document, and its editor focused. */
+    openOnly: (text: string, selections?: Selection[]): TextDocument => {
+      state.documents.length = 0;
+      state.revealed.length = 0;
+      const document = load('file:///workspace/sample.ts', text);
+      focus(document, selections);
+      return document;
+    },
+    /** What VS Code does when it lets go of a document. */
+    unload: (document: TextDocument): void => {
+      state.documents.splice(state.documents.indexOf(document), 1);
+      document.isClosed = true;
+      if (state.active?.document === document) {
+        state.active = undefined;
+      }
+    },
+    findDocument,
     module: {
       Position,
       Range,
       Selection,
       WorkspaceEdit,
+      ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
       window: {
-        get activeTextEditor(): typeof editor | undefined {
-          return state.hasEditor ? editor : undefined;
+        get activeTextEditor(): TextEditor | undefined {
+          return state.active;
+        },
+        showTextDocument(
+          uri: { toString(): string },
+          options: { selection?: unknown } = {}
+        ): Promise<TextEditor> {
+          state.shown.push({ uri, options });
+          const document = findDocument(uri);
+          if (document === undefined) {
+            return Promise.reject(cannotOpen(uri));
+          }
+          let selections: Selection[] | undefined;
+          if (options.selection !== undefined) {
+            // The real API takes one of its own classes here too.
+            if (!(options.selection instanceof Range)) {
+              return Promise.reject(new Error('Unrecognized location'));
+            }
+            selections = [new Selection(options.selection.start, options.selection.end)];
+          }
+          return Promise.resolve(focus(document, selections));
         },
       },
       workspace: {
+        get textDocuments(): readonly TextDocument[] {
+          return state.documents;
+        },
+        openTextDocument(
+          target: { toString(): string; scheme?: string; content?: string; language?: string } = {}
+        ): Promise<TextDocument> {
+          if (typeof target.scheme === 'string') {
+            const found = findDocument(target);
+            return found === undefined
+              ? Promise.reject(cannotOpen(target))
+              : Promise.resolve(found);
+          }
+          state.created.push(target);
+          state.untitled += 1;
+          // VS Code marks a document made this way unsaved from the start.
+          const document = new TextDocument(
+            uriOf(`untitled:Untitled-${String(state.untitled)}`),
+            target.content ?? '',
+            target.language ?? 'plaintext',
+            true
+          );
+          state.documents.push(document);
+          return Promise.resolve(document);
+        },
         applyEdit(edit: WorkspaceEdit, options?: unknown): Promise<boolean> {
           workspaceEdits.push({ entries: edit.entries, options });
           return Promise.resolve(true);
@@ -308,13 +455,38 @@ const CR = String.fromCharCode(13);
 const LF = String.fromCharCode(10);
 const MIXED_TERMINATORS = `alpha${CR}beta${CR}${LF}gamma${LF}delta`;
 
+/** Where `open` puts its document, in both implementations. */
+const SAMPLE = 'file:///workspace/sample.ts';
+/** A second document for the cases that need one. */
+const NOTES = 'file:///workspace/notes.md';
+
 /** Everything a test needs to drive one implementation of the port. */
 interface Harness {
   readonly capability: EditorCapability;
+  /** Starts over with one document, at {@link SAMPLE}, and its editor focused. */
   open(text: string, selections?: readonly TextRange[]): void;
   close(): void;
   text(): string;
   revealed(): readonly TextRange[];
+  /** A URI as this implementation's platform hands one over. */
+  uri(raw: string): ResourceUri;
+  /** Loads another document, with no editor on it. */
+  load(uri: string, text: string, languageId: string): void;
+  /** Lets go of a document, as the editor does once nothing holds it. */
+  unload(uri: string): void;
+  /** Marks a document saved, as the editor does once it has written it. */
+  save(uri: string): void;
+  /** Changes the language of an open document. */
+  setLanguage(uri: string, languageId: string): void;
+}
+
+/** The loaded document at a URI, or a failure that says which one was missing. */
+function documentAt(capability: EditorCapability, uri: string): OpenTextDocument {
+  const found = capability.documents().find((document) => document.uri.toString() === uri);
+  if (found === undefined) {
+    throw new Error(`expected a loaded document at ${uri}`);
+  }
+  return found;
 }
 
 /**
@@ -582,6 +754,301 @@ function describeEditorCapability(name: string, makeHarness: () => Harness): voi
 
       expect(harness.revealed()).toEqual([span(1, 0, 1, 3)]);
     });
+
+    describe('documents', () => {
+      it('lists every loaded document, shown or not, in the order they were loaded', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+
+        expect(
+          harness.capability
+            .documents()
+            .map((document) => [document.uri.toString(), document.languageId])
+        ).toEqual([
+          [SAMPLE, 'typescript'],
+          [NOTES, 'markdown'],
+        ]);
+      });
+
+      it('lists nothing when nothing is loaded', () => {
+        const harness = makeHarness();
+        harness.close();
+
+        expect(harness.capability.documents()).toEqual([]);
+      });
+
+      it('describes a document as it was opened', () => {
+        const harness = makeHarness();
+        harness.open('one\ntwo');
+
+        const document = documentAt(harness.capability, SAMPLE);
+        expect({
+          version: document.version,
+          isDirty: document.isDirty,
+          isUntitled: document.isUntitled,
+          isClosed: document.isClosed,
+          lineCount: document.lineCount,
+        }).toEqual({
+          version: 1,
+          isDirty: false,
+          isUntitled: false,
+          isClosed: false,
+          lineCount: 2,
+        });
+        expect(document.getText()).toBe('one\ntwo');
+        expect(document.getText(span(1, 0, 1, 3))).toBe('two');
+        expect(document.lineRange(1)).toEqual(span(1, 0, 1, 3));
+        expect(document.lineRange(2)).toBeUndefined();
+        expect(document.lineRange(-1)).toBeUndefined();
+      });
+
+      it('gives one object per document, however it is reached', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const { capability } = harness;
+
+        const document = capability.active?.document;
+
+        // `toBe` throughout: the point is that it is the same value, so a
+        // caller can compare documents with `===` or key a Map on one. An
+        // implementation that wrapped afresh on every read would still satisfy
+        // `toEqual`.
+        expect(document).toBeDefined();
+        expect(capability.active?.document).toBe(document);
+        expect(capability.documents()[0]).toBe(document);
+        await expect(capability.openDocument(harness.uri(SAMPLE))).resolves.toBe(document);
+        expect((await capability.showDocument(harness.uri(SAMPLE))).document).toBe(document);
+      });
+
+      it('reads through a reference taken before the document changed', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const document = documentAt(harness.capability, SAMPLE);
+
+        await harness.capability.active?.applyEdits([{ range: span(0, 3, 0, 3), text: '\ntwo' }]);
+
+        expect(document.getText()).toBe('one\ntwo');
+        expect(document.lineCount).toBe(2);
+      });
+
+      it('moves the version by one for a batch, however many replacements it carries', async () => {
+        const harness = makeHarness();
+        harness.open('aaa bbb');
+        const document = documentAt(harness.capability, SAMPLE);
+
+        await harness.capability.active?.applyEdits([
+          { range: span(0, 0, 0, 3), text: 'x' },
+          { range: span(0, 4, 0, 7), text: 'y' },
+        ]);
+
+        expect(document.version).toBe(2);
+        expect(document.isDirty).toBe(true);
+      });
+
+      it('leaves the version and the saved state alone for a batch that changes nothing', async () => {
+        const harness = makeHarness();
+        harness.open('unchanged');
+        const document = documentAt(harness.capability, SAMPLE);
+
+        await harness.capability.active?.applyEdits([]);
+        // Nothing replaced by nothing is accepted, and is not a change: code
+        // that waits for the version to move after such a batch waits forever.
+        await expect(
+          harness.capability.active?.applyEdits([{ range: span(0, 2, 0, 2), text: '' }])
+        ).resolves.toBe(true);
+
+        expect(document.version).toBe(1);
+        expect(document.isDirty).toBe(false);
+      });
+
+      it('reports a document saved once the editor has written it, at the same version', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const document = documentAt(harness.capability, SAMPLE);
+        await harness.capability.active?.applyEdits([{ range: span(0, 0, 0, 0), text: '!' }]);
+
+        harness.save(SAMPLE);
+
+        expect(document.isDirty).toBe(false);
+        expect(document.version).toBe(2);
+      });
+
+      it('reads a language changed while the document is open, on the same object', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const document = documentAt(harness.capability, SAMPLE);
+        const editor = harness.capability.active;
+
+        harness.setLanguage(SAMPLE, 'markdown');
+
+        expect(document.languageId).toBe('markdown');
+        // A handler that held the editor across the change reads the new one too.
+        expect(editor?.languageId).toBe('markdown');
+        expect(documentAt(harness.capability, SAMPLE)).toBe(document);
+      });
+
+      it('marks a document closed on the reference a caller still holds', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+        const notes = documentAt(harness.capability, NOTES);
+
+        harness.unload(NOTES);
+
+        expect(notes.isClosed).toBe(true);
+        expect(harness.capability.documents().map((document) => document.uri.toString())).toEqual([
+          SAMPLE,
+        ]);
+      });
+
+      it('gives a new object when a closed document is loaded again', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+        const notes = documentAt(harness.capability, NOTES);
+        harness.unload(NOTES);
+
+        harness.load(NOTES, '# Notes, again', 'markdown');
+
+        const again = documentAt(harness.capability, NOTES);
+        expect(again).not.toBe(notes);
+        expect(again.getText()).toBe('# Notes, again');
+        expect(again.isClosed).toBe(false);
+        // The old reference stays what it was: closed, and not brought back.
+        expect(notes.isClosed).toBe(true);
+      });
+
+      it('opens a document that is already loaded, without showing it', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+
+        const opened = await harness.capability.openDocument(harness.uri(NOTES));
+
+        expect(opened).toBe(documentAt(harness.capability, NOTES));
+        expect(harness.capability.documents()).toHaveLength(2);
+        expect(harness.capability.active?.document.uri.toString()).toBe(SAMPLE);
+      });
+
+      it('rejects for a resource it cannot read, naming it', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+
+        await expect(
+          harness.capability.openDocument(harness.uri('file:///workspace/missing.ts'))
+        ).rejects.toThrow('cannot open file:///workspace/missing.ts');
+      });
+
+      it('creates an untitled document that starts unsaved, without showing it', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+
+        const created = await harness.capability.openDocument({
+          content: 'draft',
+          languageId: 'markdown',
+        });
+
+        expect({
+          scheme: created.uri.scheme,
+          isUntitled: created.isUntitled,
+          isDirty: created.isDirty,
+          version: created.version,
+          languageId: created.languageId,
+          text: created.getText(),
+        }).toEqual({
+          scheme: 'untitled',
+          isUntitled: true,
+          isDirty: true,
+          version: 1,
+          languageId: 'markdown',
+          text: 'draft',
+        });
+        expect(harness.capability.documents()).toContain(created);
+        expect(harness.capability.active?.document.uri.toString()).toBe(SAMPLE);
+      });
+
+      it('creates a separate, empty document each time nothing is asked for', async () => {
+        const harness = makeHarness();
+        harness.close();
+
+        const first = await harness.capability.openDocument({});
+        const second = await harness.capability.openDocument({});
+
+        expect(first).not.toBe(second);
+        expect(first.uri.toString()).not.toBe(second.uri.toString());
+        expect(first.getText()).toBe('');
+        // Unsaved even though it is empty: the editor marks a document made
+        // this way so, whatever it holds.
+        expect(first.isDirty).toBe(true);
+      });
+
+      it('shows the document at a URI: its editor becomes the active one', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, 'two\nlines', 'markdown');
+        const notes = documentAt(harness.capability, NOTES);
+
+        const editor = await harness.capability.showDocument(harness.uri(NOTES));
+
+        expect(editor.document).toBe(notes);
+        expect(editor.getText()).toBe('two\nlines');
+        expect(harness.capability.active?.document).toBe(notes);
+      });
+
+      it('selects what it was asked to once the document is shown', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, 'two\nlines', 'markdown');
+
+        const editor = await harness.capability.showDocument(harness.uri(NOTES), {
+          selection: span(1, 0, 1, 5),
+        });
+
+        expect(editor.selections).toEqual([span(1, 0, 1, 5)]);
+        expect(harness.capability.active?.selections).toEqual([span(1, 0, 1, 5)]);
+      });
+
+      it('makes the shown editor the active one even when asked to leave the focus alone', async () => {
+        // `preserveFocus` keeps the keyboard where it was. The shown editor is
+        // still the one reported as active, so code that reads the active
+        // editor straight after sees the document it just showed.
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+
+        await harness.capability.showDocument(harness.uri(NOTES), { preserveFocus: true });
+
+        expect(harness.capability.active?.document).toBe(documentAt(harness.capability, NOTES));
+      });
+
+      it('shows what is open at the URI now, not the document that was there before', async () => {
+        // The URI a closed document leaves behind still names its place, and
+        // what is there now is what appears.
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+        const closed = documentAt(harness.capability, NOTES);
+        harness.unload(NOTES);
+        harness.load(NOTES, '# Notes, again', 'markdown');
+
+        const editor = await harness.capability.showDocument(closed.uri);
+
+        expect(editor.document).toBe(documentAt(harness.capability, NOTES));
+        expect(editor.document).not.toBe(closed);
+        expect(editor.getText()).toBe('# Notes, again');
+      });
+
+      it('rejects when there is nothing to show at the URI, naming it', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+
+        await expect(
+          harness.capability.showDocument(harness.uri('file:///workspace/missing.ts'))
+        ).rejects.toThrow('cannot open file:///workspace/missing.ts');
+        expect(harness.capability.active?.document.uri.toString()).toBe(SAMPLE);
+      });
+    });
   });
 }
 
@@ -598,34 +1065,77 @@ describe('EditorCapability contract', () => {
       },
       text: () => capability._text(),
       revealed: () => capability.revealed,
+      // The port asks a URI for its scheme, its path and its text and nothing
+      // else, so a plain record is as much of one as the fake ever sees.
+      uri: (raw) => ({
+        scheme: raw.slice(0, raw.indexOf(':')),
+        path: new URL(raw).pathname,
+        toString: () => raw,
+      }),
+      load: (uri, text, languageId) => {
+        capability._open({ uri, text, languageId, show: false });
+      },
+      unload: (uri) => {
+        capability._close(uri);
+      },
+      save: (uri) => {
+        capability._save(uri);
+      },
+      setLanguage: (uri, languageId) => {
+        capability._setLanguage(languageId, uri);
+      },
     };
   });
 
   describeEditorCapability('VS Code adapter', () => {
+    // The stand-in is one module-wide window, so every case starts it empty.
+    vscodeMock.reset();
     const capability = createVSCodeEditorCapability();
+    const loaded = (uri: string): ReturnType<typeof vscodeMock.load> => {
+      const document = vscodeMock.findDocument({ toString: () => uri });
+      if (document === undefined) {
+        throw new Error(`the stand-in has no document at ${uri}`);
+      }
+      return document;
+    };
     return {
       capability,
       open: (text, selections) => {
-        vscodeMock.state.hasEditor = true;
-        vscodeMock.setText(text);
-        vscodeMock.state.revealed.length = 0;
-        vscodeMock.state.selections = (selections ?? [span(0, 0, 0, 0)]).map(
-          (range) =>
-            new vscodeMock.module.Selection(
-              new vscodeMock.module.Position(range.start.line, range.start.character),
-              new vscodeMock.module.Position(range.end.line, range.end.character)
-            )
+        vscodeMock.openOnly(
+          text,
+          selections?.map(
+            (range) =>
+              new vscodeMock.module.Selection(
+                new vscodeMock.module.Position(range.start.line, range.start.character),
+                new vscodeMock.module.Position(range.end.line, range.end.character)
+              )
+          )
         );
       },
       close: () => {
-        vscodeMock.state.hasEditor = false;
+        vscodeMock.reset();
       },
-      text: () => vscodeMock.state.text,
+      text: () => vscodeMock.state.active?.document.text ?? '',
       revealed: () =>
         vscodeMock.state.revealed.map((range) => ({
           start: { line: range.start.line, character: range.start.character },
           end: { line: range.end.line, character: range.end.character },
         })),
+      uri: (raw) => vscodeMock.uriOf(raw),
+      load: (uri, text, languageId) => {
+        vscodeMock.load(uri, text, languageId);
+      },
+      unload: (uri) => {
+        vscodeMock.unload(loaded(uri));
+      },
+      save: (uri) => {
+        loaded(uri).isDirty = false;
+      },
+      // VS Code changes the language in place: the same `TextDocument` object
+      // reads the new id afterwards.
+      setLanguage: (uri, languageId) => {
+        loaded(uri).languageId = languageId;
+      },
     };
   });
 });
@@ -635,8 +1145,7 @@ describe('the VS Code adapter converts at the boundary', () => {
     // The stand-in throws on a plain object, exactly as TextEditorEdit does, so
     // this passing *is* the proof that the adapter converts rather than passing
     // the port's plain data straight through.
-    vscodeMock.state.hasEditor = true;
-    vscodeMock.setText('hello');
+    vscodeMock.openOnly('hello');
 
     await expect(
       createVSCodeEditorCapability().active?.applyEdits([{ range: span(0, 0, 0, 5), text: 'bye' }])
@@ -644,8 +1153,7 @@ describe('the VS Code adapter converts at the boundary', () => {
   });
 
   it('returns plain data, not the platform objects', () => {
-    vscodeMock.state.hasEditor = true;
-    vscodeMock.setText('one\ntwo');
+    vscodeMock.openOnly('one\ntwo');
 
     const range = createVSCodeEditorCapability().active?.lineRange(1);
 
@@ -656,8 +1164,7 @@ describe('the VS Code adapter converts at the boundary', () => {
   });
 
   it('applies a batch in one call, its own undo step by default', async () => {
-    vscodeMock.state.hasEditor = true;
-    vscodeMock.setText('aaa bbb');
+    vscodeMock.openOnly('aaa bbb');
     vscodeMock.state.editCalls = 0;
     vscodeMock.state.undoStops.length = 0;
 
@@ -673,8 +1180,7 @@ describe('the VS Code adapter converts at the boundary', () => {
   });
 
   it('places the undo boundary where the caller asked', async () => {
-    vscodeMock.state.hasEditor = true;
-    vscodeMock.setText('aaa bbb ccc');
+    vscodeMock.openOnly('aaa bbb ccc');
     vscodeMock.state.undoStops.length = 0;
     const capability = createVSCodeEditorCapability();
 
@@ -714,5 +1220,113 @@ describe('the VS Code adapter converts at the boundary', () => {
     // VS Code rejects a metadata object missing either field.
     expect(plain?.entries[0]?.metadata).toBeUndefined();
     expect(labelled?.entries[0]?.metadata).toEqual({ label: 'Rename', needsConfirmation: false });
+  });
+
+  it('keeps the platform document behind the port, and its URI as it was', () => {
+    const document = vscodeMock.openOnly('one\ntwo');
+
+    const [wrapped] = createVSCodeEditorCapability().documents();
+
+    // Not the platform's object: nothing above the port may come to lean on a
+    // `TextDocument`, and what it returns is plain data like the editor's.
+    expect(wrapped).not.toBe(document);
+    expect(wrapped?.lineRange(1)).toEqual(span(1, 0, 1, 3));
+    expect(wrapped?.lineRange(1)).not.toBeInstanceOf(vscodeMock.module.Range);
+    // The URI is the exception, carried through as the very object VS Code
+    // made, because that is what its APIs have to be handed back.
+    expect(wrapped?.uri).toBe(document.uri);
+  });
+
+  it('gives one port document per platform document, whichever capability asks', () => {
+    // A text editor command is handed an editor wrapped on its own path, not
+    // through this capability. Its document still has to be the one `Editors`
+    // gives, so the pairing cannot live inside one capability object.
+    vscodeMock.openOnly('one');
+
+    expect(createVSCodeEditorCapability().active?.document).toBe(
+      createVSCodeEditorCapability().documents()[0]
+    );
+  });
+
+  it("hands showTextDocument the document's own URI, a real Range and the platform's column", async () => {
+    const document = vscodeMock.openOnly('one\ntwo');
+    vscodeMock.state.shown.length = 0;
+    const capability = createVSCodeEditorCapability();
+
+    await capability.showDocument(documentAt(capability, SAMPLE).uri, {
+      column: 'beside',
+      preserveFocus: true,
+      preview: false,
+      selection: span(1, 0, 1, 3),
+    });
+
+    const [call] = vscodeMock.state.shown as {
+      uri: unknown;
+      options: { selection?: unknown };
+    }[];
+    expect(call?.uri).toBe(document.uri);
+    // The stand-in rejects a plain object here as the real API does, so the
+    // call resolving at all already says it was converted. Said outright too.
+    expect(call?.options.selection).toBeInstanceOf(vscodeMock.module.Range);
+    expect(call?.options).toEqual({
+      viewColumn: vscodeMock.module.ViewColumn.Beside,
+      preserveFocus: true,
+      preview: false,
+      selection: span(1, 0, 1, 3),
+    });
+  });
+
+  it.each([
+    { column: 'active', viewColumn: -1 },
+    { column: 'beside', viewColumn: -2 },
+    { column: 2, viewColumn: 2 },
+  ] as const)(
+    'names column $column to the platform as $viewColumn',
+    async ({ column, viewColumn }) => {
+      vscodeMock.openOnly('one');
+      vscodeMock.state.shown.length = 0;
+      const capability = createVSCodeEditorCapability();
+
+      await capability.showDocument(documentAt(capability, SAMPLE).uri, { column });
+
+      expect(vscodeMock.state.shown[0]?.options).toEqual({ viewColumn });
+    }
+  );
+
+  it('sends showTextDocument no option the caller did not give', async () => {
+    // What the caller left unsaid is VS Code's to decide, and for a preview tab
+    // that means the user's own setting. An option filled in here would
+    // overrule it for everyone.
+    vscodeMock.openOnly('one');
+    vscodeMock.state.shown.length = 0;
+    const capability = createVSCodeEditorCapability();
+
+    await capability.showDocument(documentAt(capability, SAMPLE).uri);
+
+    expect(Object.keys(vscodeMock.state.shown[0]?.options as object)).toEqual([]);
+  });
+
+  it("creates an untitled document from only the fields it was given, under the platform's names", async () => {
+    vscodeMock.reset();
+    const capability = createVSCodeEditorCapability();
+
+    await capability.openDocument({});
+    await capability.openDocument({ content: 'draft' });
+    await capability.openDocument({ languageId: 'json' });
+    // Empty text is still text that was asked for.
+    await capability.openDocument({ content: '', languageId: 'markdown' });
+
+    expect(vscodeMock.state.created).toEqual([
+      {},
+      { content: 'draft' },
+      { language: 'json' },
+      { content: '', language: 'markdown' },
+    ]);
+    expect(vscodeMock.state.created.map((options) => Object.keys(options as object))).toEqual([
+      [],
+      ['content'],
+      ['language'],
+      ['content', 'language'],
+    ]);
   });
 });

@@ -123,6 +123,76 @@ export async function run(): Promise<void> {
   assert.equal((answered as { withoutName: string }).withoutName, 'sub/file.txt');
   mark(`workspace:report:${JSON.stringify(answered)}`);
 
+  // The Editors service hands out VS Code's documents, so what it says about
+  // one has to hold in a real window, and the editor fake copies these answers:
+  // loading is not showing, one object stands for a document by every route,
+  // a batch moves the version by one and a batch that changes nothing by none,
+  // a document made from text starts unsaved, and an editor shown with the
+  // focus left alone is still the active one.
+  const listed = vscode.Uri.joinPath(firstFolder.uri, 'documents.txt');
+  await vscode.workspace.fs.writeFile(listed, new TextEncoder().encode('one\ntwo\nthree\n'));
+  const missing = vscode.Uri.joinPath(firstFolder.uri, 'not-there.txt');
+  const documents = JSON.parse(
+    (await vscode.commands.executeCommand<string>(
+      'extKitFixture.documentReport',
+      listed,
+      missing
+    )) ?? '{}'
+  ) as { missingOpen: string; missingShow: string; createdUri: string };
+  const { missingOpen, missingShow, createdUri, ...settled } = documents;
+  assert.deepEqual(settled, {
+    knownBefore: false,
+    afterLoad: {
+      activeUnchanged: true,
+      sameByUri: true,
+      sameAgain: true,
+      listed: true,
+      version: 1,
+      isDirty: false,
+      isUntitled: false,
+      isClosed: false,
+      lineCount: 4,
+      secondLine: 'two',
+    },
+    afterShow: { sameDocument: true, activeIsShown: true, selected: 'two' },
+    afterEdit: { version: 2, isDirty: true, firstLine: '<one>' },
+    afterEmpty: { applied: true, version: 2 },
+    created: {
+      scheme: 'untitled',
+      isUntitled: true,
+      isDirty: true,
+      languageId: 'markdown',
+      version: 1,
+      text: '# Report\n',
+      activeIsCreated: true,
+      listed: true,
+    },
+    preserved: { sameDocument: true, activeIsShown: true },
+  });
+  // A resource that is not there is a rejection that names it, from loading
+  // and from showing alike.
+  assert.match(missingOpen, /^cannot open .*not-there\.txt/u);
+  assert.match(missingShow, /^cannot open .*not-there\.txt/u);
+  // And VS Code agrees about where that left the window.
+  const platformDocument = vscode.workspace.textDocuments.find(
+    (candidate) => candidate.uri.toString() === listed.toString()
+  );
+  assert.equal(platformDocument?.getText(), '<one>\ntwo\nthree\n');
+  assert.equal(platformDocument?.version, 2);
+  assert.equal(vscode.window.activeTextEditor?.document, platformDocument);
+  const createdDocument = vscode.workspace.textDocuments.find(
+    (candidate) => candidate.uri.toString() === createdUri
+  );
+  assert.equal(createdDocument?.getText(), '# Report\n');
+  assert.equal(createdDocument?.languageId, 'markdown');
+  mark(`documents:report:${JSON.stringify(settled)}`);
+  // Left as they were found: nothing unsaved for the rest of the run to trip on.
+  assert.equal(await platformDocument?.save(), true);
+  if (createdDocument !== undefined) {
+    await vscode.window.showTextDocument(createdDocument);
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  }
+
   // The fixture registered a timeline provider through a raw registration. VS
   // Code refuses a second provider under an id that is in use, so the refusal
   // shows the host holds the one registered at activation.

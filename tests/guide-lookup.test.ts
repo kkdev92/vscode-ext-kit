@@ -117,6 +117,8 @@ async function unresolved(entries: readonly string[]): Promise<string[]> {
           // The type `Editors.active` returns, which is how the page names an
           // editor's own members.
           ['ActiveEditor', member(member(services, 'Editors'), 'active')],
+          // And the type that editor's `document` is, for a document's.
+          ['OpenDocument', member(member(member(services, 'Editors'), 'active'), 'document')],
         ]);
         for (const entry of entries) {
           const [root = '', ...path] = entry.split('.');

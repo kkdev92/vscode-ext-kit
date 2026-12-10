@@ -34,6 +34,11 @@ const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
   title: 'Workspace Report',
 });
 
+const DocumentReport = defineCommandContract<readonly [WatchedUri, WatchedUri], string>({
+  id: 'extKitFixture.documentReport',
+  title: 'Document Report',
+});
+
 /** One entry per incarnation of the webview view, oldest first. */
 const channels: {
   request(method: string, params: unknown, options?: unknown): Promise<unknown>;
@@ -238,6 +243,99 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         withoutName: workspace.relativePath(uri, false),
         folderItself: first === undefined ? null : workspace.relativePath(first.uri),
         trusted: workspace.isTrusted(),
+      });
+    },
+  });
+
+  // What the Editors service answers about documents: loading one, showing
+  // it, what an edit does to its version, and making one from text. Which
+  // object a document is, when its version moves and which editor counts as
+  // active afterwards are VS Code's to decide, and the editor fake copies the
+  // answers. `file` exists and is not open yet; nothing exists at `missing`.
+  module.commands.handle(DocumentReport, {
+    inject: { editors: Editors },
+    execute: async (_context, [file, missing], { editors }) => {
+      const failure = async (attempt: () => Promise<unknown>): Promise<string> => {
+        try {
+          await attempt();
+          return 'resolved';
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      };
+      const activeUri = (): string | null => editors.active?.document.uri.toString() ?? null;
+
+      const activeBefore = activeUri();
+      const knownBefore = editors.document(file) !== undefined;
+      const loaded = await editors.openDocument(file);
+      const afterLoad = {
+        activeUnchanged: activeUri() === activeBefore,
+        sameByUri: editors.document(file) === loaded,
+        sameAgain: (await editors.openDocument(file)) === loaded,
+        listed: editors.documents().includes(loaded),
+        version: loaded.version,
+        isDirty: loaded.isDirty,
+        isUntitled: loaded.isUntitled,
+        isClosed: loaded.isClosed,
+        lineCount: loaded.lineCount,
+        secondLine: loaded.line(1),
+      };
+
+      // 'two', the second line of the file the driver wrote.
+      const editor = await editors.show(loaded, {
+        selection: loaded.rangeOfOffsets(4, 7),
+        preview: false,
+      });
+      const afterShow = {
+        sameDocument: editor.document === loaded,
+        activeIsShown: editors.active?.document === loaded,
+        selected: editor.selectedText(),
+      };
+
+      await editor.edit([
+        { range: loaded.rangeOfOffsets(0, 0), text: '<' },
+        { range: loaded.rangeOfOffsets(3, 3), text: '>' },
+      ]);
+      const afterEdit = {
+        version: loaded.version,
+        isDirty: loaded.isDirty,
+        firstLine: loaded.line(0),
+      };
+      const emptyApplied = await editor.edit([{ range: loaded.rangeOfOffsets(0, 0), text: '' }]);
+      const afterEmpty = { applied: emptyApplied, version: loaded.version };
+
+      const report = await editors.show(
+        { content: '# Report\n', languageId: 'markdown' },
+        { preview: false }
+      );
+      const created = {
+        scheme: report.document.uri.scheme,
+        isUntitled: report.document.isUntitled,
+        isDirty: report.document.isDirty,
+        languageId: report.document.languageId,
+        version: report.document.version,
+        text: report.document.text(),
+        activeIsCreated: editors.active?.document === report.document,
+        listed: editors.documents().includes(report.document),
+      };
+
+      const back = await editors.show(file, { preserveFocus: true });
+      const preserved = {
+        sameDocument: back.document === loaded,
+        activeIsShown: editors.active?.document === loaded,
+      };
+
+      return JSON.stringify({
+        knownBefore,
+        afterLoad,
+        afterShow,
+        afterEdit,
+        afterEmpty,
+        created,
+        preserved,
+        missingOpen: await failure(() => editors.openDocument(missing)),
+        missingShow: await failure(() => editors.show(missing)),
+        createdUri: report.document.uri.toString(),
       });
     },
   });

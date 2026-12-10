@@ -291,12 +291,83 @@ export interface WorkspaceEditOptions {
 }
 
 /**
+ * A text document the platform has loaded, as the framework sees it.
+ *
+ * Loaded is wider than shown: a document can be open with no editor on it, and
+ * a channel showing in the Output panel is a document too. Reads are live
+ * rather than a snapshot, like {@link ActiveTextEditor}'s.
+ *
+ * One object stands for a document for as long as it stays open, so two routes
+ * to the same document give values that compare with `===`, the way two
+ * references to a `vscode.TextDocument` do.
+ */
+export interface OpenTextDocument {
+  /** The document's location. `untitled:` documents have no meaningful path. */
+  readonly uri: WatchedUri;
+  /** The document's language id, e.g. `'typescript'`. It can change while the document is open. */
+  readonly languageId: string;
+  /** Goes up with every change to the text, undo and redo included. */
+  readonly version: number;
+  /** Whether the document has changes that are not saved. */
+  readonly isDirty: boolean;
+  /** Whether the document has never been saved to a file. */
+  readonly isUntitled: boolean;
+  /**
+   * Whether the platform has let go of the document. A closed document is no
+   * longer kept in step with anything; opening the resource again gives a new
+   * object.
+   */
+  readonly isClosed: boolean;
+  /** Number of lines. Always at least 1. */
+  readonly lineCount: number;
+
+  /** The document's text, or just the given span. */
+  getText(range?: TextRange): string;
+  /** The span of a whole line, or undefined when the line does not exist. */
+  lineRange(line: number): TextRange | undefined;
+}
+
+/** A document that does not exist yet: `untitled:`, and not saved anywhere. */
+export interface NewTextDocument {
+  /** The text it starts with. Empty when omitted. */
+  readonly content?: string | undefined;
+  /** Its language id. The editor chooses one when omitted. */
+  readonly languageId?: string | undefined;
+}
+
+/** Where and how a document is shown. */
+export interface ShowDocumentOptions {
+  /**
+   * The editor column: a number counted from 1, `'active'` for the column in
+   * use, or `'beside'` for the one next to it.
+   *
+   * @defaultValue 'active'
+   */
+  readonly column?: number | 'active' | 'beside' | undefined;
+  /**
+   * Leaves the keyboard focus where it is. The shown editor still becomes the
+   * active one.
+   */
+  readonly preserveFocus?: boolean | undefined;
+  /**
+   * Whether the tab is a preview, which the next preview replaces. Ignored
+   * when the user has turned preview editors off, and left to the platform
+   * when omitted.
+   */
+  readonly preview?: boolean | undefined;
+  /** Selected, and scrolled into view, once the document is shown. */
+  readonly selection?: TextRange | undefined;
+}
+
+/**
  * The editor the user is working in, as the framework sees it.
  *
  * Reads are pull-based rather than a snapshot: a handler can edit and then read
  * back, and the document may also change underneath it.
  */
 export interface ActiveTextEditor {
+  /** The document this editor shows. The same one for as long as the editor lives. */
+  readonly document: OpenTextDocument;
   /** The document's location. `untitled:` documents have no meaningful path. */
   readonly uri: WatchedUri;
   /** The document's language id, e.g. `'typescript'`. */
@@ -358,6 +429,25 @@ export interface EditorCapability {
     edits: readonly WorkspaceTextEdit[],
     options?: WorkspaceEditOptions
   ): Promise<boolean>;
+  /** Every document the platform has loaded, in the order it lists them. */
+  documents(): readonly OpenTextDocument[];
+  /**
+   * Loads a document without showing it.
+   *
+   * Resolves to the document already open at `target` when there is one.
+   * Rejects when the resource cannot be read as text. A {@link NewTextDocument}
+   * creates an `untitled:` document each time.
+   */
+  openDocument(target: ResourceUri | NewTextDocument): Promise<OpenTextDocument>;
+  /**
+   * Shows the document at a URI in an editor and resolves to that editor,
+   * loading the document first when it has to.
+   *
+   * By URI rather than by document because that is how the platform shows one:
+   * what appears is whatever is open there now. Rejects when the resource
+   * cannot be read as text or the editor cannot be opened.
+   */
+  showDocument(uri: ResourceUri, options?: ShowDocumentOptions): Promise<ActiveTextEditor>;
 }
 
 /**

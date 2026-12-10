@@ -30,7 +30,11 @@ export type {
 } from './fakes/fake-webview.js';
 
 export { createFakeEditor } from './fakes/fake-editor.js';
-export type { FakeEditor, RecordedWorkspaceEdit } from './fakes/fake-editor.js';
+export type {
+  FakeEditor,
+  RecordedShownDocument,
+  RecordedWorkspaceEdit,
+} from './fakes/fake-editor.js';
 
 export { createFakeLocalization } from './fakes/fake-localization.js';
 export type { FakeLocalization } from './fakes/fake-localization.js';
@@ -106,6 +110,7 @@ export type {
   LanguageStatusItemHandle,
   LocalizedMessage,
   NotificationActionLike,
+  OpenTextDocument,
   QuickPickLike,
   SettingsChangeSource,
   StatusBarItemFields,

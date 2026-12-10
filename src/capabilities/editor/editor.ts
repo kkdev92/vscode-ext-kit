@@ -1,15 +1,20 @@
 /**
  * Text-editor models above the minimal editor platform port.
  *
- * Public surface: {@link EditorService} resolves the currently focused editor
- * and applies cross-file edits; {@link ActiveEditor} offers read, selection,
- * offset, and edit helpers for one platform editor. `toActiveEditor` is shared
- * with text-editor command binding so both entry paths have identical behavior.
+ * Public surface: {@link EditorService} resolves the currently focused editor,
+ * reads, opens and shows documents, and applies cross-file edits;
+ * {@link ActiveEditor} offers read, selection, offset, and edit helpers for one
+ * platform editor, and {@link OpenDocument} the read and offset helpers for one
+ * document. `toActiveEditor` is shared with text-editor command binding so both
+ * entry paths have identical behavior.
  *
  * State and ownership: the service owns no editor or document. Every
  * `editors.active` access asks the adapter again, but an `ActiveEditor` already
  * captured by a caller continues to refer to that one editor. Re-read
- * `editors.active` after an `await` when focus changes matter.
+ * `editors.active` after an `await` when focus changes matter. An
+ * `OpenDocument` is the one exception to "a new object each time": the port
+ * hands out one object per open document, and `toOpenDocument` keeps one view
+ * per port object, so a document compares with `===` however it was reached.
  *
  * Host boundary: positions and offsets use UTF-16 code units like VS Code.
  * URIs may use remote or virtual schemes, edits can be refused with `false`,
@@ -20,6 +25,10 @@
 import type {
   ActiveTextEditor,
   EditorCapability,
+  NewTextDocument,
+  OpenTextDocument,
+  ResourceUri,
+  ShowDocumentOptions,
   TextEdit,
   TextEditOptions,
   TextPosition,
@@ -50,6 +59,71 @@ export interface DocumentLocation {
 }
 
 /**
+ * A text document VS Code has loaded.
+ *
+ * Wider than "a file with a tab on it". A document can be loaded with no
+ * editor showing it, an `untitled:` one has no file behind it, and a channel
+ * showing in the Output panel is a document as well, so check `uri.scheme`
+ * where the difference matters.
+ *
+ * It is a live view, not a snapshot: every read answers for the document as it
+ * is now. One object stands for a document for as long as it stays open, so
+ * documents compare with `===` and work as `Map` keys. Once `isClosed` is true
+ * the object is stale, and opening the resource again gives a new one.
+ *
+ * @example
+ * ```ts
+ * const unsaved = editors.documents().filter((document) => document.isDirty);
+ * ```
+ */
+export interface OpenDocument {
+  /** Where the document lives. An `untitled:` document has no meaningful path. */
+  readonly uri: WatchedUri;
+  /**
+   * The document's language id, e.g. `'typescript'`. It can change while the
+   * document is open.
+   */
+  readonly languageId: string;
+  /**
+   * Goes up with every change to the text, undo and redo included. Compare it
+   * with the value read before an `await` to tell whether the text moved on.
+   */
+  readonly version: number;
+  /** Whether the document has changes that are not saved. */
+  readonly isDirty: boolean;
+  /** Whether the document has never been saved to a file. */
+  readonly isUntitled: boolean;
+  /**
+   * Whether VS Code has let go of the document. Closing a tab is not that: VS
+   * Code decides when, and can keep a document long after its tab went.
+   */
+  readonly isClosed: boolean;
+  /** Number of lines in the document. */
+  readonly lineCount: number;
+
+  /** The whole document text, or just a span of it. */
+  text(range?: TextRange): string;
+
+  /** A line's text, or `''` when the line does not exist. */
+  line(line: number): string;
+
+  /** Builds a span from two document offsets. See {@link ActiveEditor.rangeOfOffsets}. */
+  rangeOfOffsets(startOffset: number, endOffset: number): TextRange;
+
+  /** The text between two document offsets. */
+  textOfOffsets(startOffset: number, endOffset: number): string;
+
+  /**
+   * Resolves many offsets to positions in a single pass over the document. See
+   * {@link ActiveEditor.positionsAt}.
+   */
+  positionsAt(offsets: readonly number[], signal?: AbortSignal): readonly TextPosition[];
+
+  /** Resolves many positions to offsets in a single pass. See {@link ActiveEditor.offsetsAt}. */
+  offsetsAt(positions: readonly TextPosition[], signal?: AbortSignal): readonly number[];
+}
+
+/**
  * One stage of a grouped edit.
  *
  * Receives the editor as it stands after the previous stage, and returns the
@@ -67,6 +141,16 @@ export type EditStage = (
  * function separately.
  */
 export interface ActiveEditor {
+  /**
+   * The document this editor shows: its version, whether it is saved, and the
+   * object every other route to the same document gives.
+   *
+   * @example
+   * ```ts
+   * const sameDocument = editor.document === editors.document(uri);
+   * ```
+   */
+  readonly document: OpenDocument;
   /** The document's language id, e.g. `'typescript'`. */
   readonly languageId: string;
   /** Number of lines in the document. */
@@ -270,6 +354,69 @@ export interface EditorService {
    * ```
    */
   editFiles(edits: readonly WorkspaceTextEdit[], options?: WorkspaceEditOptions): Promise<boolean>;
+
+  /**
+   * Every document VS Code has loaded, in the order it lists them, read when
+   * called. That is wider than the files with a tab: see {@link OpenDocument}.
+   *
+   * @example
+   * ```ts
+   * const unsaved = editors.documents().some((document) => document.isDirty);
+   * ```
+   */
+  documents(): readonly OpenDocument[];
+
+  /**
+   * The loaded document at `uri`, or undefined when there is none. Nothing is
+   * read from disk: use {@link EditorService.openDocument} for that.
+   *
+   * @example
+   * ```ts
+   * const hasUnsavedEdits = editors.document(uri)?.isDirty === true;
+   * ```
+   */
+  document(uri: ResourceUri): OpenDocument | undefined;
+
+  /**
+   * Loads a document without showing it, and resolves to the one already
+   * loaded when there is one, unsaved changes and all. Pass a
+   * {@link NewTextDocument} instead of a URI to create an `untitled:` document.
+   *
+   * Rejects when the resource cannot be read as text: a file that is not
+   * there, a binary one.
+   *
+   * @example
+   * ```ts
+   * const document = await editors.openDocument(uri);
+   * const first = document.line(0);
+   * ```
+   */
+  openDocument(target: ResourceUri | NewTextDocument): Promise<OpenDocument>;
+
+  /**
+   * Shows a document in an editor, loading or creating it first when it has
+   * to, and resolves to that editor.
+   *
+   * A document is shown by where it lives, so a reference kept past the
+   * document's closing shows whatever is at its URI now. Rejects when the
+   * resource cannot be read as text or the editor cannot be opened.
+   *
+   * @example
+   * ```ts
+   * // Jump to a place in another file.
+   * await editors.show(uri, { selection: range });
+   *
+   * // A report in a tab of its own, beside the active editor.
+   * await editors.show(
+   *   { content: report, languageId: 'markdown' },
+   *   { column: 'beside', preview: false }
+   * );
+   * ```
+   */
+  show(
+    target: OpenDocument | ResourceUri | NewTextDocument,
+    options?: ShowDocumentOptions
+  ): Promise<ActiveEditor>;
 }
 
 /** Injects the application's {@link EditorService}. */
@@ -286,13 +433,16 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
   signal?.throwIfAborted();
 }
 
-/**
- * Builds the editor API over one platform editor.
- *
- * Exported because a text editor command is handed a specific editor rather
- * than the focused one, and both routes have to produce the same shape.
- */
-export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
+/** The offset arithmetic an editor and a document share. */
+interface OffsetReader {
+  rangeOfOffsets(startOffset: number, endOffset: number): TextRange;
+  textOfOffsets(startOffset: number, endOffset: number): string;
+  positionsAt(offsets: readonly number[], signal?: AbortSignal): readonly TextPosition[];
+  offsetsAt(positions: readonly TextPosition[], signal?: AbortSignal): readonly number[];
+}
+
+/** Builds the offset helpers over whatever reads the text. */
+function offsetReader(getText: (range?: TextRange) => string): OffsetReader {
   /**
    * Line-start offsets for the document as it reads right now.
    *
@@ -300,16 +450,127 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
    * a cached table silently wrong, and wrong offsets corrupt a document.
    */
   const lineStarts = (): { readonly starts: readonly number[]; readonly length: number } => {
-    const text = active.getText();
+    const text = getText();
     return { starts: buildLineStartOffsets(text), length: text.length };
   };
 
+  const reader: OffsetReader = {
+    rangeOfOffsets(startOffset, endOffset): TextRange {
+      const { starts, length } = lineStarts();
+      return {
+        start: offsetToLineCharacter(starts, length, startOffset),
+        end: offsetToLineCharacter(starts, length, endOffset),
+      };
+    },
+
+    textOfOffsets: (startOffset, endOffset) =>
+      getText(reader.rangeOfOffsets(startOffset, endOffset)),
+
+    positionsAt(offsets, signal): readonly TextPosition[] {
+      if (offsets.length === 0) {
+        return [];
+      }
+      throwIfAborted(signal);
+      const { starts, length } = lineStarts();
+      const positions: TextPosition[] = [];
+      for (const offset of offsets) {
+        throwIfAborted(signal);
+        positions.push(offsetToLineCharacter(starts, length, offset));
+      }
+      return positions;
+    },
+
+    offsetsAt(positions, signal): readonly number[] {
+      if (positions.length === 0) {
+        return [];
+      }
+      throwIfAborted(signal);
+      const { starts } = lineStarts();
+      const offsets: number[] = [];
+      for (const position of positions) {
+        throwIfAborted(signal);
+        offsets.push(lineCharacterToOffset(starts, position));
+      }
+      return offsets;
+    },
+  };
+
+  return reader;
+}
+
+/**
+ * One view per port document. The port hands out one object per open document,
+ * so keeping one view per port object is what lets two routes to a document
+ * meet at the same value. Weak, because a document's lifetime is the
+ * platform's: nothing here says when it ends.
+ */
+const documentViews = new WeakMap<OpenTextDocument, OpenDocument>();
+
+/**
+ * Builds the document API over one platform document.
+ *
+ * The same port object always gives the same view, which is what makes an
+ * {@link OpenDocument} comparable with `===`.
+ */
+function toOpenDocument(document: OpenTextDocument): OpenDocument {
+  const known = documentViews.get(document);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const view: OpenDocument = {
+    get uri(): WatchedUri {
+      return document.uri;
+    },
+    get languageId(): string {
+      return document.languageId;
+    },
+    get version(): number {
+      return document.version;
+    },
+    get isDirty(): boolean {
+      return document.isDirty;
+    },
+    get isUntitled(): boolean {
+      return document.isUntitled;
+    },
+    get isClosed(): boolean {
+      return document.isClosed;
+    },
+    get lineCount(): number {
+      return document.lineCount;
+    },
+
+    text: (range) => document.getText(range),
+
+    line(line): string {
+      const range = document.lineRange(line);
+      return range === undefined ? '' : document.getText(range);
+    },
+
+    ...offsetReader((range) => document.getText(range)),
+  };
+
+  documentViews.set(document, view);
+  return view;
+}
+
+/**
+ * Builds the editor API over one platform editor.
+ *
+ * Exported because a text editor command is handed a specific editor rather
+ * than the focused one, and both routes have to produce the same shape.
+ */
+export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
   const nonEmptySelections = (): readonly TextRange[] =>
     active.selections.filter((selection) => !isEmptyRange(selection));
 
   const cursor = (): TextPosition | undefined => active.cursor ?? active.selections[0]?.start;
 
   const editor: ActiveEditor = {
+    get document(): OpenDocument {
+      return toOpenDocument(active.document);
+    },
     get languageId(): string {
       return active.languageId;
     },
@@ -461,44 +722,9 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
       return true;
     },
 
-    rangeOfOffsets(startOffset, endOffset): TextRange {
-      const { starts, length } = lineStarts();
-      return {
-        start: offsetToLineCharacter(starts, length, startOffset),
-        end: offsetToLineCharacter(starts, length, endOffset),
-      };
-    },
-
-    textOfOffsets: (startOffset, endOffset) =>
-      active.getText(editor.rangeOfOffsets(startOffset, endOffset)),
-
-    positionsAt(offsets, signal): readonly TextPosition[] {
-      if (offsets.length === 0) {
-        return [];
-      }
-      throwIfAborted(signal);
-      const { starts, length } = lineStarts();
-      const positions: TextPosition[] = [];
-      for (const offset of offsets) {
-        throwIfAborted(signal);
-        positions.push(offsetToLineCharacter(starts, length, offset));
-      }
-      return positions;
-    },
-
-    offsetsAt(positions, signal): readonly number[] {
-      if (positions.length === 0) {
-        return [];
-      }
-      throwIfAborted(signal);
-      const { starts } = lineStarts();
-      const offsets: number[] = [];
-      for (const position of positions) {
-        throwIfAborted(signal);
-        offsets.push(lineCharacterToOffset(starts, position));
-      }
-      return offsets;
-    },
+    // Read through the editor rather than its document, so an adapter that
+    // serves the two from different places still answers for this editor.
+    ...offsetReader((range) => active.getText(range)),
   };
 
   return editor;
@@ -514,6 +740,19 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
  * ```
  */
 export function createEditorService(capability: EditorCapability): EditorService {
+  /**
+   * Where the document a caller named lives. New text has no URI until it is
+   * a document, so that one is created first.
+   */
+  const locate = async (
+    target: OpenDocument | ResourceUri | NewTextDocument
+  ): Promise<ResourceUri> => {
+    if (isOpenDocument(target)) {
+      return target.uri;
+    }
+    return isResourceUri(target) ? target : (await capability.openDocument(target)).uri;
+  };
+
   return {
     get active(): ActiveEditor | undefined {
       // Resolved per access: the focused editor changes while an application
@@ -523,5 +762,32 @@ export function createEditorService(capability: EditorCapability): EditorService
     },
 
     editFiles: (edits, options) => capability.applyWorkspaceEdit(edits, options),
+
+    documents: () => capability.documents().map(toOpenDocument),
+
+    document(uri): OpenDocument | undefined {
+      // Compared as text: a URI is opaque above the port, and its string form
+      // is the one identity every adapter can give.
+      const wanted = uri.toString();
+      const found = capability.documents().find((document) => document.uri.toString() === wanted);
+      return found === undefined ? undefined : toOpenDocument(found);
+    },
+
+    openDocument: async (target) => toOpenDocument(await capability.openDocument(target)),
+
+    show: async (target, options) =>
+      toActiveEditor(await capability.showDocument(await locate(target), options)),
   };
+}
+
+/** Tells an open document from the two ways of naming one that is not open yet. */
+function isOpenDocument(
+  target: OpenDocument | ResourceUri | NewTextDocument
+): target is OpenDocument {
+  return 'uri' in target;
+}
+
+/** Tells a URI from the description of a document that does not exist yet. */
+function isResourceUri(target: ResourceUri | NewTextDocument): target is ResourceUri {
+  return 'scheme' in target;
 }
