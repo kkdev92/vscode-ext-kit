@@ -1064,8 +1064,8 @@ import { assertManifestMatches, declaredContributions } from '@kkdev92/vscode-ex
 
 // VS Code reads package.json before any extension code runs, so the manifest
 // and `src` can never collapse into one file. What overlaps is small and
-// mechanical -- ids, types, defaults, enum values, scopes -- and this is the
-// check that keeps the two from drifting apart there.
+// mechanical -- ids, types, defaults, enum values, numeric bounds, scopes --
+// and this is the check that keeps the two from drifting apart there.
 const Settings = defineSettings({
   section: 'sample',
   values: {
@@ -1117,6 +1117,12 @@ out — `commands`, `settings` and `views` take contracts, `defineSettings`
 results and view ids — and that is how to add what the manifest contributes and
 the plan cannot know about, such as a view created through a raw registration:
 spread the result and extend the list.
+
+Of a numeric setting it compares the bounds as well as the type and the
+default. `setting.number({ default: 10, minimum: 1 })` rejects a 0, so the
+manifest has to say `"minimum": 1` too; without it the Settings editor takes the
+0 without complaint and the extension reads its default instead. A bound only
+the manifest states is left alone, as an `enum` only the manifest states is.
 
 Nothing is generated in either direction. Generating TypeScript from the
 manifest cannot produce the argument types a command contract exists for, and

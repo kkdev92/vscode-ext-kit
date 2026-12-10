@@ -9,8 +9,8 @@ import { assertManifestMatches, declaredContributions } from '@kkdev92/vscode-ex
 
 // VS Code reads package.json before any extension code runs, so the manifest
 // and `src` can never collapse into one file. What overlaps is small and
-// mechanical -- ids, types, defaults, enum values, scopes -- and this is the
-// check that keeps the two from drifting apart there.
+// mechanical -- ids, types, defaults, enum values, numeric bounds, scopes --
+// and this is the check that keeps the two from drifting apart there.
 const Settings = defineSettings({
   section: 'sample',
   values: {

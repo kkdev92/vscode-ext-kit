@@ -196,9 +196,16 @@ function contributionFor(spec: SettingSpec<unknown>): Record<string, unknown> {
     type: typeof spec.type === 'string' ? spec.type : [...spec.type],
     default: spec.default,
     ...(spec.enum === undefined ? {} : { enum: [...spec.enum] }),
+    ...(spec.minimum === undefined ? {} : { minimum: spec.minimum }),
+    ...(spec.maximum === undefined ? {} : { maximum: spec.maximum }),
     scope: spec.scope,
     description: '%TODO: describe this setting%',
   };
+}
+
+/** A bound as a sentence reads it: "a minimum of 1", or "no minimum". */
+function describeBound(bound: 'minimum' | 'maximum', value: unknown): string {
+  return value === undefined ? `no ${bound}` : `a ${bound} of ${JSON.stringify(value)}`;
 }
 
 function commandIds(manifest: Manifest): readonly string[] {
@@ -308,6 +315,22 @@ function checkSettings(manifest: Manifest, declared: DeclaredContributions): Man
               `and ${JSON.stringify(spec.enum)} in src`
           )
         );
+      }
+      for (const bound of ['minimum', 'maximum'] as const) {
+        const declared = spec[bound];
+        // One direction, as with `enum`: a bound src declares has to be the
+        // manifest's too, or the Settings editor accepts a value the extension
+        // then rejects. A bound only the manifest has narrows what the editor
+        // offers and breaks nothing.
+        if (declared !== undefined && entry[bound] !== declared) {
+          mismatches.push(
+            drift(
+              key,
+              `setting "${key}" has ${describeBound(bound, entry[bound])} in the manifest ` +
+                `and ${describeBound(bound, declared)} in src`
+            )
+          );
+        }
       }
       if ((entry['scope'] ?? DEFAULT_MANIFEST_SCOPE) !== spec.scope) {
         mismatches.push(
@@ -502,7 +525,7 @@ export function diffManifest(
  * never collapse into one file — the Command Palette and the Settings UI need
  * titles and descriptions that only the manifest can carry, and a handler's
  * argument types are something only `src` can express. What overlaps is small
- * and mechanical: ids, types, defaults, enum values, scopes.
+ * and mechanical: ids, types, defaults, enum values, numeric bounds, scopes.
  *
  * This treats `src` as the authority for that overlap. A failure names what the
  * manifest is missing and prints the JSON to paste, so the fix is always

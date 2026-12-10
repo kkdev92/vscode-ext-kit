@@ -41,7 +41,13 @@ function agreeingManifest(): unknown {
       ],
       configuration: {
         properties: {
-          'sample.limit': { type: 'integer', default: 10, scope: 'window', description: 'Limit' },
+          'sample.limit': {
+            type: 'integer',
+            default: 10,
+            minimum: 1,
+            scope: 'window',
+            description: 'Limit',
+          },
           'sample.mode': {
             type: 'string',
             default: 'safe',
@@ -148,6 +154,78 @@ describe('assertManifestMatches', () => {
     expect(message).toMatch(/defaults to 25 in the manifest and 10 in src/u);
     expect(message).toMatch(/allows \["fast"\] in the manifest/u);
     expect(message).toMatch(/in 2 place\(s\)/u);
+  });
+
+  it('catches a bound the manifest does not state, which lets the editor accept what src rejects', () => {
+    const manifest = agreeingManifest() as {
+      contributes: { configuration: { properties: Record<string, Record<string, unknown>> } };
+    };
+    delete manifest.contributes.configuration.properties['sample.limit']?.['minimum'];
+
+    expect(() => {
+      assertManifestMatches(manifest, declared);
+    }).toThrow(/"sample\.limit" has no minimum in the manifest and a minimum of 1 in src/u);
+  });
+
+  it('catches a bound that drifted beside ones that agree, a nullable setting included', () => {
+    const Bounded = defineSettings({
+      section: 'sample',
+      values: {
+        ratio: setting.number({ default: 0.5, minimum: 0, maximum: 1 }),
+        // Clearable, and still bounded: the bound is about the number.
+        width: setting.nullable(setting.integer({ default: 80, maximum: 400 })),
+      },
+    });
+    const manifest = {
+      contributes: {
+        configuration: {
+          properties: {
+            'sample.ratio': { type: 'number', default: 0.5, minimum: 0, maximum: 2 },
+            'sample.width': { type: ['integer', 'null'], default: 80, maximum: 400 },
+          },
+        },
+      },
+    };
+
+    expect(diffManifest(manifest, { settings: [Bounded] }).map((m) => m.summary)).toEqual([
+      'setting "sample.ratio" has a maximum of 2 in the manifest and a maximum of 1 in src',
+    ]);
+  });
+
+  it('leaves a bound alone that only the manifest states', () => {
+    const Unbounded = defineSettings({
+      section: 'sample',
+      values: { limit: setting.integer({ default: 10 }) },
+    });
+    const manifest = {
+      contributes: {
+        configuration: {
+          properties: { 'sample.limit': { type: 'integer', default: 10, minimum: 1, maximum: 50 } },
+        },
+      },
+    };
+
+    // The editor offers less than the extension accepts, which breaks nothing.
+    expect(diffManifest(manifest, { settings: [Unbounded] })).toEqual([]);
+  });
+
+  it('prints the bounds with the setting to paste', () => {
+    const manifest = agreeingManifest() as {
+      contributes: { configuration: { properties: Record<string, unknown> } };
+    };
+    delete manifest.contributes.configuration.properties['sample.limit'];
+
+    const [missing] = diffManifest(manifest, declared);
+
+    expect(JSON.parse(missing?.paste ?? '{}')).toEqual({
+      'sample.limit': {
+        type: 'integer',
+        default: 10,
+        minimum: 1,
+        scope: 'window',
+        description: '%TODO: describe this setting%',
+      },
+    });
   });
 
   it('prints the setting to paste when the manifest has none', () => {
@@ -434,6 +512,7 @@ describe('diffManifest', () => {
     manifest.contributes.configuration.properties['sample.limit'] = {
       type: 'number',
       default: 10,
+      minimum: 1,
       scope: 'window',
     };
     // The declared view missing, an undeclared one present.
