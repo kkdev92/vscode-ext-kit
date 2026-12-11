@@ -34,6 +34,22 @@ case.
   contributes and the plan cannot know about, such as a view created through a
   raw registration.
 
+- `Workspace.isTrusted()` and `Workspace.onDidGrantTrust(listener)`: whether
+  the user trusts the workspace, read when called, and the moment they grant
+  it. An extension that supports Restricted Mode keeps running in an untrusted
+  window, holds back what the workspace's files could have chosen, and does it
+  once trust arrives; that had no port, so extensions read `vscode.workspace`
+  for it directly, and a test of the path had to reach into a `vscode` mock.
+  The subscription is owned by its caller and released when the application
+  stops, like `onDidChangeFolders`. A module's `requires: { trust: true }` is
+  unchanged: it is read once and refuses activation.
+
+  In a test, `createTestHost({ plan, environment: { isTrusted: false } })`
+  starts the workspace restricted and `host.workspace._grantTrust()` grants it;
+  `createFakeWorkspace(folders, { trusted: false })` does the same for a unit
+  test. `WorkspaceService` gains the two members, so an object written by hand
+  to stand in for it has to supply them; `createFakeWorkspace` already does.
+
 - `SettingSpec.minimum` and `SettingSpec.maximum`: `setting.number` and
   `setting.integer` now state the bounds they enforce, and `setting.nullable`
   keeps the ones its inner spec states. Each is present only when it was given,

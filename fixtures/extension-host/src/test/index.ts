@@ -92,6 +92,7 @@ export async function run(): Promise<void> {
     withName: vscode.workspace.asRelativePath(inside, true),
     withoutName: vscode.workspace.asRelativePath(inside, false),
     folderItself: vscode.workspace.asRelativePath(firstFolder.uri),
+    trusted: vscode.workspace.isTrusted,
   });
   // Equal to VS Code is the contract; this is what that means in this lane.
   assert.equal((answered as { withoutName: string }).withoutName, 'sub/file.txt');

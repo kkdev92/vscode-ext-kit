@@ -1,5 +1,5 @@
 /**
- * In-memory workspace folders for tests.
+ * In-memory workspace folders and trust for tests.
  *
  * Lookups follow VS Code's rules for what a test usually arranges — `/`-paths
  * under one scheme. The innermost folder wins when folders nest, and a folder
@@ -33,6 +33,19 @@ export interface FakeWorkspace extends WorkspaceCapability {
    * is the environment's, and stays as it was.
    */
   _setFolders(folders: readonly FakeWorkspaceFolder[]): void;
+  /**
+   * Trusts the workspace and fires the grant event, the way the user accepting
+   * the trust prompt does. Does nothing to a workspace that is trusted already:
+   * VS Code grants trust once. The trust runtime preflight read is the
+   * environment's, and stays as it was.
+   */
+  _grantTrust(): void;
+}
+
+/** How a fake workspace starts. */
+export interface FakeWorkspaceOptions {
+  /** Whether it starts trusted. Defaults to `true`; `_grantTrust` trusts it later. */
+  readonly trusted?: boolean;
 }
 
 /** A path without its trailing separators, except the root itself. */
@@ -63,20 +76,28 @@ function toFolders(folders: readonly FakeWorkspaceFolder[]): readonly WorkspaceF
 }
 
 /**
- * Creates fake workspace folders, one at `/workspace` unless told otherwise.
+ * Creates a fake workspace: one folder at `/workspace` unless told otherwise,
+ * and trusted unless told otherwise.
  *
  * @example
  * ```ts
  * const workspace = createFakeWorkspace(['/repo', '/docs']);
  * workspace.relativePath(fakeUri('/docs/guide.md')); // 'docs/guide.md'
  * workspace._setFolders([]);                          // fires onDidChangeFolders
+ *
+ * const restricted = createFakeWorkspace(['/repo'], { trusted: false });
+ * restricted.isTrusted();                             // false
+ * restricted._grantTrust();                           // fires onDidGrantTrust
  * ```
  */
 export function createFakeWorkspace(
-  folders: readonly FakeWorkspaceFolder[] = ['/workspace']
+  folders: readonly FakeWorkspaceFolder[] = ['/workspace'],
+  options: FakeWorkspaceOptions = {}
 ): FakeWorkspace {
   let current = toFolders(folders);
+  let trusted = options.trusted ?? true;
   const listeners = new Set<{ readonly listener: () => void }>();
+  const trustListeners = new Set<{ readonly listener: () => void }>();
 
   const innermost = (scheme: string, path: string): WorkspaceFolderLike | undefined => {
     let found: WorkspaceFolderLike | undefined;
@@ -126,9 +147,31 @@ export function createFakeWorkspace(
       };
     },
 
+    isTrusted: () => trusted,
+
+    onDidGrantTrust(listener: () => void): PlatformRegistration {
+      const entry = { listener };
+      trustListeners.add(entry);
+      return {
+        dispose: () => {
+          trustListeners.delete(entry);
+        },
+      };
+    },
+
     _setFolders(next: readonly FakeWorkspaceFolder[]): void {
       current = toFolders(next);
       for (const entry of [...listeners]) {
+        entry.listener();
+      }
+    },
+
+    _grantTrust(): void {
+      if (trusted) {
+        return;
+      }
+      trusted = true;
+      for (const entry of [...trustListeners]) {
         entry.listener();
       }
     },

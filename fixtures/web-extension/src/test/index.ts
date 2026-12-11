@@ -65,6 +65,7 @@ export async function run(): Promise<void> {
     withName: vscode.workspace.asRelativePath(inside, true),
     withoutName: vscode.workspace.asRelativePath(inside, false),
     folderItself: vscode.workspace.asRelativePath(firstFolder.uri),
+    trusted: vscode.workspace.isTrusted,
   });
   check(answered === expected, `Workspace answered ${answered}, VS Code ${expected}`);
   console.log(`EXT_KIT_WEB_WORKSPACE ${answered}`);

@@ -479,6 +479,59 @@ export const foldersModule = defineModule('folders', (module): undefined => {
 A test arranges folders with `host.workspace._setFolders([...])`, which also
 fires `onDidChangeFolders`. The test host starts with one folder, `/workspace`.
 
+### Workspace trust
+
+The same service says whether the workspace is trusted, and when it becomes so.
+A module's `requires: { trust: true }` is for a module that cannot run at all
+without trust: preflight reads it once and refuses activation. An extension that
+supports Restricted Mode needs the other half — it is running either way, holds
+back what the workspace's files could have chosen, and does it once the user
+trusts the folder.
+
+<!-- sample: docs/samples/workspace-trust.ts -->
+
+```ts
+import { Workspace, defineModule, type Logger } from '@kkdev92/vscode-ext-kit';
+
+// Stands in for work the workspace's own files decide: a tool path taken from
+// a workspace setting, a script to run, a presets file to read.
+function loadPresets(logger: Logger): void {
+  logger.info('presets loaded');
+}
+
+export const presetsModule = defineModule('presets', (module): undefined => {
+  module.hostedServices.add({
+    id: 'presets.loader',
+    inject: { workspace: Workspace },
+    start: (context, { workspace }) => {
+      // An extension that supports Restricted Mode runs whether or not the
+      // workspace is trusted, so trust is asked about before the work, not
+      // assumed from having been activated.
+      if (workspace.isTrusted()) {
+        loadPresets(context.logger);
+      }
+      // Trust can be granted while the extension is running. This is where it
+      // does what it held back.
+      const subscription = workspace.onDidGrantTrust(() => {
+        loadPresets(context.logger);
+      });
+      context.signal.addEventListener('abort', () => {
+        subscription.dispose();
+      });
+    },
+  });
+
+  return undefined;
+});
+```
+
+`isTrusted()` is read when called, so a command asks it at the moment it is
+about to act. VS Code has an event for trust being granted and none for it being
+withdrawn, and the service is the same. In a test, start the host restricted
+with `createTestHost({ plan, environment: { isTrusted: false } })` and call
+`host.workspace._grantTrust()`; a unit test of a feature that takes the service
+passes `createFakeWorkspace(['/repo'], { trusted: false })`.
+
 ## Text editor commands
 
 <!-- sample: docs/samples/text-editor-commands.ts -->

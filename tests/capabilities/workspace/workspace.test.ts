@@ -114,6 +114,36 @@ describe('createFakeWorkspace', () => {
     // leaves the other.
     expect(calls).toEqual(['a,b', 'a,b', '']);
   });
+
+  it('is trusted unless it was opened restricted', () => {
+    expect(createFakeWorkspace().isTrusted()).toBe(true);
+    expect(createFakeWorkspace(['/repo'], { trusted: false }).isTrusted()).toBe(false);
+  });
+
+  it('grants trust once, telling each subscription still open', () => {
+    const workspace = createFakeWorkspace(['/repo'], { trusted: false });
+    const calls: string[] = [];
+    const dropped = workspace.onDidGrantTrust(() => calls.push('dropped'));
+    // What a listener reads is the answer it was woken for.
+    workspace.onDidGrantTrust(() => calls.push(`kept:${String(workspace.isTrusted())}`));
+    dropped.dispose();
+
+    workspace._grantTrust();
+    workspace._grantTrust();
+
+    expect(workspace.isTrusted()).toBe(true);
+    expect(calls).toEqual(['kept:true']);
+  });
+
+  it('has nothing to grant a workspace that is trusted already', () => {
+    const workspace = createFakeWorkspace();
+    const calls: string[] = [];
+    workspace.onDidGrantTrust(() => calls.push('granted'));
+
+    workspace._grantTrust();
+
+    expect(calls).toEqual([]);
+  });
 });
 
 describe('createWorkspaceService', () => {
@@ -154,6 +184,32 @@ describe('createWorkspaceService', () => {
 
     expect(calls).toEqual(['kept', 'forgotten']);
   });
+
+  it('reads trust when asked, and passes the grant on', () => {
+    const capability = createFakeWorkspace(['/repo'], { trusted: false });
+    const workspace = createWorkspaceService(capability);
+    const seen: boolean[] = [];
+    workspace.onDidGrantTrust(() => seen.push(workspace.isTrusted()));
+
+    expect(workspace.isTrusted()).toBe(false);
+    capability._grantTrust();
+
+    expect(seen).toEqual([true]);
+    expect(workspace.isTrusted()).toBe(true);
+  });
+
+  it('releases a trust subscription with the rest when it is disposed', () => {
+    const capability = createFakeWorkspace(['/repo'], { trusted: false });
+    const workspace = createWorkspaceService(capability);
+    const calls: string[] = [];
+    workspace.onDidGrantTrust(() => calls.push('forgotten'));
+
+    workspace.dispose();
+    workspace.onDidGrantTrust(() => calls.push('after dispose'));
+    capability._grantTrust();
+
+    expect(calls).toEqual([]);
+  });
 });
 
 describe('the Workspace service in an application', () => {
@@ -191,6 +247,73 @@ describe('the Workspace service in an application', () => {
     );
 
     await host.stop();
+  });
+
+  /** A feature that holds work back until the workspace is trusted. */
+  const Loaded = defineCommandContract<readonly [], readonly string[]>({ id: 'sample.loaded' });
+  const gated = defineModule('gated', (builder): undefined => {
+    const loaded: string[] = [];
+    builder.hostedServices.add({
+      id: 'gated.loader',
+      inject: { workspace: Workspace },
+      start: (_context, { workspace }) => {
+        loaded.length = 0;
+        if (workspace.isTrusted()) {
+          loaded.push('at start');
+        }
+        // Left open on purpose: stopping the application has to release it.
+        workspace.onDidGrantTrust(() => loaded.push('on grant'));
+      },
+    });
+    builder.commands.handle(Loaded, () => [...loaded]);
+    return undefined;
+  });
+  const gatedPlan = compileApplication({ name: 'gated', modules: [gated] });
+
+  it('starts trusted when the environment is, which is the default', async () => {
+    const host = createTestHost({ plan: gatedPlan });
+    await host.start();
+
+    expect(host.workspace.isTrusted()).toBe(true);
+    await expect(host.application.commands.execute(Loaded)).resolves.toEqual(['at start']);
+
+    await host.stop();
+  });
+
+  it('starts restricted with the environment, and picks up when trust is granted', async () => {
+    const host = createTestHost({ plan: gatedPlan, environment: { isTrusted: false } });
+    await host.start();
+
+    await expect(host.application.commands.execute(Loaded)).resolves.toEqual([]);
+    host.workspace._grantTrust();
+    await expect(host.application.commands.execute(Loaded)).resolves.toEqual(['on grant']);
+
+    await host.stop();
+    expect(host.leaks()).toEqual({ registrations: 0, resources: 0, commands: [] });
+  });
+
+  it('stops listening for the grant when the application stops', async () => {
+    const granted: string[] = [];
+    const listening = defineModule('listening', (builder): undefined => {
+      builder.hostedServices.add({
+        id: 'listening.trust',
+        inject: { workspace: Workspace },
+        start: (_context, { workspace }) => {
+          workspace.onDidGrantTrust(() => granted.push('granted'));
+        },
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'listening', modules: [listening] }),
+      environment: { isTrusted: false },
+    });
+    await host.start();
+    await host.stop();
+
+    host.workspace._grantTrust();
+
+    expect(granted).toEqual([]);
   });
 
   it('says which capability is missing when none was supplied', async () => {

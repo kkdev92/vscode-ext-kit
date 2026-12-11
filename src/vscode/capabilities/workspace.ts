@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import type { WorkspaceCapability } from '../../foundation/platform/ports.js';
 
 /**
- * The workspace folders, straight from `vscode.workspace`.
+ * The workspace folders and trust, straight from `vscode.workspace`.
  *
  * Nothing is converted. A `vscode.WorkspaceFolder` already has the port's
  * shape, and which folder a resource belongs to — nesting, letter case, a
@@ -18,6 +18,11 @@ export function createVSCodeWorkspaceCapability(): WorkspaceCapability {
       vscode.workspace.asRelativePath(uri as vscode.Uri, includeFolderName),
     onDidChangeFolders: (listener) =>
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        listener();
+      }),
+    isTrusted: () => vscode.workspace.isTrusted,
+    onDidGrantTrust: (listener) =>
+      vscode.workspace.onDidGrantWorkspaceTrust(() => {
         listener();
       }),
   };
