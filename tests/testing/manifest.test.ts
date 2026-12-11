@@ -10,9 +10,15 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { compileApplication } from '../../src/foundation/application/plan.js';
 import { defineCommandContract } from '../../src/foundation/commands/contract.js';
+import { defineModule } from '../../src/foundation/modules/definition.js';
 import { defineSettings, setting } from '../../src/foundation/settings/definition.js';
-import { assertManifestMatches, diffManifest } from '../../src/testing/manifest.js';
+import {
+  assertManifestMatches,
+  declaredContributions,
+  diffManifest,
+} from '../../src/testing/manifest.js';
 
 const Refresh = defineCommandContract({ id: 'sample.refresh' });
 const Clear = defineCommandContract({ id: 'sample.clear' });
@@ -35,7 +41,13 @@ function agreeingManifest(): unknown {
       ],
       configuration: {
         properties: {
-          'sample.limit': { type: 'integer', default: 10, scope: 'window', description: 'Limit' },
+          'sample.limit': {
+            type: 'integer',
+            default: 10,
+            minimum: 1,
+            scope: 'window',
+            description: 'Limit',
+          },
           'sample.mode': {
             type: 'string',
             default: 'safe',
@@ -142,6 +154,78 @@ describe('assertManifestMatches', () => {
     expect(message).toMatch(/defaults to 25 in the manifest and 10 in src/u);
     expect(message).toMatch(/allows \["fast"\] in the manifest/u);
     expect(message).toMatch(/in 2 place\(s\)/u);
+  });
+
+  it('catches a bound the manifest does not state, which lets the editor accept what src rejects', () => {
+    const manifest = agreeingManifest() as {
+      contributes: { configuration: { properties: Record<string, Record<string, unknown>> } };
+    };
+    delete manifest.contributes.configuration.properties['sample.limit']?.['minimum'];
+
+    expect(() => {
+      assertManifestMatches(manifest, declared);
+    }).toThrow(/"sample\.limit" has no minimum in the manifest and a minimum of 1 in src/u);
+  });
+
+  it('catches a bound that drifted beside ones that agree, a nullable setting included', () => {
+    const Bounded = defineSettings({
+      section: 'sample',
+      values: {
+        ratio: setting.number({ default: 0.5, minimum: 0, maximum: 1 }),
+        // Clearable, and still bounded: the bound is about the number.
+        width: setting.nullable(setting.integer({ default: 80, maximum: 400 })),
+      },
+    });
+    const manifest = {
+      contributes: {
+        configuration: {
+          properties: {
+            'sample.ratio': { type: 'number', default: 0.5, minimum: 0, maximum: 2 },
+            'sample.width': { type: ['integer', 'null'], default: 80, maximum: 400 },
+          },
+        },
+      },
+    };
+
+    expect(diffManifest(manifest, { settings: [Bounded] }).map((m) => m.summary)).toEqual([
+      'setting "sample.ratio" has a maximum of 2 in the manifest and a maximum of 1 in src',
+    ]);
+  });
+
+  it('leaves a bound alone that only the manifest states', () => {
+    const Unbounded = defineSettings({
+      section: 'sample',
+      values: { limit: setting.integer({ default: 10 }) },
+    });
+    const manifest = {
+      contributes: {
+        configuration: {
+          properties: { 'sample.limit': { type: 'integer', default: 10, minimum: 1, maximum: 50 } },
+        },
+      },
+    };
+
+    // The editor offers less than the extension accepts, which breaks nothing.
+    expect(diffManifest(manifest, { settings: [Unbounded] })).toEqual([]);
+  });
+
+  it('prints the bounds with the setting to paste', () => {
+    const manifest = agreeingManifest() as {
+      contributes: { configuration: { properties: Record<string, unknown> } };
+    };
+    delete manifest.contributes.configuration.properties['sample.limit'];
+
+    const [missing] = diffManifest(manifest, declared);
+
+    expect(JSON.parse(missing?.paste ?? '{}')).toEqual({
+      'sample.limit': {
+        type: 'integer',
+        default: 10,
+        minimum: 1,
+        scope: 'window',
+        description: '%TODO: describe this setting%',
+      },
+    });
   });
 
   it('prints the setting to paste when the manifest has none', () => {
@@ -270,6 +354,136 @@ describe('assertManifestMatches, on a nullable setting', () => {
 });
 
 /**
+ * The lists, read off the plan instead of written out.
+ *
+ * A test that names its commands, settings and views by hand is a second copy
+ * of what the modules declare, and it is the copy the check trusts. These pin
+ * that the plan supplies all three, so adding a command or a view to a module
+ * is enough to have the manifest asked for it.
+ */
+describe('declaredContributions', () => {
+  const Reformat = defineCommandContract({ id: 'sample.reformat' });
+  const Editor = defineSettings({
+    section: 'editor',
+    values: { tabSize: setting.integer({ default: 4 }) },
+    contributed: false,
+  });
+
+  const projects = defineModule('projects', (module): undefined => {
+    module.settings.add(Options);
+    module.settings.add(Editor);
+    module.commands.handle(Refresh, () => undefined);
+    module.treeViews.add({ id: 'sample.tree', resolveProvider: () => ({}) });
+    return undefined;
+  });
+  const editing = defineModule('editing', (module): undefined => {
+    module.commands.handle(Clear, () => undefined);
+    module.commands.handleTextEditor(Reformat, () => undefined);
+    module.webviews.addView({ id: 'sample.notes', resolve: () => undefined });
+    // Declared, and nothing the manifest contributes: none of these may leak
+    // into the lists below.
+    module.webviews.restorePanel({ viewType: 'sample.preview', restore: () => undefined });
+    module.raw.register({ id: 'sample.raw', bind: () => undefined });
+    module.hostedServices.add({ id: 'sample.index', start: () => undefined });
+    return undefined;
+  });
+  const plan = compileApplication({ name: 'sample', modules: [projects, editing] });
+
+  /** The agreeing manifest, with what the second module adds. */
+  function manifestForPlan(): { contributes: { commands: unknown[]; views: object } } {
+    const manifest = agreeingManifest() as { contributes: { commands: unknown[]; views: object } };
+    manifest.contributes.commands.push({ command: 'sample.reformat', title: 'Reformat' });
+    manifest.contributes.views = {
+      sampleContainer: [
+        { id: 'sample.tree', name: 'Tree' },
+        { id: 'sample.notes', name: 'Notes', type: 'webview' },
+      ],
+    };
+    return manifest;
+  }
+
+  it('lists every command a module handles, text editor commands included', () => {
+    expect(declaredContributions(plan).commands.map((contract) => contract.descriptor.id)).toEqual([
+      'sample.refresh',
+      'sample.clear',
+      'sample.reformat',
+    ]);
+  });
+
+  it('lists tree views and webview views, and nothing else that has an id', () => {
+    expect(declaredContributions(plan).views).toEqual(['sample.tree', 'sample.notes']);
+  });
+
+  it('lists every settings group, saying which ones the extension only reads', () => {
+    expect(
+      declaredContributions(plan).settings.map((group) => [group.section, group.contributed])
+    ).toEqual([
+      ['sample', true],
+      ['editor', false],
+    ]);
+  });
+
+  it('is what the manifest check takes, so a plan checks itself', () => {
+    expect(diffManifest(manifestForPlan(), declaredContributions(plan))).toEqual([]);
+  });
+
+  it('asks the manifest for a command the moment a module handles it', () => {
+    const Archive = defineCommandContract({ id: 'sample.archive' });
+    const archiving = defineModule('archiving', (module): undefined => {
+      module.commands.handle(Archive, () => undefined);
+      return undefined;
+    });
+    const grown = compileApplication({ name: 'sample', modules: [projects, editing, archiving] });
+
+    expect(
+      diffManifest(manifestForPlan(), declaredContributions(grown)).map((mismatch) => [
+        mismatch.kind,
+        mismatch.direction,
+        mismatch.id,
+      ])
+    ).toEqual([['command', 'missing-in-manifest', 'sample.archive']]);
+  });
+
+  it('leaves the opt-in checks to be added beside it', () => {
+    const manifest = {
+      ...manifestForPlan(),
+      contributes: {
+        ...manifestForPlan().contributes,
+        keybindings: [{ command: 'sample.gone', key: 'ctrl+alt+g' }],
+      },
+    };
+
+    // Not asked for, so not checked.
+    expect(diffManifest(manifest, declaredContributions(plan))).toEqual([]);
+    expect(
+      diffManifest(manifest, { ...declaredContributions(plan), keybindings: {} }).map(
+        (mismatch) => mismatch.id
+      )
+    ).toEqual(['sample.gone']);
+  });
+
+  it('can be added to, for what the manifest contributes and the plan cannot know', () => {
+    const manifest = manifestForPlan();
+    manifest.contributes.views = {
+      sampleContainer: [
+        { id: 'sample.tree', name: 'Tree' },
+        { id: 'sample.notes', name: 'Notes', type: 'webview' },
+        // Created through a raw registration, say.
+        { id: 'sample.outline', name: 'Outline' },
+      ],
+    };
+    const declared = declaredContributions(plan);
+
+    expect(diffManifest(manifest, declared).map((mismatch) => mismatch.id)).toEqual([
+      'sample.outline',
+    ]);
+    expect(
+      diffManifest(manifest, { ...declared, views: [...declared.views, 'sample.outline'] })
+    ).toEqual([]);
+  });
+});
+
+/**
  * The same comparison, as data.
  *
  * A tool that prints, counts or applies the mechanical part of the fix needs
@@ -298,6 +512,7 @@ describe('diffManifest', () => {
     manifest.contributes.configuration.properties['sample.limit'] = {
       type: 'number',
       default: 10,
+      minimum: 1,
       scope: 'window',
     };
     // The declared view missing, an undeclared one present.

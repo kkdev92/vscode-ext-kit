@@ -30,6 +30,23 @@ describe('setting.integer', () => {
     expect(spec.validate(100).ok).toBe(true);
   });
 
+  it('states the range it enforces, for the manifest to be held to', () => {
+    const both = setting.integer({ default: 10, minimum: 1, maximum: 100 });
+    const lower = setting.number({ default: 0.5, minimum: 0 });
+
+    expect([both.minimum, both.maximum]).toEqual([1, 100]);
+    expect([lower.minimum, lower.maximum]).toEqual([0, undefined]);
+    // A bound that was not given is absent rather than undefined, so a spec
+    // without one has exactly the members it had before bounds were stated.
+    expect(Object.keys(lower)).not.toContain('maximum');
+    expect(Object.keys(setting.integer({ default: 1 }))).toEqual([
+      'type',
+      'default',
+      'scope',
+      'validate',
+    ]);
+  });
+
   it('rejects what is not a number at all', () => {
     const spec = setting.integer({ default: 1 });
 
@@ -91,6 +108,13 @@ describe('setting.nullable', () => {
     expect(spec.scope).toBe('window');
     expect(spec.validate(null)).toEqual({ ok: true, value: null });
     expect(spec.validate(800)).toEqual({ ok: true, value: 800 });
+  });
+
+  it('keeps the range the inner spec states, which is about the number', () => {
+    const spec = setting.nullable(setting.integer({ default: 1200, minimum: 1, maximum: 4000 }));
+
+    expect([spec.minimum, spec.maximum]).toEqual([1, 4000]);
+    expect(Object.keys(setting.nullable(setting.string({ default: '' })))).not.toContain('minimum');
   });
 
   it('keeps the inner validation for everything that is not null', () => {

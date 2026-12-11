@@ -69,7 +69,7 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     const result = manifest(fixture('manifest-drifted.json'));
 
     expect(result.code).toBe(1);
-    expect(result.stdout).toContain('disagrees with the plan in 6 place(s)');
+    expect(result.stdout).toContain('disagrees with the plan in 7 place(s)');
     expect(result.stdout).toContain(
       'command "sample.refresh" is declared in src but missing from contributes.commands'
     );
@@ -77,6 +77,9 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     expect(result.stdout).toContain('command "sample.clear" is in contributes.commands');
     expect(result.stdout).toContain(
       'setting "sample.limit" defaults to 5 in the manifest and 10 in src'
+    );
+    expect(result.stdout).toContain(
+      'setting "sample.limit" has no minimum in the manifest and a minimum of 1 in src'
     );
     expect(result.stdout).toContain('setting "sample.mode" is declared in src but missing');
     expect(result.stdout).toContain('view "sample.projects" is registered in src but missing');
@@ -93,6 +96,8 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     expect(mismatches.map((m) => `${m.kind}:${m.direction}:${m.id}`)).toEqual([
       'command:missing-in-manifest:sample.refresh',
       'command:missing-in-src:sample.clear',
+      // Its default, then the bound the manifest does not state.
+      'setting:drift:sample.limit',
       'setting:drift:sample.limit',
       'setting:missing-in-manifest:sample.mode',
       'view:missing-in-manifest:sample.projects',
@@ -117,7 +122,7 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
 
     expect(result.code).toBe(1);
     expect(result.stdout).toContain('applied 2 change(s)');
-    expect(result.stdout).toContain('4 disagreement(s) need a person');
+    expect(result.stdout).toContain('5 disagreement(s) need a person');
 
     const written = readFileSync(copy, 'utf8');
     const updated = JSON.parse(written) as {
@@ -170,5 +175,43 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toContain('is not valid JSON');
     expect(result.stderr).not.toContain('could not load the plan');
+  });
+
+  it('counts a section the extension only reads out of the summary', () => {
+    // The fixture plan reads `editor.tabSize` beside its own two settings.
+    const result = manifest(fixture('manifest-agreeing.json'));
+
+    expect(result.stdout).toContain('2 setting(s)');
+  });
+
+  it('refuses a --kit copy too old to say what a plan declares', () => {
+    // A copy from before the package read the lists itself: it would compare
+    // nothing and call that agreement, so it is turned away by name instead.
+    const dir = mkdtempSync(join(tmpdir(), 'vek-old-kit-'));
+    scratch.push(dir);
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ type: 'module', exports: { './testing': { import: './testing.js' } } }),
+      'utf8'
+    );
+    writeFileSync(
+      join(dir, 'testing.js'),
+      'export function diffManifest() { return []; }\n',
+      'utf8'
+    );
+
+    const result = run(
+      'manifest',
+      fixture('manifest-plan.mjs'),
+      '--manifest',
+      fixture('manifest-drifted.json'),
+      '--kit',
+      dir
+    );
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('does not export declaredContributions');
+    expect(result.stderr).toContain('7.5 or later');
+    expect(result.stdout).not.toContain('manifest ok');
   });
 });

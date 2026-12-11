@@ -53,6 +53,16 @@ export interface SettingSpec<T> {
   readonly scope: SettingContributionScope;
   /** Allowed values, for an enumerated setting. */
   readonly enum?: readonly T[] | undefined;
+  /**
+   * The smallest value a numeric setting accepts, inclusive, as the manifest's
+   * `minimum` states it. Present when the builder was given one.
+   */
+  readonly minimum?: number | undefined;
+  /**
+   * The largest value a numeric setting accepts, inclusive, as the manifest's
+   * `maximum` states it. Present when the builder was given one.
+   */
+  readonly maximum?: number | undefined;
   /** Validates untrusted configuration input synchronously. */
   validate(value: unknown): ValidationResult<T>;
 }
@@ -78,6 +88,20 @@ const issue = (message: string): ValidationResult<never> => ({
  */
 function typeNames(type: SettingSpec<unknown>['type']): readonly SettingValueType[] {
   return typeof type === 'string' ? [type] : type;
+}
+
+/**
+ * The bounds a spec carries: each one present only when it was declared, so a
+ * spec without them has the members it always had.
+ */
+function declaredBounds(bounds: {
+  readonly minimum?: number | undefined;
+  readonly maximum?: number | undefined;
+}): { readonly minimum?: number; readonly maximum?: number } {
+  return {
+    ...(bounds.minimum === undefined ? {} : { minimum: bounds.minimum }),
+    ...(bounds.maximum === undefined ? {} : { maximum: bounds.maximum }),
+  };
 }
 
 /**
@@ -107,6 +131,12 @@ export const setting = {
     };
   },
 
+  /**
+   * A number, optionally bounded. `minimum` and `maximum` are inclusive, as
+   * they are in the manifest, and the manifest check holds the manifest to the
+   * ones given here: without the same bound there, the Settings editor accepts
+   * a value this then rejects.
+   */
   number(
     options: SettingBaseOptions<number> & { readonly minimum?: number; readonly maximum?: number }
   ): SettingSpec<number> {
@@ -114,6 +144,7 @@ export const setting = {
       type: 'number',
       default: options.default,
       scope: options.scope ?? DEFAULT_SCOPE,
+      ...declaredBounds(options),
       validate: (value) => {
         if (typeof value !== 'number' || Number.isNaN(value)) {
           return issue('expected a number');
@@ -134,7 +165,7 @@ export const setting = {
    *
    * Separate from {@link setting.number} because "a page size of 12.5" is not
    * a page size, and `number` cannot say so — the manifest's `"type": "integer"`
-   * makes the same distinction.
+   * makes the same distinction. Bounds work as they do for `number`.
    */
   integer(
     options: SettingBaseOptions<number> & { readonly minimum?: number; readonly maximum?: number }
@@ -143,6 +174,7 @@ export const setting = {
       type: 'integer',
       default: options.default,
       scope: options.scope ?? DEFAULT_SCOPE,
+      ...declaredBounds(options),
       validate: (value) => {
         if (typeof value !== 'number' || !Number.isInteger(value)) {
           return issue('expected a whole number');
@@ -261,6 +293,9 @@ export const setting = {
       ...(inner.enum === undefined
         ? {}
         : { enum: inner.enum.includes(null as T) ? inner.enum : [null, ...inner.enum] }),
+      // A bound constrains numbers only, in the manifest as here, so it carries
+      // over beside the `null` the type now admits.
+      ...declaredBounds(inner),
       validate: (value) => (value === null ? { ok: true, value: null } : inner.validate(value)),
     };
   },

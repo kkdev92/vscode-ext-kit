@@ -200,9 +200,10 @@ const KIT_ENTRIES = { '.': 'dist/index.js', './testing': 'dist/testing/index.js'
  * One entry point of the package the plan is read with: the copy this tool
  * ships in, unless `--kit` names another. Accepts a package directory or, for
  * the root entry, a module file. `expected` names the export that has to be
- * there, which is also how a copy too old to have it is recognised.
+ * there, which is also how a copy too old to have it is recognised; `since` is
+ * the release that export arrived in.
  */
-async function loadKit(kitPath, subpath, expected) {
+async function loadKit(kitPath, subpath, expected, since) {
   let target;
   if (kitPath === undefined) {
     target = new URL(`../${KIT_ENTRIES[subpath]}`, import.meta.url);
@@ -225,7 +226,7 @@ async function loadKit(kitPath, subpath, expected) {
   const kit = await import(target.href);
   if (typeof kit[expected] !== 'function') {
     throw new UsageError(
-      `${fileURLToPath(target)} does not export ${expected}; is it @kkdev92/vscode-ext-kit 4.1 or later?`
+      `${fileURLToPath(target)} does not export ${expected}; is it @kkdev92/vscode-ext-kit ${since} or later?`
     );
   }
   return kit;
@@ -245,37 +246,6 @@ function formatProblems(problems) {
 }
 
 // --- manifest -------------------------------------------------------------
-/**
- * What the plan declares, in the shape `diffManifest` compares: command ids,
- * setting specs keyed by name, view ids. Built from the description rather
- * than the plan, so the only data this reads is the public, printable kind.
- */
-function declaredContributions(description) {
-  return {
-    commands: description.commands.map((command) => ({ descriptor: { id: command.id } })),
-    // A section the extension only reads (`contributed: false`) is not its to
-    // contribute. Compared as "not false" so a description without the field
-    // is treated the way it always was.
-    settings: description.settings
-      .filter((section) => section.contributed !== false)
-      .map((section) => ({
-        section: section.section,
-        values: Object.fromEntries(
-          section.values.map((value) => [
-            value.key.slice(section.section.length + 1),
-            {
-              type: value.type.length === 1 ? value.type[0] : [...value.type],
-              default: value.default,
-              scope: value.scope,
-              ...(value.enum === undefined ? {} : { enum: [...value.enum] }),
-            },
-          ])
-        ),
-      })),
-    views: [...description.treeViews, ...description.webviewViews].map((view) => view.id),
-  };
-}
-
 /** One entry per disagreement, with the JSON to paste under it when there is some. */
 function formatMismatches(mismatches) {
   return mismatches
@@ -326,7 +296,7 @@ function applyMismatches(manifest, mismatches) {
   return { applied, remaining };
 }
 
-async function runManifest(options, description) {
+async function runManifest(options, plan) {
   const format = formatOf(options, 'manifest', ['text', 'json']);
   const manifestPath = resolvePath(options.manifest ?? 'package.json');
   // Read first and explain a missing file afterwards, rather than checking for
@@ -351,8 +321,15 @@ async function runManifest(options, description) {
       `${manifestPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
     );
   }
-  const { diffManifest } = await loadKit(options.kit, './testing', 'diffManifest');
-  const declared = declaredContributions(description);
+  // What the plan declares is read by the package rather than here, so this
+  // and an extension's own `assertManifestMatches` test compare the same lists.
+  const { declaredContributions, diffManifest } = await loadKit(
+    options.kit,
+    './testing',
+    'declaredContributions',
+    '7.5'
+  );
+  const declared = declaredContributions(plan);
   const mismatches = diffManifest(manifest, declared);
   const shown = relative(process.cwd(), manifestPath) || manifestPath;
 
@@ -383,7 +360,10 @@ async function runManifest(options, description) {
   if (format === 'json') {
     process.stdout.write(`${JSON.stringify(mismatches, null, 2)}\n`);
   } else if (mismatches.length === 0) {
-    const settings = declared.settings.reduce((n, s) => n + Object.keys(s.values).length, 0);
+    // A section the extension only reads is not compared, so it is not counted.
+    const settings = declared.settings
+      .filter((group) => group.contributed !== false)
+      .reduce((count, group) => count + Object.keys(group.values).length, 0);
     process.stdout.write(
       `manifest ok: ${declared.commands.length} command(s), ${settings} setting(s), ` +
         `${declared.views.length} view(s) agree\n`
@@ -432,12 +412,12 @@ async function main(argv) {
     throw error;
   }
 
-  const kit = await loadKit(options.kit, '.', 'describePlan');
-  const description = kit.describePlan(plan);
-
   if (options.command === 'manifest') {
-    return runManifest(options, description);
+    return runManifest(options, plan);
   }
+
+  const kit = await loadKit(options.kit, '.', 'describePlan', '4.1');
+  const description = kit.describePlan(plan);
 
   const format = formatOf(options, 'plan', ['json', 'mermaid', 'dot']);
   if (options.check) {
