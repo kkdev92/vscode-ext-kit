@@ -156,6 +156,8 @@ export interface ExtensionApplication<TApi = void> {
  * export const activate = app.activate;
  * export const deactivate = app.deactivate;
  * ```
+ *
+ * @group Declarations
  */
 // The exports overload comes first on purpose: TypeScript takes the earliest
 // match, and the plain one accepts these options too — leaving `TMap`

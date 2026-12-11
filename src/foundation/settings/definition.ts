@@ -390,6 +390,8 @@ export interface DefineSettingsOptions<TSpecs extends SettingSpecs> {
  *   execute: (context, _args, { settings }) => settings.read().get('enabled'),
  * });
  * ```
+ *
+ * @group Declarations
  */
 export function defineSettings<TSpecs extends SettingSpecs>(
   options: DefineSettingsOptions<TSpecs>

@@ -1924,6 +1924,8 @@ function createMockL10nNamespace(framework: MockFrameworkLike) {
  *
  * vi.mock('vscode', () => createVSCodeMock(vi));
  * ```
+ *
+ * @group Entry points
  */
 export function createVSCodeMock(framework: MockFrameworkLike) {
   // Built first: a text editor command is dispatched against whatever

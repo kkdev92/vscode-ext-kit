@@ -118,6 +118,8 @@ export interface CommandContractOptions<TArgs extends readonly unknown[]> {
  *   { args: refreshArgsSchema }
  * );
  * ```
+ *
+ * @group Declarations
  */
 export function defineCommandContract<
   TArgs extends readonly unknown[] = readonly [],

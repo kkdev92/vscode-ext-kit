@@ -37,6 +37,18 @@
  * and cleanup inside the application lifecycle. A direct `vscode` import
  * outside that boundary is invisible to the Test Host and needs its own
  * Extension Host coverage.
+ *
+ * @groupDescription Declarations
+ * What an extension is put together from. `defineModule` declares one feature
+ * and `defineExtension` turns the modules into `activate` and `deactivate`. The
+ * others are handed to a module's builder, or name a service a module provides.
+ *
+ * @groupDescription Injection tokens
+ * What a handler or a service names in `inject`. A handler's `context` also
+ * has six of the services without declaring them: `notify`, `ask`, `l10n`,
+ * `editors`, `commands` and `status`.
+ *
+ * @showGroups
  */
 
 // --- Application declarations and the single production entry point -------

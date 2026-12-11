@@ -77,6 +77,8 @@ export interface QuickInputService {
  * ```ts
  * inject: { ask: QuickInput }
  * ```
+ *
+ * @group Injection tokens
  */
 export const QuickInput: ServiceToken<QuickInputService> =
   serviceToken<QuickInputService>('framework.quickInput');

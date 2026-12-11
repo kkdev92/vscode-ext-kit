@@ -116,7 +116,11 @@ export interface LocalizationService {
   relativeTime(value: number, unit: RelativeTimeUnit, style?: 'long' | 'short' | 'narrow'): string;
 }
 
-/** Injects the application's {@link LocalizationService}. */
+/**
+ * Injects the application's {@link LocalizationService}.
+ *
+ * @group Injection tokens
+ */
 export const Localization: ServiceToken<LocalizationService> =
   serviceToken<LocalizationService>('framework.localization');
 

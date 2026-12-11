@@ -57,7 +57,11 @@ export interface CommandsService {
   ): Promise<TResult>;
 }
 
-/** Injects the application's {@link CommandsService}. */
+/**
+ * Injects the application's {@link CommandsService}.
+ *
+ * @group Injection tokens
+ */
 export const Commands: ServiceToken<CommandsService> =
   serviceToken<CommandsService>('framework.commands');
 

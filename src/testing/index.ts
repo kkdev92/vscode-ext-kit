@@ -13,6 +13,12 @@
  * convenience is not a compatibility guarantee: platform rendering, host
  * scheduling and unimplemented VS Code members still belong in Extension Host
  * tests.
+ *
+ * @groupDescription Entry points
+ * The highest and the lowest of the seams above. The port fakes between them
+ * are the `createFake*` functions.
+ *
+ * @showGroups
  */
 
 export { createFakeCommands } from './fakes/fake-commands.js';

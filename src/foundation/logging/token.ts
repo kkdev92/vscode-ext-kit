@@ -22,5 +22,7 @@ import type { Logger } from './logger.js';
  *   create: ({ log, storage }) => new Store(storage, log.withFields({ service: 'history' })),
  * });
  * ```
+ *
+ * @group Injection tokens
  */
 export const Log: ServiceToken<Logger> = serviceToken<Logger>('framework.log');

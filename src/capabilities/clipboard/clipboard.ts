@@ -38,7 +38,11 @@ export interface ClipboardService {
   writeText(text: string): Promise<void>;
 }
 
-/** Injects the application's {@link ClipboardService}. */
+/**
+ * Injects the application's {@link ClipboardService}.
+ *
+ * @group Injection tokens
+ */
 export const Clipboard: ServiceToken<ClipboardService> =
   serviceToken<ClipboardService>('framework.clipboard');
 
