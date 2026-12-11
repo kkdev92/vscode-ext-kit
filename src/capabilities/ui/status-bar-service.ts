@@ -41,7 +41,11 @@ export interface StatusBarService {
   flash(text: string, durationMs?: number): { dispose(): void };
 }
 
-/** Injects the application's {@link StatusBarService}. */
+/**
+ * Injects the application's {@link StatusBarService}.
+ *
+ * @group Injection tokens
+ */
 export const StatusBar: ServiceToken<StatusBarService> =
   serviceToken<StatusBarService>('framework.statusBar');
 

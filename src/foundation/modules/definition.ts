@@ -689,6 +689,8 @@ function withAmbient(
  * Options may come before or after the callback. This order — options second —
  * is the one to use when there are any: with them last the call wraps, and the
  * whole module body gains a level of indentation for the sake of one word.
+ *
+ * @group Declarations
  */
 export function defineModule<TUses extends ServiceMap = Record<never, never>>(
   id: string,

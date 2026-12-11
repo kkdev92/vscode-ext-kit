@@ -51,6 +51,8 @@ export interface StatusBarItemDefinition extends DefineStatusBarItemOptions {
  *   },
  * });
  * ```
+ *
+ * @group Declarations
  */
 export function defineStatusBarItem(options: DefineStatusBarItemOptions): StatusBarItemDefinition {
   // Frozen container; `command`, `tooltip` and `accessibilityInformation` are
@@ -95,6 +97,8 @@ export interface LanguageStatusItemDefinition extends DefineLanguageStatusItemOp
  *
  * module.languageStatus.add(LintStatus);
  * ```
+ *
+ * @group Declarations
  */
 export function defineLanguageStatusItem(
   options: DefineLanguageStatusItemOptions

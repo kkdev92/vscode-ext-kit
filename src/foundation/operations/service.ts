@@ -61,7 +61,11 @@ export interface OperationsService {
   ): Promise<T>;
 }
 
-/** Injects the application's {@link OperationsService}. */
+/**
+ * Injects the application's {@link OperationsService}.
+ *
+ * @group Injection tokens
+ */
 export const Operations: ServiceToken<OperationsService> =
   serviceToken<OperationsService>('framework.operations');
 

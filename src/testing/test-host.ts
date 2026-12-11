@@ -205,6 +205,8 @@ export interface CreateTestHostOptions {
  * await host.stop();
  * expect(host.leaks().commands).toEqual([]);
  * ```
+ *
+ * @group Entry points
  */
 export function createTestHost(options: CreateTestHostOptions): TestHost {
   const commands = createFakeCommands();

@@ -133,7 +133,11 @@ export interface WebviewService {
   ): ManagedWebviewPanel<S>;
 }
 
-/** Injects the application's {@link WebviewService}. */
+/**
+ * Injects the application's {@link WebviewService}.
+ *
+ * @group Injection tokens
+ */
 export const Webviews: ServiceToken<WebviewService> =
   serviceToken<WebviewService>('framework.webviews');
 

@@ -53,6 +53,8 @@ export type Injected<TMap extends ServiceMap> = {
  * ```ts
  * const Logger = serviceToken<Logger>('core.logger');
  * ```
+ *
+ * @group Declarations
  */
 export function serviceToken<T>(id: string): ServiceToken<T> {
   // The phantom property is intentionally absent at runtime. Frozen because a

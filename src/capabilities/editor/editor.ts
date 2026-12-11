@@ -547,7 +547,11 @@ export interface EditorService {
   onDidCloseDocument(listener: (document: OpenDocument) => void): PlatformRegistration;
 }
 
-/** Injects the application's {@link EditorService}. */
+/**
+ * Injects the application's {@link EditorService}.
+ *
+ * @group Injection tokens
+ */
 export const Editors: ServiceToken<EditorService> =
   serviceToken<EditorService>('framework.editors');
 

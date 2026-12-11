@@ -79,6 +79,8 @@ export interface SecretStorage {
  *   },
  * });
  * ```
+ *
+ * @group Injection tokens
  */
 export const Secrets: ServiceToken<SecretStore> = serviceToken<SecretStore>('framework.secrets');
 

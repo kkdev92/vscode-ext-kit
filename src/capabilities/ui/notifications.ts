@@ -127,7 +127,11 @@ export interface NotificationService {
   confirm(message: string, options?: ConfirmOptions): Promise<boolean>;
 }
 
-/** Injects the application's {@link NotificationService}. */
+/**
+ * Injects the application's {@link NotificationService}.
+ *
+ * @group Injection tokens
+ */
 export const Notifications: ServiceToken<NotificationService> =
   serviceToken<NotificationService>('framework.notifications');
 

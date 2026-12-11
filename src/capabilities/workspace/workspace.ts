@@ -102,7 +102,11 @@ export interface WorkspaceService {
   onDidGrantTrust(listener: () => void): PlatformRegistration;
 }
 
-/** Injects the application's {@link WorkspaceService}. */
+/**
+ * Injects the application's {@link WorkspaceService}.
+ *
+ * @group Injection tokens
+ */
 export const Workspace: ServiceToken<WorkspaceService> =
   serviceToken<WorkspaceService>('framework.workspace');
 

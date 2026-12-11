@@ -45,7 +45,11 @@ export interface FileWatcherService {
   watch(options: FileWatcherOptions): ManagedFileWatcher;
 }
 
-/** Injects the application's {@link FileWatcherService}. */
+/**
+ * Injects the application's {@link FileWatcherService}.
+ *
+ * @group Injection tokens
+ */
 export const FileWatchers: ServiceToken<FileWatcherService> =
   serviceToken<FileWatcherService>('framework.fileWatchers');
 

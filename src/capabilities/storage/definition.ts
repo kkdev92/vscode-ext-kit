@@ -76,6 +76,8 @@ export interface StorageRegistration {
  *   execute: (context, _args, { preferences }) => preferences.get().theme,
  * });
  * ```
+ *
+ * @group Declarations
  */
 export function defineStorage<T>(options: DefineStorageOptions<T>): StorageDefinition<T> {
   const scope = options.scope ?? 'global';
@@ -132,6 +134,8 @@ export interface SecretRegistration {
  *
  * module.secrets.add(ApiCredentials);
  * ```
+ *
+ * @group Declarations
  */
 export function defineSecret<T = string>(options: DefineSecretOptions<T>): SecretDefinition<T> {
   return Object.freeze({
