@@ -28,6 +28,7 @@ Everything on this page is one of those boxes. A declaration goes into a module;
 a token comes back out of the container; the two sides at the bottom are why the
 same code runs in a test and in the editor.
 
+- [Coming from the VS Code API](#coming-from-the-vs-code-api)
 - [Ambient services](#ambient-services)
 - [Settings](#settings)
 - [Storage and secrets](#storage-and-secrets)
@@ -41,6 +42,125 @@ same code runs in a test and in the editor.
 - [Keeping package.json honest](#keeping-packagejson-honest)
 - [The escape hatch](#the-escape-hatch)
 - [Publishing an API](#publishing-an-api)
+
+## Coming from the VS Code API
+
+Each ability has one way in, and it is only useful once it has been found. This
+is the lookup from the `vscode` call an extension would otherwise write to the
+entry that replaces it. A name starting with `module.` is a declaration inside
+`defineModule`, one starting with `context.` is on the context every handler
+receives, and the rest are tokens a callback names in `inject` or values this
+package exports.
+
+### Commands
+
+| With `vscode`                        | Here                                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------------- |
+| `commands.registerCommand`           | `module.commands.handle`, for a `defineCommandContract`                            |
+| `commands.registerTextEditorCommand` | `module.commands.handleTextEditor`                                                 |
+| `commands.executeCommand`            | `Commands.invoke` for a contract of your own, `Commands.execute` for a platform id |
+| the `setContext` command             | `Commands.execute`                                                                 |
+
+The [quick start](https://github.com/kkdev92/vscode-ext-kit#quick-start)
+declares a contract and handles it. [Text editor commands](#text-editor-commands)
+has the second row, and [UI](#ui) sets a context key with the last.
+
+### Messages, input and progress
+
+| With `vscode`                                                                           | Here                                                                                                         |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `window.showInformationMessage`, `window.showWarningMessage`, `window.showErrorMessage` | `Notifications.info`, `Notifications.warn`, `Notifications.error`; `Notifications.confirm` for a yes or a no |
+| `window.showQuickPick`, `window.createQuickPick`                                        | `QuickInput.one`, `QuickInput.many`                                                                          |
+| `window.showInputBox`, `window.createInputBox`                                          | `QuickInput.text`                                                                                            |
+| several of those, one after another                                                     | `QuickInput.wizard`                                                                                          |
+| `window.withProgress`                                                                   | `context.progress.run`, `context.progress.steps`                                                             |
+| `window.setStatusBarMessage`                                                            | `StatusBar.flash`                                                                                            |
+| `window.createStatusBarItem`                                                            | `module.statusBar.add`, for a `defineStatusBarItem`                                                          |
+| `languages.createLanguageStatusItem`                                                    | `module.languageStatus.add`, for a `defineLanguageStatusItem`                                                |
+| `window.createOutputChannel`, for the extension's log                                   | `context.logger` in a handler, `Log` in a service                                                            |
+
+See [UI](#ui). The options of `QuickInput.one` and `QuickInput.many` carry what
+`createQuickPick` is usually reached for: a callback as the highlighted row
+changes, buttons, and a signal that closes the picker.
+
+### The editor
+
+| With `vscode`                                    | Here                                                                                                                             |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `window.activeTextEditor`                        | `Editors.active`, or `module.commands.handleTextEditor`, whose handler is handed it                                              |
+| `TextEditor.edit`                                | `ActiveEditor.edit`, or the shorter `ActiveEditor.replace`, `ActiveEditor.insertAtCursor` and `ActiveEditor.transformSelections` |
+| several `TextEditor.edit` calls in one undo step | `ActiveEditor.editStages`                                                                                                        |
+| `workspace.applyEdit`                            | `Editors.editFiles`                                                                                                              |
+
+See [Text editor commands](#text-editor-commands).
+
+### The workspace and settings
+
+| With `vscode`                                               | Here                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `workspace.getConfiguration`                                | `module.settings.add`, for a `defineSettings`, whose `token` injects a `SettingsAccessor`               |
+| `workspace.onDidChangeConfiguration`                        | `SettingsAccessor.watch` for one key, `SettingsAccessor.onDidChange` for the group                      |
+| `workspace.workspaceFolders`                                | `Workspace.folders`                                                                                     |
+| `workspace.getWorkspaceFolder`                              | `Workspace.folderOf`                                                                                    |
+| `workspace.asRelativePath`                                  | `Workspace.relativePath`                                                                                |
+| `workspace.onDidChangeWorkspaceFolders`                     | `Workspace.onDidChangeFolders`                                                                          |
+| `workspace.isTrusted`, `workspace.onDidGrantWorkspaceTrust` | `Workspace.isTrusted`, `Workspace.onDidGrantTrust`                                                      |
+| `workspace.createFileSystemWatcher`                         | `module.fileWatchers.add` for a glob written in the code, `FileWatchers.watch` for one known at runtime |
+
+See [Settings](#settings), [Workspace folders](#workspace-folders) and
+[Hosted services and file watchers](#hosted-services-and-file-watchers).
+
+### State and ownership
+
+| With `vscode`                                                     | Here                                                                               |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `ExtensionContext.globalState`, `ExtensionContext.workspaceState` | `module.storage.add`, for a `defineStorage`                                        |
+| `ExtensionContext.secrets`                                        | `module.secrets.add`, for a `defineSecret`; `Secrets` for keys the user names      |
+| `ExtensionContext.subscriptions`                                  | `context.resources.own` in a handler, `module.raw.register` around a `vscode` call |
+
+See [Storage and secrets](#storage-and-secrets). A `defineStorage` picks the
+global or the workspace state with `scope`, and its `syncable` stands in for
+`setKeysForSync`. Nothing a module declares is pushed onto `subscriptions`: the
+application owns it. The last row is for what is left over — something a handler
+creates, released when its operation settles, and what a `vscode` call returns,
+which a raw registration keeps until the application stops.
+
+### Views
+
+| With `vscode`                                              | Here                                                  |
+| ---------------------------------------------------------- | ----------------------------------------------------- |
+| `window.createTreeView`, `window.registerTreeDataProvider` | `module.treeViews.add`, over a `BaseTreeDataProvider` |
+| `window.registerWebviewViewProvider`                       | `module.webviews.addView`                             |
+| `window.createWebviewPanel`                                | `Webviews.openPanel`                                  |
+| `window.registerWebviewPanelSerializer`                    | `module.webviews.restorePanel`                        |
+
+See [Views: trees and webviews](#views-trees-and-webviews).
+
+### Language, lifecycle and the rest
+
+| With `vscode`                                                        | Here                                                            |
+| -------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `l10n.t`                                                             | `Localization.t`                                                |
+| `env.language`                                                       | `Localization.language`                                         |
+| setup that `activate` waits for, a loop that runs until `deactivate` | `module.hostedServices.add`, `module.hostedServices.background` |
+| work that an event or a timer starts, outside any handler            | `Operations.run`                                                |
+| the value `activate` returns                                         | `exports` on `defineExtension`                                  |
+| anything else                                                        | `module.raw.register`                                           |
+
+See [Hosted services and file watchers](#hosted-services-and-file-watchers),
+[Publishing an API](#publishing-an-api) and
+[The escape hatch](#the-escape-hatch).
+
+`context.notify`, `context.ask`, `context.l10n`, `context.editors`,
+`context.commands` and `context.status` are `Notifications`, `QuickInput`,
+`Localization`, `Editors`, `Commands` and `StatusBar` again, already on a
+handler's context. Code with no context — a provider, a listener, a class of
+your own — reaches the same services through `inject`, as
+[a class with no context](#a-class-with-no-context) shows.
+
+What has no row has no model here: language providers, document and editor
+events, `workspace.fs`, dialogs, terminals, tasks. `module.raw.register` is how
+to call those and still have them owned.
 
 ## Ambient services
 
@@ -116,6 +236,85 @@ or let a service depend on itself.
 `context` without being declared at all — `context.notify` resolves the same
 token an `inject` would. Use the ambient set for everything else a module leans
 on, and for features that take a bundle rather than a context.
+
+### A class with no context
+
+A handler is called with a `context`. A class the module builds is not: the
+logic behind a view, a provider, a listener. That is where an extension usually
+goes back to calling `vscode.window` itself, and where its tests go back to a
+mock of `vscode`. The same map of tokens covers it — the class takes the
+resolved bundle through its constructor, and whatever builds the class asks for
+the map.
+
+<!-- sample: docs/samples/ambient-class.ts -->
+
+```ts
+import * as vscode from 'vscode';
+
+import {
+  Localization,
+  StatusBar,
+  defineModule,
+  serviceToken,
+  type Injected,
+} from '@kkdev92/vscode-ext-kit';
+
+// The same shape as a module's ambient set: a value, so it can be both injected
+// and turned into a type.
+const uses = { status: StatusBar, l10n: Localization } as const;
+type Services = Injected<typeof uses>;
+
+// A class the module builds rather than a handler the framework calls: the
+// logic behind a view, a provider, a listener. It has no `context`, and that is
+// where an extension usually goes back to calling `vscode.window` itself. It
+// takes the bundle through its constructor instead.
+class SaveReporter {
+  readonly #services: Services;
+
+  constructor(services: Services) {
+    this.#services = services;
+  }
+
+  saved(lineCount: number): void {
+    const { status, l10n } = this.#services;
+    status.flash(l10n.t('Saved {0} lines', String(lineCount)));
+  }
+}
+
+const Reporter = serviceToken<SaveReporter>('sample.saveReporter');
+
+export const reportingModule = defineModule('reporting', (module): undefined => {
+  // Built by the container, so every callback that asks for the token gets the
+  // one instance. A service is the one declaration a module's ambient set does
+  // not reach, so it names the map as its own `inject`.
+  module.services.singleton(Reporter, {
+    inject: uses,
+    create: (services) => new SaveReporter(services),
+  });
+
+  // Document events have no model here, so the subscription is a raw
+  // registration -- and it asks for the class like anything else would.
+  module.raw.register({
+    id: 'sample.saveListener',
+    inject: { reporter: Reporter },
+    bind: ({ registrations }, { reporter }): undefined => {
+      registrations.own(
+        vscode.workspace.onDidSaveTextDocument((document) => {
+          reporter.saved(document.lineCount);
+        })
+      );
+      return undefined;
+    },
+  });
+
+  return undefined;
+});
+```
+
+A class that only one callback needs can skip the token. The ambient set reaches
+every callback a module declares except a service's factory — command handlers,
+hosted services, watchers, views and raw registrations — so `bind`, `start` or
+`resolveProvider` is handed the bundle and can build the class from it.
 
 ## Settings
 
