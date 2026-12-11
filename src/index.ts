@@ -204,6 +204,10 @@ export type { RelativePathProblem } from './capabilities/workspace/relative-path
 export { Workspace } from './capabilities/workspace/workspace.js';
 export type { WorkspaceService } from './capabilities/workspace/workspace.js';
 
+// --- Clipboard ------------------------------------------------------------
+export { Clipboard } from './capabilities/clipboard/clipboard.js';
+export type { ClipboardService } from './capabilities/clipboard/clipboard.js';
+
 // --- UI services resolved through declared dependency tokens ---------------
 export { Notifications } from './capabilities/ui/notifications.js';
 export type {

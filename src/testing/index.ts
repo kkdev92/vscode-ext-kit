@@ -65,6 +65,9 @@ export type {
   FakeWorkspaceOptions,
 } from './fakes/fake-workspace.js';
 
+export { createFakeClipboard } from './fakes/fake-clipboard.js';
+export type { FakeClipboard } from './fakes/fake-clipboard.js';
+
 export { createFakeTreeViews } from './fakes/fake-treeview.js';
 export type { FakeTreeView, FakeTreeViews } from './fakes/fake-treeview.js';
 

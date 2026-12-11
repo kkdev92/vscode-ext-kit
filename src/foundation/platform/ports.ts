@@ -420,6 +420,20 @@ export interface WorkspaceCapability {
 }
 
 /**
+ * The system clipboard, as text.
+ *
+ * The real adapter forwards to `vscode.env.clipboard`. No lane drives the real
+ * one: a test that wrote to it would overwrite the clipboard of whoever ran
+ * the suite. The forwarding is pinned over a stand-in instead.
+ */
+export interface ClipboardCapability {
+  /** The clipboard's contents as text. */
+  readText(): Promise<string>;
+  /** Replaces the clipboard's contents with `text`. */
+  writeText(text: string): Promise<void>;
+}
+
+/**
  * The structural subset of `vscode.Memento` the framework needs. A real
  * `globalState`/`workspaceState` satisfies it.
  */

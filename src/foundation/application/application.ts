@@ -49,6 +49,7 @@ import { createLogger, createNoopLogger } from '../logging/logger.js';
 import { Log } from '../logging/token.js';
 import type { LogSink, Logger } from '../logging/logger.js';
 import type {
+  ClipboardCapability,
   CommandCapability,
   EnvironmentCapability,
   FileWatcherCapability,
@@ -96,6 +97,7 @@ import {
   createFileWatcherService,
 } from '../../capabilities/workspace/watch-service.js';
 import { Workspace, createWorkspaceService } from '../../capabilities/workspace/workspace.js';
+import { Clipboard, createClipboardService } from '../../capabilities/clipboard/clipboard.js';
 import { PreflightSeverity, runtimePreflight } from './runtime-preflight.js';
 import type { ApplicationPlan } from './plan.js';
 
@@ -156,6 +158,8 @@ interface ApplicationCapabilities {
   readonly treeViews?: TreeViewCapability | undefined;
   /** Required only when something injects the {@link Workspace} service. */
   readonly workspace?: WorkspaceCapability | undefined;
+  /** Required only when something injects the {@link Clipboard} service. */
+  readonly clipboard?: ClipboardCapability | undefined;
 }
 
 /** Options for composing an {@link Application} from a validated plan. */
@@ -722,6 +726,13 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         createWorkspaceService
       );
 
+      const clipboardDescriptor = capabilityService(
+        Clipboard,
+        'The Clipboard service',
+        'clipboard',
+        createClipboardService
+      );
+
       const logDescriptor: ServiceDescriptor = {
         token: Log,
         lifetime: ServiceLifetime.Singleton,
@@ -808,6 +819,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           commandsDescriptor,
           fileWatchersDescriptor,
           workspaceDescriptor,
+          clipboardDescriptor,
           logDescriptor,
           operationsDescriptor,
           ...statusBarDescriptors,

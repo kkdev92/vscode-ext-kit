@@ -43,6 +43,7 @@ import { QuickInput } from '../../capabilities/ui/quick-input-service.js';
 import { Commands } from '../../capabilities/commands/commands.js';
 import { FileWatchers } from '../../capabilities/workspace/watch-service.js';
 import { Workspace } from '../../capabilities/workspace/workspace.js';
+import { Clipboard } from '../../capabilities/clipboard/clipboard.js';
 import { Operations } from '../operations/service.js';
 import { Log } from '../logging/token.js';
 import type { TreeViewDefinition } from '../../capabilities/views/definition.js';
@@ -142,6 +143,7 @@ export const FRAMEWORK_SERVICES: readonly ServiceToken<unknown>[] = Object.freez
   Commands,
   FileWatchers,
   Workspace,
+  Clipboard,
   Operations,
   Log,
 ]);

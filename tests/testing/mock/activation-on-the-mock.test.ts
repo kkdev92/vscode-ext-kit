@@ -33,6 +33,7 @@ const { defineCommandContract } = await import('../../../src/foundation/commands
 const { defineModule } = await import('../../../src/foundation/modules/definition.js');
 const { defineSettings, setting } = await import('../../../src/foundation/settings/definition.js');
 const { defineStorage } = await import('../../../src/capabilities/storage/definition.js');
+const { FRAMEWORK_SERVICES } = await import('../../../src/foundation/application/plan.js');
 const { defineExtension } = await import('../../../src/vscode/foundation/extension.js');
 const { createMockExtensionContext } = await import('../../../src/testing/mock/mock-factories.js');
 
@@ -83,6 +84,33 @@ describe('an application on the mock kit', () => {
       await app.deactivate();
     }
     expect(started).toEqual(['start', 'stop']);
+  });
+
+  it('supplies what is behind every framework service', async () => {
+    // The composition root builds each capability by hand. A service that was
+    // added to the framework and left out there starts fine and fails at its
+    // first injection, in the editor; resolving all of them here notices.
+    const Probe = defineCommandContract<readonly [], readonly string[]>({ id: 'sample.probe' });
+    const module = defineModule('sample', (builder): undefined => {
+      builder.commands.handle(Probe, {
+        inject: Object.fromEntries(FRAMEWORK_SERVICES.map((token) => [token.id, token])),
+        execute: (_context, _args, services) =>
+          Object.entries(services)
+            .filter(([, service]) => service !== undefined)
+            .map(([id]) => id),
+      });
+      return undefined;
+    });
+
+    const app = defineExtension({ name: 'Sample', modules: [module] });
+    await app.activate(createMockExtensionContext(vi));
+    try {
+      await expect(app.commands.execute(Probe)).resolves.toEqual(
+        FRAMEWORK_SERVICES.map((token) => token.id)
+      );
+    } finally {
+      await app.deactivate();
+    }
   });
 
   it('starts with a timeline provider behind a raw registration, and releases it', async () => {
