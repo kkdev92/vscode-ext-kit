@@ -10,9 +10,12 @@
  *
  * When adding a new declaration kind, update all three parts together: flatten
  * it from modules, validate every identity/dependency invariant it introduces,
- * and include a frozen collection in the returned plan. If the Application
- * synthesises an injectable service for that declaration, its token must also
- * be included in the `registered` set below.
+ * and include a frozen collection in the returned plan. The two invariants
+ * every kind shares are one row each in `compileApplication`: a
+ * `reportRepeated` row for what has to be unique, and a `reportUnregistered`
+ * row if its declarations inject services. If the Application synthesises an
+ * injectable service for that declaration, its token must also be included in
+ * the `registered` set below.
  */
 import type { CommandDefinition, TextEditorCommandDefinition } from '../commands/definition.js';
 import type { HostedServiceDefinition } from '../hosted-services/definition.js';
@@ -160,6 +163,98 @@ const SERVICE_GRAPH_CODES: Readonly<Record<ServiceGraphIssueCode, string>> = {
 };
 
 /**
+ * How the uniqueness check reads one kind of declaration.
+ *
+ * The kinds differ only in what these columns say, so a kind is one row in
+ * `compileApplication` rather than a loop of its own.
+ */
+interface UniqueRule<T> {
+  /** Reported for each declaration that repeats an identity an earlier one took. */
+  readonly code: string;
+  /** Names one declaration in a message: `Tree view "sample.tree"`. */
+  readonly name: (item: T) => string;
+  /** What the problem is about. Also the identity, unless `identity` is given. */
+  readonly subject: (item: T) => string;
+  /** The identity, where the subject alone does not make one. */
+  readonly identity?: (item: T) => string;
+  /** The declaring module, for the kinds that record it. */
+  readonly moduleId?: (item: T) => string;
+  /** The message, for a kind that names both declarations. */
+  readonly message?: (name: string, item: T, first: T) => string;
+  /** One more rule, for the declaration that keeps the identity. */
+  readonly also?: (item: T) => PreflightProblem | undefined;
+}
+
+/**
+ * Reports every declaration that repeats an identity.
+ *
+ * The first declaration keeps the identity and every later one is reported
+ * against it. A repeat is reported as a repeat and nothing else: `also` runs
+ * only for the declaration that kept the identity.
+ */
+function reportRepeated<T>(
+  problems: PreflightProblem[],
+  items: readonly T[],
+  rule: UniqueRule<T>
+): void {
+  const first = new Map<string, T>();
+  for (const item of items) {
+    const identity = (rule.identity ?? rule.subject)(item);
+    const earlier = first.get(identity);
+    if (earlier !== undefined) {
+      const name = rule.name(item);
+      problems.push({
+        code: rule.code,
+        subject: rule.subject(item),
+        ...(rule.moduleId === undefined ? {} : { moduleId: rule.moduleId(item) }),
+        message: rule.message?.(name, item, earlier) ?? `${name} is registered more than once.`,
+      });
+      continue;
+    }
+    first.set(identity, item);
+
+    const problem = rule.also?.(item);
+    if (problem !== undefined) {
+      problems.push(problem);
+    }
+  }
+}
+
+/** What every declaration that takes services records about itself. */
+interface Injecting {
+  readonly dependencies: ServiceMap;
+  readonly moduleId: string;
+}
+
+/**
+ * Reports every token a declaration injects that nothing registers.
+ *
+ * Commands, hosted services and the rest take dependencies too, and those
+ * tokens are not part of the service-to-service graph.
+ */
+function reportUnregistered<T extends Injecting>(
+  problems: PreflightProblem[],
+  registered: ReadonlySet<ServiceToken<unknown>>,
+  items: readonly T[],
+  name: (item: T) => string
+): void {
+  for (const item of items) {
+    for (const [injectedAs, token] of Object.entries(item.dependencies)) {
+      if (!registered.has(token)) {
+        problems.push({
+          code: 'DEPENDENCY_UNREGISTERED',
+          subject: token.id,
+          moduleId: item.moduleId,
+          message:
+            `${name(item)} in module "${item.moduleId}" depends on "${token.id}" as ` +
+            `"${injectedAs}", but nothing registers that token.`,
+        });
+      }
+    }
+  }
+}
+
+/**
  * Compiles modules into an immutable plan, reporting every definition-time
  * problem it can find before a single platform registration happens.
  *
@@ -202,20 +297,6 @@ const SERVICE_GRAPH_CODES: Readonly<Record<ServiceGraphIssueCode, string>> = {
 export function compileApplication(options: CompileApplicationOptions): ApplicationPlan {
   const problems: PreflightProblem[] = [];
 
-  const moduleIds = new Set<string>();
-  for (const module of options.modules) {
-    if (moduleIds.has(module.id)) {
-      problems.push({
-        code: 'MODULE_DUPLICATE',
-        subject: module.id,
-        moduleId: module.id,
-        message: `Module "${module.id}" is registered more than once.`,
-      });
-      continue;
-    }
-    moduleIds.add(module.id);
-  }
-
   const services = options.modules.flatMap((module) => module.services);
   const commands = options.modules.flatMap((module) => module.commands);
   const textEditorCommands = options.modules.flatMap((module) => module.textEditorCommands);
@@ -231,201 +312,113 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
   const webviewSerializers = options.modules.flatMap((module) => module.webviewSerializers);
   const rawRegistrations = options.modules.flatMap((module) => module.rawRegistrations);
 
-  const watcherIds = new Set<string>();
-  for (const watcher of fileWatchers) {
-    if (watcherIds.has(watcher.id)) {
-      problems.push({
-        code: 'FILE_WATCHER_DUPLICATE',
-        subject: watcher.id,
-        moduleId: watcher.moduleId,
-        message: `File watcher "${watcher.id}" is registered more than once.`,
-      });
-      continue;
-    }
-    watcherIds.add(watcher.id);
-  }
-
-  const statusBarIds = new Set<string>();
-  for (const item of statusBarItems) {
-    if (statusBarIds.has(item.id)) {
-      problems.push({
-        code: 'STATUS_BAR_ITEM_DUPLICATE',
-        subject: item.id,
-        message: `Status bar item "${item.id}" is registered more than once.`,
-      });
-      continue;
-    }
-    statusBarIds.add(item.id);
-  }
-
-  const languageStatusIds = new Set<string>();
-  for (const item of languageStatusItems) {
-    if (languageStatusIds.has(item.id)) {
-      problems.push({
-        code: 'LANGUAGE_STATUS_ITEM_DUPLICATE',
-        subject: item.id,
-        message: `Language status item "${item.id}" is registered more than once.`,
-      });
-      continue;
-    }
-    languageStatusIds.add(item.id);
-  }
-
-  const treeViewIds = new Set<string>();
-  for (const view of treeViews) {
-    if (treeViewIds.has(view.id)) {
-      problems.push({
-        code: 'TREE_VIEW_DUPLICATE',
-        subject: view.id,
-        moduleId: view.moduleId,
-        message: `Tree view "${view.id}" is registered more than once.`,
-      });
-      continue;
-    }
-    treeViewIds.add(view.id);
-  }
-
-  const serializerTypes = new Set<string>();
-  for (const serializer of webviewSerializers) {
-    if (serializerTypes.has(serializer.viewType)) {
-      problems.push({
-        code: 'WEBVIEW_RESTORER_DUPLICATE',
-        subject: serializer.viewType,
-        moduleId: serializer.moduleId,
-        message: `Webview panel restorer "${serializer.viewType}" is registered more than once.`,
-      });
-      continue;
-    }
-    serializerTypes.add(serializer.viewType);
-  }
-
-  const webviewViewIds = new Set<string>();
-  for (const view of webviewViews) {
-    if (webviewViewIds.has(view.id)) {
-      problems.push({
-        code: 'WEBVIEW_VIEW_DUPLICATE',
-        subject: view.id,
-        moduleId: view.moduleId,
-        message: `Webview view "${view.id}" is registered more than once.`,
-      });
-      continue;
-    }
-    webviewViewIds.add(view.id);
-  }
-
-  const storageIds = new Set<string>();
-  for (const registration of storage) {
-    const id = `${registration.scope}:${registration.key}`;
-    if (storageIds.has(id)) {
-      problems.push({
-        code: 'STORAGE_KEY_DUPLICATE',
-        subject: registration.key,
-        message: `Storage key "${registration.key}" (${registration.scope}) is registered more than once.`,
-      });
-      continue;
-    }
-    storageIds.add(id);
-
-    if (registration.syncable === true && registration.scope !== 'global') {
-      problems.push({
-        code: 'STORAGE_SYNCABLE_WORKSPACE',
-        subject: registration.key,
-        message:
-          `Storage key "${registration.key}" declares syncable but is workspace-scoped; ` +
-          'workspaceState is never synced.',
-      });
-    }
-  }
-
-  const secretIds = new Set<string>();
-  for (const registration of secrets) {
-    if (secretIds.has(registration.key)) {
-      problems.push({
-        code: 'SECRET_KEY_DUPLICATE',
-        subject: registration.key,
-        message: `Secret key "${registration.key}" is registered more than once.`,
-      });
-      continue;
-    }
-    secretIds.add(registration.key);
-  }
-
-  const rawIds = new Set<string>();
-  for (const registration of rawRegistrations) {
-    if (rawIds.has(registration.id)) {
-      problems.push({
-        code: 'RAW_REGISTRATION_DUPLICATE',
-        subject: registration.id,
-        moduleId: registration.moduleId,
-        message: `Raw registration "${registration.id}" is registered more than once.`,
-      });
-      continue;
-    }
-    rawIds.add(registration.id);
-  }
-
-  const settingsSections = new Set<string>();
-  for (const registration of settings) {
-    if (settingsSections.has(registration.section)) {
-      problems.push({
-        code: 'SETTINGS_SECTION_DUPLICATE',
-        subject: registration.section,
-        message: `Settings section "${registration.section}" is registered more than once.`,
-      });
-      continue;
-    }
-    settingsSections.add(registration.section);
-  }
-
   // One namespace: a text editor command and a plain command with the same id
   // clash in VS Code exactly like two plain commands do.
-  const commandOwners = new Map<string, string>();
-  for (const command of [...commands, ...textEditorCommands]) {
-    const id = command.contract.descriptor.id;
-    const existing = commandOwners.get(id);
-    if (existing !== undefined) {
-      problems.push({
-        code: 'COMMAND_HANDLER_CONFLICT',
-        subject: id,
-        moduleId: command.moduleId,
-        message:
-          `Command "${id}" has handlers in both "${existing}" and "${command.moduleId}". ` +
-          'VS Code allows only one handler per command id.',
-      });
-      continue;
-    }
-    commandOwners.set(id, command.moduleId);
-  }
+  const allCommands = [...commands, ...textEditorCommands];
 
-  const hostedServiceOwners = new Map<string, string>();
-  for (const hostedService of hostedServices) {
-    const existing = hostedServiceOwners.get(hostedService.id);
-    if (existing !== undefined) {
-      problems.push({
-        code: 'HOSTED_SERVICE_DUPLICATE',
-        subject: hostedService.id,
-        moduleId: hostedService.moduleId,
-        message:
-          `Hosted service "${hostedService.id}" is registered in both "${existing}" and ` +
-          `"${hostedService.moduleId}".`,
-      });
-      continue;
-    }
-    hostedServiceOwners.set(hostedService.id, hostedService.moduleId);
-
-    if (
+  // What has to be unique, one row per kind. Problems are reported in row
+  // order, so moving a row reorders `PreflightError.problems`.
+  reportRepeated(problems, options.modules, {
+    code: 'MODULE_DUPLICATE',
+    name: (module) => `Module "${module.id}"`,
+    subject: (module) => module.id,
+    moduleId: (module) => module.id,
+  });
+  reportRepeated(problems, fileWatchers, {
+    code: 'FILE_WATCHER_DUPLICATE',
+    name: (watcher) => `File watcher "${watcher.id}"`,
+    subject: (watcher) => watcher.id,
+    moduleId: (watcher) => watcher.moduleId,
+  });
+  reportRepeated(problems, statusBarItems, {
+    code: 'STATUS_BAR_ITEM_DUPLICATE',
+    name: (item) => `Status bar item "${item.id}"`,
+    subject: (item) => item.id,
+  });
+  reportRepeated(problems, languageStatusItems, {
+    code: 'LANGUAGE_STATUS_ITEM_DUPLICATE',
+    name: (item) => `Language status item "${item.id}"`,
+    subject: (item) => item.id,
+  });
+  reportRepeated(problems, treeViews, {
+    code: 'TREE_VIEW_DUPLICATE',
+    name: (view) => `Tree view "${view.id}"`,
+    subject: (view) => view.id,
+    moduleId: (view) => view.moduleId,
+  });
+  reportRepeated(problems, webviewSerializers, {
+    code: 'WEBVIEW_RESTORER_DUPLICATE',
+    name: (serializer) => `Webview panel restorer "${serializer.viewType}"`,
+    subject: (serializer) => serializer.viewType,
+    moduleId: (serializer) => serializer.moduleId,
+  });
+  reportRepeated(problems, webviewViews, {
+    code: 'WEBVIEW_VIEW_DUPLICATE',
+    name: (view) => `Webview view "${view.id}"`,
+    subject: (view) => view.id,
+    moduleId: (view) => view.moduleId,
+  });
+  reportRepeated(problems, storage, {
+    code: 'STORAGE_KEY_DUPLICATE',
+    name: (registration) => `Storage key "${registration.key}" (${registration.scope})`,
+    subject: (registration) => registration.key,
+    // The same key in the other scope is a different value.
+    identity: (registration) => `${registration.scope}:${registration.key}`,
+    also: (registration) =>
+      registration.syncable === true && registration.scope !== 'global'
+        ? {
+            code: 'STORAGE_SYNCABLE_WORKSPACE',
+            subject: registration.key,
+            message:
+              `Storage key "${registration.key}" declares syncable but is workspace-scoped; ` +
+              'workspaceState is never synced.',
+          }
+        : undefined,
+  });
+  reportRepeated(problems, secrets, {
+    code: 'SECRET_KEY_DUPLICATE',
+    name: (registration) => `Secret key "${registration.key}"`,
+    subject: (registration) => registration.key,
+  });
+  reportRepeated(problems, rawRegistrations, {
+    code: 'RAW_REGISTRATION_DUPLICATE',
+    name: (registration) => `Raw registration "${registration.id}"`,
+    subject: (registration) => registration.id,
+    moduleId: (registration) => registration.moduleId,
+  });
+  reportRepeated(problems, settings, {
+    code: 'SETTINGS_SECTION_DUPLICATE',
+    name: (registration) => `Settings section "${registration.section}"`,
+    subject: (registration) => registration.section,
+  });
+  reportRepeated(problems, allCommands, {
+    code: 'COMMAND_HANDLER_CONFLICT',
+    name: (command) => `Command "${command.contract.descriptor.id}"`,
+    subject: (command) => command.contract.descriptor.id,
+    moduleId: (command) => command.moduleId,
+    message: (name, command, first) =>
+      `${name} has handlers in both "${first.moduleId}" and "${command.moduleId}". ` +
+      'VS Code allows only one handler per command id.',
+  });
+  reportRepeated(problems, hostedServices, {
+    code: 'HOSTED_SERVICE_DUPLICATE',
+    name: (hostedService) => `Hosted service "${hostedService.id}"`,
+    subject: (hostedService) => hostedService.id,
+    moduleId: (hostedService) => hostedService.moduleId,
+    message: (name, hostedService, first) =>
+      `${name} is registered in both "${first.moduleId}" and "${hostedService.moduleId}".`,
+    also: (hostedService) =>
       hostedService.start === undefined &&
       hostedService.run === undefined &&
       hostedService.stop === undefined
-    ) {
-      problems.push({
-        code: 'HOSTED_SERVICE_EMPTY',
-        subject: hostedService.id,
-        moduleId: hostedService.moduleId,
-        message: `Hosted service "${hostedService.id}" declares no start, run or stop.`,
-      });
-    }
-  }
+        ? {
+            code: 'HOSTED_SERVICE_EMPTY',
+            subject: hostedService.id,
+            moduleId: hostedService.moduleId,
+            message: `Hosted service "${hostedService.id}" declares no start, run or stop.`,
+          }
+        : undefined,
+  });
 
   /**
    * Everything the container will be able to resolve.
@@ -459,60 +452,17 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
     });
   }
 
-  // Commands, hosted services and the rest take dependencies too, and those
-  // tokens are not part of the service-to-service graph.
-  const checkDependencies = (dependencies: ServiceMap, owner: string, moduleId: string): void => {
-    for (const [name, token] of Object.entries(dependencies)) {
-      if (!registered.has(token)) {
-        problems.push({
-          code: 'DEPENDENCY_UNREGISTERED',
-          subject: token.id,
-          moduleId,
-          message:
-            `${owner} in module "${moduleId}" depends on "${token.id}" as "${name}", ` +
-            'but nothing registers that token.',
-        });
-      }
-    }
+  // What injects services, one row per kind. Reported in row order as well.
+  const injects = <T extends Injecting>(items: readonly T[], name: (item: T) => string): void => {
+    reportUnregistered(problems, registered, items, name);
   };
-
-  for (const command of [...commands, ...textEditorCommands]) {
-    checkDependencies(
-      command.dependencies,
-      `Command "${command.contract.descriptor.id}"`,
-      command.moduleId
-    );
-  }
-  for (const hostedService of hostedServices) {
-    checkDependencies(
-      hostedService.dependencies,
-      `Hosted service "${hostedService.id}"`,
-      hostedService.moduleId
-    );
-  }
-  for (const registration of rawRegistrations) {
-    checkDependencies(
-      registration.dependencies,
-      `Raw registration "${registration.id}"`,
-      registration.moduleId
-    );
-  }
-  for (const watcher of fileWatchers) {
-    checkDependencies(watcher.dependencies, `File watcher "${watcher.id}"`, watcher.moduleId);
-  }
-  for (const view of treeViews) {
-    checkDependencies(view.dependencies, `Tree view "${view.id}"`, view.moduleId);
-  }
-  for (const view of webviewViews) {
-    checkDependencies(view.dependencies, `Webview view "${view.id}"`, view.moduleId);
-  }
-  for (const serializer of webviewSerializers) {
-    checkDependencies(
-      serializer.dependencies,
-      `Webview panel restorer "${serializer.viewType}"`,
-      serializer.moduleId
-    );
-  }
+  injects(allCommands, (command) => `Command "${command.contract.descriptor.id}"`);
+  injects(hostedServices, (hostedService) => `Hosted service "${hostedService.id}"`);
+  injects(rawRegistrations, (registration) => `Raw registration "${registration.id}"`);
+  injects(fileWatchers, (watcher) => `File watcher "${watcher.id}"`);
+  injects(treeViews, (view) => `Tree view "${view.id}"`);
+  injects(webviewViews, (view) => `Webview view "${view.id}"`);
+  injects(webviewSerializers, (serializer) => `Webview panel restorer "${serializer.viewType}"`);
 
   if (problems.length > 0) {
     throw new PreflightError(problems);
