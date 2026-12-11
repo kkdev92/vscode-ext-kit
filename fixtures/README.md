@@ -21,7 +21,7 @@ discard whatever the handler returns and to log a rejection rather than
 propagate it — while the framework's fake awaited the handler and propagated
 both. Every unit test passed. Only a real host showed the difference.
 
-So the rule: when a behaviour depends on what VS Code does *with* what the
+So the rule: when a behaviour depends on what VS Code does _with_ what the
 framework hands it, rather than on what it hands back, it belongs here.
 
 ## The two lanes
@@ -66,6 +66,15 @@ What it settles, and nothing else can:
   returned; and a channel of the Output panel is a document that changes with
   every line written to it. Whether a move between two editors passes through
   no editor is recorded rather than required, because the workbench decides it.
+- **Which keys VS Code names for a change to the configuration**, which is
+  what a settings change answers about one key from. A key written on its own
+  is named, and a key that shares its prefix is not. A key written for one
+  language is a change under a scope only where what it reads moved. A section
+  written in a settings file as one object is read key by key and named as the
+  section, with none of its keys, so a change that names no key counts for all
+  of them. Measured on 1.150.0, two keys that share a prefix and change at
+  once, the longer first, leave the shorter one unnamed; the lane records which
+  of them VS Code named rather than requiring either answer.
 
 It also prints a runtime probe — Node version, `AbortSignal.any`,
 `Symbol.dispose`, `DisposableStack` — which is where the `lib` settings are

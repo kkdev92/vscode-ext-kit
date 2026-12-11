@@ -111,9 +111,18 @@ async function unresolved(entries: readonly string[]): Promise<string[]> {
     module.commands.handle(Run, {
       inject: { ...Object.fromEntries(frameworkTokens), SettingsAccessor: Settings.token },
       execute: (context, _args, services) => {
+        // What a listener for the settings group is handed when it changes.
+        let settingsChange: unknown;
+        const subscription = services.SettingsAccessor.onDidChange((event) => {
+          settingsChange = event;
+        });
+        host.settings._fireChange(['lookup.enabled']);
+        subscription.dispose();
+
         const roots = new Map<string, unknown>([
           ...Object.entries(services),
           ['context', context],
+          ['SettingsChangeEvent', settingsChange],
           // The type `Editors.active` returns, which is how the page names an
           // editor's own members.
           ['ActiveEditor', member(member(services, 'Editors'), 'active')],

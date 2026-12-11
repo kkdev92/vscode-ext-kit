@@ -2,15 +2,19 @@ import * as vscode from 'vscode';
 
 import {
   Editors,
+  SettingsTarget,
   Workspace,
   defineCommandContract,
   defineExtension,
   defineModule,
+  defineSettings,
+  setting,
 } from '../../../dist/index.js';
 import type {
   EditorWatcherEvent,
   ManagedWebview,
   OpenDocument,
+  SettingsScope,
   TextRange,
   WatchedUri,
 } from '../../../dist/index.js';
@@ -49,6 +53,25 @@ const EventReport = defineCommandContract<readonly [WatchedUri], string>({
   id: 'extKitFixture.eventReport',
   title: 'Event Report',
 });
+
+const SettingsReport = defineCommandContract<readonly [WatchedUri, WatchedUri], string>({
+  id: 'extKitFixture.settingsReport',
+  title: 'Settings Report',
+});
+
+const SETTINGS_SECTION = 'extKitFixture.settings';
+
+const FixtureSettings = defineSettings({
+  section: SETTINGS_SECTION,
+  values: {
+    tone: setting.string({ default: 'plain', scope: 'language-overridable' }),
+    // Shares a string prefix with `tone`, and is another key.
+    toneExtra: setting.string({ default: 'plain' }),
+    limit: setting.number({ default: 1, scope: 'resource' }),
+  },
+});
+
+const SETTINGS_KEYS = ['tone', 'toneExtra', 'limit'] as const;
 
 /**
  * What a document is called in the event report: the last segment of its path,
@@ -533,6 +556,116 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         for (const subscription of subscriptions) {
           subscription.dispose();
         }
+      }
+    },
+  });
+
+  module.settings.add(FixtureSettings);
+
+  // Which keys a change to the configuration names is VS Code's to say, and
+  // what a change event answers about one key is built on it. Each step
+  // changes the configuration one way and reports what the event answered,
+  // what VS Code answered for the same keys beside it, and what the keys read
+  // before and after. `inside` is a resource in the workspace folder, and
+  // `settingsFile` that folder's settings file, which does not exist yet.
+  module.commands.handle(SettingsReport, {
+    inject: { settings: FixtureSettings.token },
+    execute: async (_context, [inside, settingsFile], { settings }) => {
+      type Keys = (typeof SETTINGS_KEYS)[number][];
+      const told: {
+        section: boolean;
+        keys: Keys;
+        markdown: Keys;
+        plaintext: Keys;
+        inside: Keys;
+      }[] = [];
+      const platform: Keys[] = [];
+      const reads = (): Record<string, unknown> => ({
+        tone: settings.read().get('tone'),
+        toneInMarkdown: settings.read({ languageId: 'markdown' }).get('tone'),
+        toneExtra: settings.read().get('toneExtra'),
+        limit: settings.read({ resource: inside }).get('limit'),
+      });
+      const subscriptions = [
+        settings.onDidChange((event) => {
+          const keys = (scope?: SettingsScope): Keys =>
+            SETTINGS_KEYS.filter((key) => event.affectsKey(key, scope));
+          told.push({
+            section: event.affects(),
+            keys: keys(),
+            markdown: keys({ languageId: 'markdown' }),
+            plaintext: keys({ languageId: 'plaintext' }),
+            inside: keys({ resource: inside }),
+          });
+        }),
+        vscode.workspace.onDidChangeConfiguration((event) => {
+          if (event.affectsConfiguration(SETTINGS_SECTION)) {
+            platform.push(
+              SETTINGS_KEYS.filter((key) =>
+                event.affectsConfiguration(`${SETTINGS_SECTION}.${key}`)
+              )
+            );
+          }
+        }),
+      ];
+
+      const steps: Record<string, unknown> = {};
+      const step = async (name: string, act: () => PromiseLike<unknown>): Promise<void> => {
+        const toldBefore = told.length;
+        const platformBefore = platform.length;
+        const before = reads();
+        await act();
+        // A change made by writing the settings file arrives once VS Code has
+        // noticed the file, which is some time after the write returned.
+        for (let round = 0; round < 40 && told.length === toldBefore; round += 1) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 250));
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        steps[name] = {
+          told: told.slice(toldBefore),
+          platform: platform.slice(platformBefore),
+          before,
+          after: reads(),
+        };
+      };
+      const write = (content: Record<string, unknown>): PromiseLike<void> =>
+        vscode.workspace.fs.writeFile(
+          settingsFile as vscode.Uri,
+          new TextEncoder().encode(JSON.stringify(content))
+        );
+
+      try {
+        await step('key', () => settings.update('tone', 'loud', SettingsTarget.Global));
+        await step('language', () =>
+          settings.update('tone', 'soft', SettingsTarget.Global, { languageId: 'markdown' }, true)
+        );
+        // The section written as one object, the way a settings file allows.
+        await step('object', () => write({ [SETTINGS_SECTION]: { limit: 7 } }));
+        await step('cleared', () => write({}));
+        // Two keys in one change, the longer of two that share a prefix first.
+        await step('pair', () =>
+          write({
+            [`${SETTINGS_SECTION}.toneExtra`]: 'extra',
+            [`${SETTINGS_SECTION}.tone`]: 'folder',
+          })
+        );
+        return JSON.stringify(steps);
+      } finally {
+        for (const subscription of subscriptions) {
+          subscription.dispose();
+        }
+        // Left as it was found.
+        await vscode.workspace.fs
+          .delete(settingsFile as vscode.Uri)
+          .then(undefined, () => undefined);
+        await settings.update(
+          'tone',
+          undefined,
+          SettingsTarget.Global,
+          { languageId: 'markdown' },
+          true
+        );
+        await settings.update('tone', undefined, SettingsTarget.Global);
       }
     },
   });

@@ -373,6 +373,105 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
   }
 
+  // What a settings change answers about one key rests on which keys VS Code
+  // names for the change, so it has to be read off real changes: one key
+  // written, the same key written for one language, the section written as
+  // one object in the folder's settings file, and two keys that share a
+  // prefix written at once.
+  const settingsFile = vscode.Uri.joinPath(firstFolder.uri, '.vscode', 'settings.json');
+  const changes = JSON.parse(
+    (await vscode.commands.executeCommand<string>(
+      'extKitFixture.settingsReport',
+      inside,
+      settingsFile
+    )) ?? '{}'
+  ) as Record<
+    string,
+    {
+      told: Record<'keys' | 'markdown' | 'plaintext' | 'inside', string[]>[];
+      platform: string[][];
+      before: Record<string, unknown>;
+      after: Record<string, unknown>;
+    }
+  >;
+  const changeIn = (step: string) => {
+    const entry = changes[step];
+    assert.ok(entry, `the settings report has no step "${step}"`);
+    return entry;
+  };
+  // Every key the change events of a step said yes for, in the order the
+  // fixture declares them: for a question without a scope, or with one.
+  const saidYes = (step: string, scope: 'keys' | 'markdown' | 'plaintext' | 'inside'): string[] =>
+    ['tone', 'toneExtra', 'limit'].filter((key) =>
+      changeIn(step).told.some((event) => event[scope].includes(key))
+    );
+  const namedByPlatform = (step: string): string[] =>
+    ['tone', 'toneExtra', 'limit'].filter((key) =>
+      changeIn(step).platform.some((keys) => keys.includes(key))
+    );
+
+  // One key written: the change is about that key and no other, a key that
+  // shares its prefix included, and about it under every scope.
+  assert.equal(changeIn('key').after['tone'], 'loud');
+  for (const scope of ['keys', 'markdown', 'plaintext', 'inside'] as const) {
+    assert.deepEqual(
+      saidYes('key', scope),
+      ['tone'],
+      `one key was written, and asked with "${scope}" the change was about ${JSON.stringify(saidYes('key', scope))}`
+    );
+  }
+
+  // The same key written for one language: a change to the key, and under a
+  // scope only where what the key reads moved.
+  assert.equal(changeIn('language').after['toneInMarkdown'], 'soft');
+  assert.equal(changeIn('language').after['tone'], 'loud');
+  assert.deepEqual(saidYes('language', 'keys'), ['tone']);
+  assert.deepEqual(saidYes('language', 'markdown'), ['tone']);
+  assert.deepEqual(
+    saidYes('language', 'plaintext'),
+    [],
+    'a value written for Markdown was reported as a change for plain text'
+  );
+  assert.deepEqual(saidYes('language', 'inside'), []);
+
+  // Never narrower than VS Code: a key VS Code names for a change is a key the
+  // change event says yes for.
+  for (const step of Object.keys(changes)) {
+    assert.deepEqual(
+      namedByPlatform(step).filter((key) => !saidYes(step, 'keys').includes(key)),
+      [],
+      `VS Code named a key in "${step}" that the change event said no for`
+    );
+  }
+
+  // The section written as one object. VS Code reads the key out of it and
+  // names the section, not the key, which is why a change that names no key of
+  // the section counts for all of them. Noticing the file is the workbench's
+  // doing, so a change that never arrived is reported rather than failed on.
+  const object = changeIn('object');
+  const objectRead = object.before['limit'] !== object.after['limit'];
+  if (objectRead) {
+    assert.ok(
+      saidYes('object', 'keys').includes('limit') && saidYes('object', 'inside').includes('limit'),
+      `the key's value moved from ${String(object.before['limit'])} to ${String(object.after['limit'])} ` +
+        `through the section, and the change was about ${JSON.stringify(object.told)}`
+    );
+  }
+
+  // Two keys that share a prefix, the longer first. Whether VS Code names the
+  // shorter one for such a change is recorded rather than required.
+  const pair = changeIn('pair');
+  mark(
+    `settings:report:${JSON.stringify({
+      steps: Object.keys(changes).length,
+      objectRead,
+      objectNamedByPlatform: namedByPlatform('object'),
+      pairMoved: ['tone', 'toneExtra'].filter((key) => pair.before[key] !== pair.after[key]),
+      pairNamedByPlatform: namedByPlatform('pair'),
+      pairAnswered: saidYes('pair', 'keys'),
+    })}`
+  );
+
   // The fixture registered a timeline provider through a raw registration. VS
   // Code refuses a second provider under an id that is in use, so the refusal
   // shows the host holds the one registered at activation.

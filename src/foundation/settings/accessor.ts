@@ -33,6 +33,33 @@ export interface SettingsSnapshot<T extends object> {
 export interface SettingsChangeEvent<T extends object> {
   /** Whether this change touched this section, optionally for a given scope. */
   affects(scope?: SettingsScope): boolean;
+  /**
+   * Whether this change concerns one setting, optionally for a given scope.
+   *
+   * Without a scope the question is about the key wherever it was written: a
+   * value set for one folder or one language counts, though it changes nothing
+   * a read without a scope returns. With a scope, the platform compares what
+   * the key reads there before and after the change.
+   *
+   * Yes when the change names the key. No when it names another key of this
+   * section and not this one. A change that names none of the section's keys
+   * was reported above them — on the section itself, which is how a value
+   * written there as one object arrives — and may have carried this key with
+   * it, so it counts for every key. That is the direction that cannot miss a
+   * change.
+   *
+   * Asking reads no setting, so it cannot fail on an invalid value.
+   *
+   * @example
+   * ```ts
+   * const subscription = settings.onDidChange((event) => {
+   *   if (event.affectsKey('exclude') || event.affectsKey('limit')) {
+   *     rebuildIndex();
+   *   }
+   * });
+   * ```
+   */
+  affectsKey(key: keyof T, scope?: SettingsScope): boolean;
   /** Re-reads the section for a scope. */
   read(scope?: SettingsScope): SettingsSnapshot<T>;
 }
@@ -214,6 +241,31 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
     };
   };
 
+  const pathOf = (key: string): string => `${definition.section}.${key}`;
+
+  /**
+   * Whether a change that affects the section for a scope concerns one of its
+   * keys, as far as the event can say.
+   *
+   * Named: yes. Not named while another declared key is: no, a sibling
+   * changed and this value was left alone. Neither: the change was reported
+   * above the keys — on the section itself — and may have carried this key
+   * with it, so it counts. That last case is the direction that cannot miss a
+   * change.
+   *
+   * Which keys a change names is the platform's answer, taken at its word.
+   * VS Code has been seen to answer no for a key when the same change names,
+   * ahead of it, another key that is this one with more characters on the
+   * end — `limitExtra` ahead of `limit`.
+   */
+  const changeConcernsKey = (
+    source: SettingsChangeSource,
+    key: string,
+    scope: SettingsScope | undefined
+  ): boolean =>
+    source.affects(pathOf(key), scope) ||
+    !keys.some((other) => source.affects(pathOf(other), scope));
+
   // The accessor invalidates its own cache, independent of whether application
   // code ever subscribes. Relying on a user listener to do it would hand back a
   // permanently stale value to anyone who only reads.
@@ -270,6 +322,11 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
         }
         listener({
           affects: (scope) => source.affects(definition.section, scope),
+          // The section first, for the scope asked about: a key named in a
+          // change that left this scope's values alone is not a change here.
+          affectsKey: (key, scope) =>
+            source.affects(definition.section, scope) &&
+            changeConcernsKey(source, String(key), scope),
           read: (scope) => buildSnapshot(scope),
         });
       });
@@ -284,21 +341,6 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
       // must not read configuration.
       let hasLast = false;
       let last: Values[K] | undefined;
-      const pathOf = (name: string): string => `${definition.section}.${name}`;
-
-      /**
-       * Whether the first change this watch sees concerns its key. There is no
-       * earlier value to compare with, so the event has to say.
-       *
-       * Named: yes. Not named while another declared key is: no, a sibling
-       * changed and this value was left alone. Neither: the change was reported
-       * above the keys — on the section itself — and may have carried this key
-       * with it, so it counts. That last case is the direction that cannot
-       * miss a change.
-       */
-      const firstChangeConcernsKey = (source: SettingsChangeSource): boolean =>
-        source.affects(pathOf(String(key)), scope) ||
-        !Object.keys(definition.values).some((other) => source.affects(pathOf(other), scope));
 
       return capability.onDidChange((source) => {
         // The section-level gate is the one that cannot miss a change: VS Code
@@ -329,12 +371,13 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
         }
 
         if (!hasLast) {
-          // Nothing to compare with yet. If the event was about a sibling, the
-          // value just read is the one from before it: it is remembered without
-          // a call, and every later event is decided by comparison.
+          // Nothing to compare with yet, so the event has to say whether it
+          // concerns this key. If it was about a sibling, the value just read
+          // is the one from before it: it is remembered without a call, and
+          // every later event is decided by comparison.
           hasLast = true;
           last = current;
-          if (firstChangeConcernsKey(source)) {
+          if (changeConcernsKey(source, String(key), scope)) {
             listener(current);
           }
           return;
