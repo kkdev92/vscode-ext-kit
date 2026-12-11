@@ -36,6 +36,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { inspectPackedFiles } from './package-contents.mjs';
+
 const ROOT = resolve(import.meta.dirname, '..');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
@@ -104,18 +106,31 @@ try {
       `${Math.round(packed.unpackedSize / 1024)} KiB unpacked`
   );
 
-  // A budget, not a limit for its own sake. `files` ships `src` and source maps
-  // on purpose so a consumer can step into the library, which is most of the
-  // unpacked size; the point of the numbers is to notice when something *else*
-  // starts riding along.
-  note(packed.files.length < 600, `file count within budget (${packed.files.length} < 600)`);
+  // What may ride along, by name. `files` ships `src` and source maps on
+  // purpose so a consumer can step into the library; anything else in the
+  // tarball -- an output whose source moved, a build cache, a note -- is listed
+  // here by path, and so is a source file the build left without an output.
+  const contents = inspectPackedFiles(packed.files.map((file) => file.path));
   note(
-    packed.size < 650 * 1024,
-    `tarball within budget (${Math.round(packed.size / 1024)} KiB < 650)`
+    contents.unexpected.length === 0,
+    contents.unexpected.length === 0
+      ? 'every packed file is one the package means to publish'
+      : `packed files that do not belong:\n  ${contents.unexpected.join('\n  ')}`
   );
   note(
-    !packed.files.some((file) => file.path.startsWith('dist/capabilities/ui/index')),
-    'no stale pre-move output in dist/'
+    contents.incomplete.length === 0,
+    contents.incomplete.length === 0
+      ? 'every packed source file has its four outputs in dist/'
+      : `packed sources missing an output:\n  ${contents.incomplete.join('\n  ')}`
+  );
+
+  // A coarse alarm beside the check above, which is the one that knows what a
+  // file is. Each module adds five files, so these are set to notice a jump
+  // rather than to ration modules: look at what arrived before raising them.
+  note(packed.files.length < 800, `file count within budget (${packed.files.length} < 800)`);
+  note(
+    packed.size < 900 * 1024,
+    `tarball within budget (${Math.round(packed.size / 1024)} KiB < 900)`
   );
 
   // 2. A consumer project, ESM, with a stub `vscode` in node_modules.
