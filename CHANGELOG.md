@@ -134,6 +134,20 @@ case.
   so an object written by hand to stand in for it has to supply them;
   `createFakeEditor` already does.
 
+- A settings change says which keys it is about. The event `onDidChange` hands
+  over gains `affectsKey(key, scope?)`, beside `affects(scope?)` for the group.
+  Without a scope it answers for the key wherever it was written, so a
+  listener for a `resource`-scoped or language-overridable setting hears a
+  value set for one folder or one language. `watch` without a scope does not
+  follow those, because what it reads does not move. With a scope the answer
+  is yes only where what the key reads moved. Extensions had been asking
+  `vscode.workspace.onDidChangeConfiguration` for this directly.
+
+  A change that names none of the group's keys counts for every key. VS Code
+  reports a group written in a settings file as one object that way, and
+  reads the keys out of it. `SettingsChangeEvent` gains the member, so an
+  object written by hand to stand in for one has to supply it.
+
 - `SettingSpec.minimum` and `SettingSpec.maximum`: `setting.number` and
   `setting.integer` now state the bounds they enforce, and `setting.nullable`
   keeps the ones its inner spec states. Each is present only when it was given,

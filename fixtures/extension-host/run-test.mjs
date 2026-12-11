@@ -222,6 +222,32 @@ try {
       `Output channel ${eventsReport.slice('events:report:'.length)}\n`
   );
 
+  // What a settings change answers about one key. The in-host test throws when
+  // a written key is not the one the change is about, or when a question with
+  // a scope is not narrowed to it. The marker carries the two things that are
+  // VS Code's own: whether it read a key out of a section written as one
+  // object, and which keys it named when two that share a prefix changed at
+  // once.
+  const settingsReport = markers.find((entry) => entry.startsWith('settings:report:'));
+  if (settingsReport === undefined) {
+    fail('what a settings change answers about one key was never checked against VS Code', markers);
+  }
+  const settings = JSON.parse(settingsReport.slice('settings:report:'.length));
+  process.stdout.write(
+    'confirmed: a settings change was about the key that was written and no other, ' +
+      'and under a scope only where what the key reads moved\n'
+  );
+  process.stdout.write(
+    settings.objectRead
+      ? 'confirmed: a key written through its section as one object counted as changed ' +
+          `(VS Code named ${JSON.stringify(settings.objectNamedByPlatform)} of the keys)\n`
+      : 'note: this host reported no change for a section written as one object\n'
+  );
+  process.stdout.write(
+    `observed: of two keys that share a prefix, ${JSON.stringify(settings.pairMoved)} moved at ` +
+      `once and VS Code named ${JSON.stringify(settings.pairNamedByPlatform)}\n`
+  );
+
   process.stdout.write(`extension host contract OK (VS Code ${version})\n`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });

@@ -38,6 +38,11 @@
         "category": "Ext Kit Fixture"
       },
       {
+        "command": "extKitFixture.settingsReport",
+        "title": "Settings Report",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.viewReport",
         "title": "View Report",
         "category": "Ext Kit Fixture"
@@ -48,6 +53,25 @@
         "category": "Ext Kit Fixture"
       }
     ],
+    "configuration": {
+      "title": "Ext Kit Fixture",
+      "properties": {
+        "extKitFixture.settings.tone": {
+          "type": "string",
+          "default": "plain",
+          "scope": "language-overridable"
+        },
+        "extKitFixture.settings.toneExtra": {
+          "type": "string",
+          "default": "plain"
+        },
+        "extKitFixture.settings.limit": {
+          "type": "number",
+          "default": 1,
+          "scope": "resource"
+        }
+      }
+    },
     "views": {
       "explorer": [
         {

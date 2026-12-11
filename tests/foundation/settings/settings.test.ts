@@ -182,6 +182,32 @@ describe('createSettingsAccessor', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('says which of its keys a change concerns', () => {
+    const { read } = accessor();
+    const seen: string[][] = [];
+    const subscription = read.onDidChange((event) => {
+      seen.push(
+        (['enabled', 'interval'] as const).filter((key) => event.affectsKey(key)),
+        (['enabled', 'interval'] as const).filter((key) =>
+          event.affectsKey(key, { resource: uri('/a') })
+        )
+      );
+    });
+
+    capability._fireChange([`${SECTION}.interval`]);
+    // The fake keeps no earlier values to compare, so it answers a question
+    // with a scope as it answers one without.
+    expect(seen).toEqual([['interval'], ['interval']]);
+
+    // Reported on the section: it names neither key and may have carried both.
+    capability._fireChange([SECTION]);
+    expect(seen.slice(2)).toEqual([
+      ['enabled', 'interval'],
+      ['enabled', 'interval'],
+    ]);
+    subscription.dispose();
+  });
+
   it('rejects an unknown key', () => {
     const broken = createSettingsAccessor({
       definition: { section: SECTION, values: definition.values, policy: 'lenient' },

@@ -115,6 +115,7 @@ See [Text editor commands](#text-editor-commands), [Documents](#documents) and
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `workspace.getConfiguration`                                | `module.settings.add`, for a `defineSettings`, whose `token` injects a `SettingsAccessor`               |
 | `workspace.onDidChangeConfiguration`                        | `SettingsAccessor.watch` for one key, `SettingsAccessor.onDidChange` for the group                      |
+| `ConfigurationChangeEvent.affectsConfiguration`             | `SettingsChangeEvent.affects` for the group, `SettingsChangeEvent.affectsKey` for one key               |
 | `workspace.workspaceFolders`                                | `Workspace.folders`                                                                                     |
 | `workspace.getWorkspaceFolder`                              | `Workspace.folderOf`                                                                                    |
 | `workspace.asRelativePath`                                  | `Workspace.relativePath`                                                                                |
@@ -403,8 +404,18 @@ export const settingsModule = defineModule('settings', (module): undefined => {
       const subscription = settings.watch('enabled', undefined, (enabled) => {
         context.logger.info('projects toggled', { enabled });
       });
+      // `watch` follows what one scope reads. `enabled` can also be set for a
+      // single folder, which moves nothing a read without a scope returns. A
+      // change event says which keys it is about wherever they were written,
+      // and the listener reads again for the resources it cares about.
+      const changes = settings.onDidChange((event) => {
+        if (event.affectsKey('enabled') || event.affectsKey('exclude')) {
+          context.logger.info('which projects are listed may have changed');
+        }
+      });
       context.signal.addEventListener('abort', () => {
         subscription.dispose();
+        changes.dispose();
       });
     },
   });
@@ -418,6 +429,18 @@ resource and per language, and a language value outranks a _more local_
 non-language value. An invalid configured value is never silently replaced:
 `Strict` fails the read, `Lenient` falls back to the default **and** records a
 diagnostic.
+
+A change is heard two ways. `watch` follows one key as one scope reads it, and
+calls back with the new value only when that value moved. `onDidChange` hands
+over every change to the group, and the event says what it is about: `affects()`
+for the group, `affectsKey('exclude')` for one key. Asked without a scope,
+`affectsKey` answers for the key wherever it was written, so it is the one for
+a `resource`-scoped or language-overridable setting whose listener reads again
+for each document: a value set for one folder or one language counts, though a
+read without a scope returns what it did before. Asked with a scope, it is yes
+only where what the key reads moved. A change that names none of the group's
+keys counts for every one of them, because that is how VS Code reports a group
+written in a settings file as one object.
 
 A setting that names a folder inside the workspace — where to save images,
 where to export to — is a string, and the check that it stays inside is
