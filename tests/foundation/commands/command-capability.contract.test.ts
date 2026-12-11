@@ -10,12 +10,24 @@ import type { CommandCapability } from '../../../src/foundation/platform/ports.j
 
 // A stand-in for the `vscode.commands` behavior this adapter depends on:
 // registering a duplicate id throws, an unknown id rejects, a plain command
-// handler is awaited, and both its value and rejection reach the caller.
+// handler is awaited, both its value and rejection reach the caller, and the
+// disposable a registration returns unregisters once however often it is
+// disposed.
 //
 // This proves the adapter maps onto that contract. It does NOT prove VS Code
 // itself behaves this way -- that is what the Extension Host lane is for.
 const vscodeMock = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  /** A `vscode.Disposable`: the callback runs on the first `dispose()` only. */
+  const disposable = (callOnDispose: () => void): { dispose(): void } => {
+    let pending: (() => void) | undefined = callOnDispose;
+    return {
+      dispose(): void {
+        pending?.();
+        pending = undefined;
+      },
+    };
+  };
   /** The `vscode.TextEditor` shape the adapter's conversion reads. */
   const stubTextEditor = (): unknown => ({
     document: {
@@ -39,11 +51,9 @@ const vscodeMock = vi.hoisted(() => {
             throw new Error(`command '${id}' already exists`);
           }
           handlers.set(id, callback);
-          return {
-            dispose(): void {
-              handlers.delete(id);
-            },
-          };
+          return disposable(() => {
+            handlers.delete(id);
+          });
         },
         registerTextEditorCommand(
           id: string,
@@ -58,11 +68,9 @@ const vscodeMock = vi.hoisted(() => {
           handlers.set(id, (...args: unknown[]) =>
             callback(stubTextEditor(), { kind: 'stub-edit' }, ...args)
           );
-          return {
-            dispose(): void {
-              handlers.delete(id);
-            },
-          };
+          return disposable(() => {
+            handlers.delete(id);
+          });
         },
         async executeCommand(id: string, ...args: unknown[]): Promise<unknown> {
           const handler = handlers.get(id);
@@ -176,6 +184,30 @@ function describeCommandCapability(name: string, create: () => CommandCapability
 
       capability.register('test.dispose', () => 'second');
       await expect(capability.execute<string>('test.dispose')).resolves.toBe('second');
+    });
+
+    it('leaves a later registration alone when an earlier one is disposed again', async () => {
+      const capability = create();
+      const first = capability.register('test.again', () => 'first');
+      first.dispose();
+      capability.register('test.again', () => 'second');
+
+      // The id has a new owner by now, which is not the first handle's to
+      // remove.
+      first.dispose();
+
+      await expect(capability.execute<string>('test.again')).resolves.toBe('second');
+    });
+
+    it('holds a text editor registration to the same rule', async () => {
+      const capability = create();
+      const first = capability.registerTextEditor('test.editorAgain', () => undefined);
+      first.dispose();
+      capability.register('test.editorAgain', () => 'plain');
+
+      first.dispose();
+
+      await expect(capability.execute<string>('test.editorAgain')).resolves.toBe('plain');
     });
 
     it('resolves undefined for a handler that returns nothing', async () => {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, it, expect, vi } from 'vitest';
 import {
   createVSCodeMock,
@@ -22,10 +24,17 @@ import {
  */
 describe('createVSCodeMock: consumer-facing surface', () => {
   describe('version', () => {
-    it('reports a plausible version string', () => {
+    it('reports the oldest VS Code the package supports', () => {
       const mock = createVSCodeMock(vi);
+      const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as {
+        engines: { vscode: string };
+      };
 
-      expect(mock.version).toBe('1.125.0');
+      // The mock's value is written out by hand, and the floor moves with
+      // `engines.vscode`. This is what notices when the two part: a version
+      // below the floor sends code that branches on it down a path no editor
+      // the extension can be installed on takes.
+      expect(mock.version).toBe(manifest.engines.vscode.replace(/^[^\d]*/, ''));
     });
 
     it('is distinct from TextDocument.version, which is a document revision', async () => {
@@ -356,6 +365,27 @@ describe('faithfulness to the real API', () => {
       mock.commands.executeCommand('setContext', 'ext.enabled', true)
     ).resolves.toBeUndefined();
     expect(mock.commands.executeCommand).toHaveBeenCalledWith('setContext', 'ext.enabled', true);
+  });
+
+  it('unregisters a command once, however often its registration is disposed', async () => {
+    // A `vscode.Disposable` runs its callback once. Disposed again after the id
+    // was registered a second time, the first registration must leave the new
+    // one in place.
+    const mock = createVSCodeMock(vi);
+    const first = mock.commands.registerCommand('ext.again', () => 'first');
+    first.dispose();
+    mock.commands.registerCommand('ext.again', () => 'second');
+    const editorFirst = mock.commands.registerTextEditorCommand('ext.editorAgain', () => 'first');
+    editorFirst.dispose();
+    mock.commands.registerCommand('ext.editorAgain', () => 'plain');
+
+    first.dispose();
+    editorFirst.dispose();
+
+    await expect(mock.commands.executeCommand('ext.again')).resolves.toBe('second');
+    await expect(mock.commands.executeCommand('ext.editorAgain')).resolves.toBe('plain');
+    // Still a spy that counts every call.
+    expect(first.dispose).toHaveBeenCalledTimes(2);
   });
 
   it('still rejects a built-in it cannot stand in for', () => {

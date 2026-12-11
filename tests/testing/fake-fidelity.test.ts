@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SettingsTarget } from '../../src/foundation/platform/ports.js';
 import type { WebviewViewSurface } from '../../src/foundation/platform/ports.js';
+import { createFakeCommands } from '../../src/testing/fakes/fake-commands.js';
 import { createFakeEditor } from '../../src/testing/fakes/fake-editor.js';
 import { fakeUri } from '../../src/testing/fakes/fake-filewatcher.js';
 import { createFakeSettings } from '../../src/testing/fakes/fake-settings.js';
@@ -232,5 +233,79 @@ describe('the fake editor', () => {
       path: '/home/dev/notes.md',
       text: 'vscode-remote://ssh-box/home/dev/notes.md',
     });
+  });
+
+  const at = (character: number): { line: number; character: number } => ({ line: 0, character });
+
+  it('spends neither a queued refusal nor an undo stop on a batch it rejects', async () => {
+    // VS Code rejects an overlapping batch in the extension host, before the
+    // window is asked to apply it. Whether the window would have refused is a
+    // question that batch never reaches.
+    const editors = createFakeEditor();
+    editors._open({ text: 'abcdef' });
+    editors._refuseNextEdit();
+
+    await expect(
+      editors.active?.applyEdits([
+        { range: { start: at(0), end: at(3) }, text: 'X' },
+        { range: { start: at(2), end: at(5) }, text: 'Y' },
+      ])
+    ).rejects.toThrow('Overlapping ranges are not allowed!');
+
+    expect(editors._text()).toBe('abcdef');
+    expect(editors.undoStops).toEqual([]);
+    await expect(
+      editors.active?.applyEdits([{ range: { start: at(0), end: at(1) }, text: 'X' }])
+    ).resolves.toBe(false);
+  });
+
+  it('reads a range given end first as the span it covers', async () => {
+    // `vscode.Range` puts its ends in document order, so writing a range
+    // backwards neither hides an overlap nor creates one.
+    const editors = createFakeEditor();
+    editors._open({ text: 'abcdef' });
+
+    await expect(
+      editors.active?.applyEdits([
+        { range: { start: at(3), end: at(0) }, text: 'X' },
+        { range: { start: at(1), end: at(1) }, text: 'Y' },
+      ])
+    ).rejects.toThrow('Overlapping ranges are not allowed!');
+
+    await expect(
+      editors.active?.applyEdits([
+        { range: { start: at(3), end: at(0) }, text: 'X' },
+        { range: { start: at(3), end: at(3) }, text: 'Y' },
+      ])
+    ).resolves.toBe(true);
+    expect(editors._text()).toBe('XYdef');
+  });
+});
+
+describe('the fake commands', () => {
+  it('list a command once after it was released and registered again', () => {
+    const commands = createFakeCommands();
+    commands.register('sample.first', () => undefined);
+    const released = commands.register('sample.again', () => undefined);
+    commands.registerTextEditor('sample.editor', () => undefined);
+
+    released.dispose();
+    commands.register('sample.again', () => undefined);
+
+    // In registration order, so the id that was registered again is last.
+    expect(commands.registeredIds).toEqual(['sample.first', 'sample.editor', 'sample.again']);
+  });
+
+  it('keep listing a command whose earlier registration is disposed a second time', () => {
+    // A `vscode.Disposable` runs once. By the second call the id belongs to a
+    // later registration.
+    const commands = createFakeCommands();
+    const first = commands.register('sample.again', () => undefined);
+    first.dispose();
+    commands.register('sample.again', () => undefined);
+
+    first.dispose();
+
+    expect(commands.registeredIds).toEqual(['sample.again']);
   });
 });

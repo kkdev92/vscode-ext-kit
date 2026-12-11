@@ -16,9 +16,10 @@ import type {
  * In-memory command capability for tests.
  *
  * Mirrors the command port's observable behavior rather than being lenient:
- * a duplicate id throws, an unknown id rejects, and both return values and
- * rejections propagate. Shared contract tests pin the real adapter behavior
- * represented here; VS Code behavior outside the port is not implied.
+ * a duplicate id throws, an unknown id rejects, both return values and
+ * rejections propagate, and a registration is released once however often it
+ * is disposed. Shared contract tests pin the real adapter behavior represented
+ * here; VS Code behavior outside the port is not implied.
  */
 export interface FakeCommands extends CommandCapability {
   /** Ids currently registered, in registration order. */
@@ -67,9 +68,30 @@ export function createFakeCommands(): FakeCommands {
   const invocations = new Map<string, number>();
   const has = (id: string): boolean => handlers.has(id) || textEditorHandlers.has(id);
 
+  /**
+   * One registration's handle.
+   *
+   * It releases once, as a `vscode.Disposable` runs its callback once. A
+   * second `dispose()` must be a no-op: by then the id may belong to a later
+   * registration, which is not this handle's to remove.
+   */
+  const registration = (id: string, registry: Map<string, unknown>): PlatformRegistration => {
+    let live = true;
+    return {
+      dispose(): void {
+        if (!live) {
+          return;
+        }
+        live = false;
+        registry.delete(id);
+        order.splice(order.indexOf(id), 1);
+      },
+    };
+  };
+
   return {
     get registeredIds(): readonly string[] {
-      return order.filter((id) => has(id));
+      return [...order];
     },
 
     invocationCount(id: string): number {
@@ -84,11 +106,7 @@ export function createFakeCommands(): FakeCommands {
       handlers.set(id, handler);
       order.push(id);
 
-      return {
-        dispose(): void {
-          handlers.delete(id);
-        },
-      };
+      return registration(id, handlers);
     },
 
     registerTextEditor(
@@ -103,11 +121,7 @@ export function createFakeCommands(): FakeCommands {
       textEditorHandlers.set(id, handler);
       order.push(id);
 
-      return {
-        dispose(): void {
-          textEditorHandlers.delete(id);
-        },
-      };
+      return registration(id, textEditorHandlers);
     },
 
     executeTextEditor(
