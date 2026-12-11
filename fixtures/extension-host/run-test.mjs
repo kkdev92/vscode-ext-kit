@@ -223,11 +223,13 @@ try {
   );
 
   // What a settings change answers about one key. The in-host test throws when
-  // a written key is not the one the change is about, or when a question with
-  // a scope is not narrowed to it. The marker carries the two things that are
-  // VS Code's own: whether it read a key out of a section written as one
-  // object, and which keys it named when two that share a prefix changed at
-  // once.
+  // a written key is not the one the change is about, when a question with a
+  // scope is not narrowed to it, or when a key VS Code named did not reach the
+  // listener, the watch and the cached read. The marker carries the things
+  // that are VS Code's own: whether it read a key out of a section written as
+  // one object, which keys it named when two that share a prefix changed at
+  // once, and what it answered for the section when a key of a neighbouring
+  // section was listed first.
   const settingsReport = markers.find((entry) => entry.startsWith('settings:report:'));
   if (settingsReport === undefined) {
     fail('what a settings change answers about one key was never checked against VS Code', markers);
@@ -246,6 +248,13 @@ try {
   process.stdout.write(
     `observed: of two keys that share a prefix, ${JSON.stringify(settings.pairMoved)} moved at ` +
       `once and VS Code named ${JSON.stringify(settings.pairNamedByPlatform)}\n`
+  );
+  process.stdout.write(
+    settings.neighbourNamed
+      ? 'confirmed: a key listed after a key of a neighbouring section reached the listener, ' +
+          'the watch and the cached read (asked about the section itself, VS Code answered ' +
+          `${JSON.stringify(settings.neighbourSectionByPlatform)})\n`
+      : 'note: this host reported no change for a key written beside a key of a neighbouring section\n'
   );
 
   // Which tab a shown document got. The in-host test throws when a document

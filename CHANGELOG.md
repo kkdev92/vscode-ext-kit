@@ -176,6 +176,16 @@ case.
 
 ### Fixed
 
+- A settings group hears a change that VS Code does not attribute to its
+  section. When one change lists a key of another section ahead of the group's
+  keys, and that section's name is the group's with more characters on the end
+  (`sampleExtra.flag` ahead of `sample.limit`), VS Code 1.150.0 answers no when
+  asked whether the change affects `sample`, and yes when asked about
+  `sample.limit`. The group asked about the section alone, so `read()` went on
+  returning the value from before the change, and `onDidChange` and `watch`
+  listeners were not called. It now asks about each key it declares as well.
+  Several keys change at once when a settings file is saved with more than one
+  edit.
 - `ActiveEditor.languageId` reads the document's language when asked. An
   editor a handler kept while the language of its document was changed went on
   reporting the old one.

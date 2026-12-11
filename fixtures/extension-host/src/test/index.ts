@@ -376,8 +376,9 @@ export async function run(): Promise<void> {
   // What a settings change answers about one key rests on which keys VS Code
   // names for the change, so it has to be read off real changes: one key
   // written, the same key written for one language, the section written as
-  // one object in the folder's settings file, and two keys that share a
-  // prefix written at once.
+  // one object in the folder's settings file, two keys that share a prefix
+  // written at once, and a key written beside a key of another section whose
+  // name starts with this section's.
   const settingsFile = vscode.Uri.joinPath(firstFolder.uri, '.vscode', 'settings.json');
   const changes = JSON.parse(
     (await vscode.commands.executeCommand<string>(
@@ -390,6 +391,8 @@ export async function run(): Promise<void> {
     {
       told: Record<'keys' | 'markdown' | 'plaintext' | 'inside', string[]>[];
       platform: string[][];
+      platformSection: boolean[];
+      watched: unknown[];
       before: Record<string, unknown>;
       after: Record<string, unknown>;
     }
@@ -461,6 +464,33 @@ export async function run(): Promise<void> {
   // Two keys that share a prefix, the longer first. Whether VS Code names the
   // shorter one for such a change is recorded rather than required.
   const pair = changeIn('pair');
+
+  // A key of this section listed after a key of another section, whose name is
+  // this section's with more characters on the end. What VS Code answers for
+  // the section itself then is recorded rather than required. Where it names
+  // the key, the change has to arrive whatever was said for the section: at a
+  // listener, at a watch on the key, and in what a read without a scope
+  // returns. Noticing the file is the workbench's doing, as above.
+  const neighbour = changeIn('neighbour');
+  const neighbourNamed = namedByPlatform('neighbour').includes('tone');
+  if (neighbourNamed) {
+    assert.deepEqual(
+      saidYes('neighbour', 'keys'),
+      ['tone'],
+      `a key written beside another section's reached a listener as ${JSON.stringify(neighbour.told)}`
+    );
+    assert.deepEqual(
+      neighbour.watched,
+      ['beside'],
+      `a watch on a key written beside another section's was handed ${JSON.stringify(neighbour.watched)}`
+    );
+    assert.equal(
+      neighbour.after['tone'],
+      'beside',
+      `a key written beside another section's still read ${JSON.stringify(neighbour.after['tone'])}`
+    );
+  }
+
   mark(
     `settings:report:${JSON.stringify({
       steps: Object.keys(changes).length,
@@ -469,6 +499,8 @@ export async function run(): Promise<void> {
       pairMoved: ['tone', 'toneExtra'].filter((key) => pair.before[key] !== pair.after[key]),
       pairNamedByPlatform: namedByPlatform('pair'),
       pairAnswered: saidYes('pair', 'keys'),
+      neighbourNamed,
+      neighbourSectionByPlatform: neighbour.platformSection,
     })}`
   );
 

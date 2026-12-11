@@ -75,6 +75,13 @@ What it settles, and nothing else can:
   of them. Measured on 1.150.0, two keys that share a prefix and change at
   once, the longer first, leave the shorter one unnamed; the lane records which
   of them VS Code named rather than requiring either answer.
+- **A change VS Code does not attribute to the section.** A key of the section
+  is written in one change with a key of another section whose name is the
+  section's with more characters on the end, that one listed first. Measured on
+  1.150.0, VS Code then answers no when asked whether the change affects the
+  section, and yes when asked about the key. The lane requires the change to
+  reach a listener, a watch on the key and the cached read all the same, and
+  records what VS Code answered for the section.
 - **Which tab a shown document gets**, which is VS Code's answer to what the
   Editors service passed on. A document shown as a preview gets a preview tab,
   and one shown to stay gets a tab that stays. What VS Code does with a
