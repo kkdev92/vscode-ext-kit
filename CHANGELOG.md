@@ -17,6 +17,25 @@ case.
 
 ## [Unreleased]
 
+## [7.5.0] - 2026-12-11
+
+**Workspace trust in `Workspace`, a `Clipboard` service, documents and editor
+events and watchers in `Editors`, settings changes that say which keys they are
+about, the manifest check's lists read off the plan, and numeric bounds
+compared with the manifest.** The VS Code floor stays at `^1.146.0`. No export
+is removed or renamed and no signature is narrowed, but some of the changes can
+make what passed fail. The manifest check compares a numeric setting's
+`minimum` and `maximum` with the manifest's, and `vscode-ext-kit manifest`
+given `--kit` needs a copy of this package that exports
+`declaredContributions`. `WorkspaceService`, `EditorService` and
+`SettingsChangeEvent` gain members, so an object written by hand to stand in
+for one has to supply them, and `OperationKind` gains `EditorWatcher`, so an
+exhaustive `switch` over it needs the new case. `describePlan` lists
+`Clipboard` among `frameworkServices`. The editor fake, the fake commands and
+the `vscode` mock answer as VS Code does, so a test that passed against them may
+now fail where a real window would. A settings group also hears changes that
+VS Code does not attribute to its section.
+
 ### Added
 
 - `declaredContributions(plan)` in `./testing`, for `assertManifestMatches` and
@@ -1821,7 +1840,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.4.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.0...HEAD
+[7.5.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.4.0...v7.5.0
 [7.4.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.3.0...v7.4.0
 [7.3.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.2.0...v7.3.0
 [7.2.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.1.0...v7.2.0
