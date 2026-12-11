@@ -607,6 +607,41 @@ export async function run(): Promise<void> {
   await vscode.commands.executeCommand('timeline.focus');
   await settle();
 
+  // The system clipboard is the one thing this lane shares with whoever
+  // started it, so it is driven only on request. What was on it is theirs:
+  // nothing read from it goes into a message or a marker, and it is put back
+  // unless something else has been copied in the meantime.
+  if (process.env['VSCODE_EXT_KIT_CLIPBOARD'] === '1') {
+    const stamp = String(Date.now());
+    const written = `ext-kit fixture ${stamp}: written by the service, 日本語`;
+    const placed = `ext-kit fixture ${stamp}: placed by VS Code, 日本語`;
+    const before = await vscode.env.clipboard.readText();
+    try {
+      // The service writes, and both the service and VS Code read it back.
+      const readBack = await vscode.commands.executeCommand<string>(
+        'extKitFixture.clipboardReport',
+        written
+      );
+      assert.ok(readBack === written, 'the Clipboard service did not read back what it wrote');
+      assert.ok(
+        (await vscode.env.clipboard.readText()) === written,
+        'VS Code did not find on the clipboard what the Clipboard service wrote'
+      );
+      // VS Code writes, and the service reads it.
+      await vscode.env.clipboard.writeText(placed);
+      assert.ok(
+        (await vscode.commands.executeCommand<string>('extKitFixture.clipboardReport')) === placed,
+        'the Clipboard service did not read what VS Code put on the clipboard'
+      );
+    } finally {
+      const now = await vscode.env.clipboard.readText();
+      if (now === written || now === placed) {
+        await vscode.env.clipboard.writeText(before);
+      }
+    }
+    mark('clipboard:round-trip');
+  }
+
   // Answers S-1/S-2: what the runtime actually offers in this host.
   const globals = globalThis as {
     DisposableStack?: unknown;

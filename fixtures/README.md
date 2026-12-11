@@ -31,6 +31,7 @@ framework hands it, rather than on what it hands back, it belongs here.
 ```bash
 npm run test:eh                    # from the repository root
 VSCODE_VERSION=1.146.0 npm run test:eh
+VSCODE_EXT_KIT_CLIPBOARD=1 npm run test:eh   # also drives the system clipboard
 ```
 
 Launches a real VS Code (Electron), activates the fixture, invokes a command,
@@ -93,6 +94,13 @@ What it settles, and nothing else can:
 It also prints a runtime probe — Node version, `AbortSignal.any`,
 `Symbol.dispose`, `DisposableStack` — which is where the `lib` settings are
 checked against what the host actually provides.
+
+The system clipboard belongs to whoever started the run, so the lane leaves it
+alone. With `VSCODE_EXT_KIT_CLIPBOARD=1` it writes through the `Clipboard`
+service, checks that the service and VS Code each read back what the other
+wrote, and puts back the text that was there. Anything on the clipboard that is
+not text is lost, which is why this is asked for rather than done; CI leaves it
+unset.
 
 CI runs **stable only**. VS Code updates itself, so an extension published today
 runs on current stable; pinning effort to an older build spends it on a

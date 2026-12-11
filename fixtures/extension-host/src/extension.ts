@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 
 import {
+  Clipboard,
   Editors,
   SettingsTarget,
   Workspace,
@@ -27,6 +28,11 @@ const Probe = defineCommandContract<readonly [], string>({
 
 const GroupedEdit = defineCommandContract<readonly [], boolean>({
   id: 'extKitFixture.groupedEdit',
+});
+
+const ClipboardReport = defineCommandContract<readonly [write?: string], string>({
+  id: 'extKitFixture.clipboardReport',
+  title: 'Clipboard Report',
 });
 
 const EditReport = defineCommandContract<readonly [], string>({
@@ -290,6 +296,19 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
       (error: unknown) => (error instanceof Error ? error.message : String(error))
     );
     return `${String(channels.length)}:${/disposed/iu.test(outcome) ? 'closed' : 'open'}`;
+  });
+
+  // What the Clipboard service reads, after writing the text it was given if
+  // it was given any. The driver calls this only when asked to: the clipboard
+  // belongs to whoever started the run.
+  module.commands.handle(ClipboardReport, {
+    inject: { clipboard: Clipboard },
+    execute: async (_context, [write], { clipboard }) => {
+      if (write !== undefined) {
+        await clipboard.writeText(write);
+      }
+      return clipboard.readText();
+    },
   });
 
   // What the Workspace service answers about a resource, for the driver to
