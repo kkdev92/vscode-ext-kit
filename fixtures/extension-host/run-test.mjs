@@ -24,6 +24,9 @@ writeFileSync(markerFile, '', 'utf8');
 mkdirSync(workspace);
 
 const version = process.env['VSCODE_VERSION'] ?? 'stable';
+// The system clipboard belongs to whoever started the run, so the lane leaves
+// it alone unless it is asked to drive it.
+const driveClipboard = process.env['VSCODE_EXT_KIT_CLIPBOARD'] === '1';
 
 /** Fails with the full marker log, which is the only useful diagnostic here. */
 function fail(message, markers) {
@@ -45,7 +48,10 @@ try {
       '--no-sandbox',
       `--user-data-dir=${join(scratch, 'user-data')}`,
     ],
-    extensionTestsEnv: { VSCODE_EXT_KIT_MARKERS: markerFile },
+    extensionTestsEnv: {
+      VSCODE_EXT_KIT_MARKERS: markerFile,
+      VSCODE_EXT_KIT_CLIPBOARD: driveClipboard ? '1' : '0',
+    },
   });
 
   const markers = readFileSync(markerFile, 'utf8').split('\n').filter(Boolean);
@@ -282,6 +288,22 @@ try {
       `${tabs.loadedTabAfter === null ? 'none 3000 ms later' : `one ${String(tabs.loadedTabAfter)} ms later`}; ` +
       `an empty one had ${tabs.emptyTabAfter === null ? 'none after 1500 ms' : `one ${String(tabs.emptyTabAfter)} ms later`}\n`
   );
+
+  // The in-host test writes through the Clipboard service and compares what
+  // the service and VS Code read back; the marker is how this side knows a
+  // run that was asked to drive the clipboard did.
+  if (!driveClipboard) {
+    process.stdout.write(
+      'note: the system clipboard was left alone (VSCODE_EXT_KIT_CLIPBOARD=1 drives it)\n'
+    );
+  } else if (index('clipboard:round-trip') === -1) {
+    fail('the Clipboard service was never driven against the system clipboard', markers);
+  } else {
+    process.stdout.write(
+      'confirmed: the Clipboard service and VS Code read back what the other wrote ' +
+        'to the system clipboard\n'
+    );
+  }
 
   process.stdout.write(`extension host contract OK (VS Code ${version})\n`);
 } finally {
