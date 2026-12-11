@@ -248,6 +248,32 @@ try {
       `once and VS Code named ${JSON.stringify(settings.pairNamedByPlatform)}\n`
   );
 
+  // Which tab a shown document got. The in-host test throws when a document
+  // shown to stay got a preview tab, or one shown as a preview did not get one.
+  // The marker carries what is VS Code's own about a document with unsaved
+  // changes: the tab it got when a preview was asked for, and whether one that
+  // was loaded and never shown got an editor anyway.
+  const tabsReport = markers.find((entry) => entry.startsWith('tabs:report:'));
+  if (tabsReport === undefined) {
+    fail('the tab a shown document gets was never checked against VS Code', markers);
+  }
+  const tabs = JSON.parse(tabsReport.slice('tabs:report:'.length));
+  process.stdout.write(
+    tabs.previewsOn
+      ? 'confirmed: a document shown as a preview got a preview tab, and one shown to stay got a tab that stays\n'
+      : 'note: this host has preview editors turned off, so only the tab that stays was checked\n'
+  );
+  process.stdout.write(
+    'observed: a new document that starts with text, shown as a preview, got ' +
+      `${tabs.unsavedAsPreview === true ? 'a preview tab' : tabs.unsavedAsPreview === false ? 'a tab that stays' : 'no tab'}\n`
+  );
+  process.stdout.write(
+    'observed: a new document that starts with text, loaded and never shown, had ' +
+      `${tabs.loadedTabAtOnce ? 'a tab at once' : 'no tab at first'} and ` +
+      `${tabs.loadedTabAfter === null ? 'none 3000 ms later' : `one ${String(tabs.loadedTabAfter)} ms later`}; ` +
+      `an empty one had ${tabs.emptyTabAfter === null ? 'none after 1500 ms' : `one ${String(tabs.emptyTabAfter)} ms later`}\n`
+  );
+
   process.stdout.write(`extension host contract OK (VS Code ${version})\n`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });

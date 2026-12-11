@@ -258,6 +258,10 @@ function fakeDocumentUri(raw: string): WatchedUri {
  * offsets come out with `\r\n` semantics. Workspace edits are only recorded;
  * asserting their application belongs in an adapter/Extension Host test.
  *
+ * A document gets an editor only when one is asked for. The fake gives none of
+ * its own accord, which VS Code has been seen to do for a new document that
+ * starts with text.
+ *
  * @example
  * ```ts
  * const editors = createFakeEditor();

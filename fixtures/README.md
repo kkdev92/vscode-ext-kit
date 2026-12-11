@@ -75,6 +75,13 @@ What it settles, and nothing else can:
   of them. Measured on 1.150.0, two keys that share a prefix and change at
   once, the longer first, leave the shorter one unnamed; the lane records which
   of them VS Code named rather than requiring either answer.
+- **Which tab a shown document gets**, which is VS Code's answer to what the
+  Editors service passed on. A document shown as a preview gets a preview tab,
+  and one shown to stay gets a tab that stays. What VS Code does with a
+  document that has unsaved changes is recorded rather than required. Measured
+  on 1.150.0, a new document that starts with text gets a tab that stays even
+  when a preview is asked for, and one that is loaded and never shown has an
+  editor about half a second later; a new document that starts empty has none.
 
 It also prints a runtime probe — Node version, `AbortSignal.any`,
 `Symbol.dispose`, `DisposableStack` — which is where the `lib` settings are

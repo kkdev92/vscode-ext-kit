@@ -352,7 +352,8 @@ export interface ShowDocumentOptions {
   /**
    * Whether the tab is a preview, which the next preview replaces. Ignored
    * when the user has turned preview editors off, and left to the platform
-   * when omitted.
+   * when omitted. A new document that starts with text has unsaved changes,
+   * and VS Code has been seen to give it a tab that stays whatever is asked.
    */
   readonly preview?: boolean | undefined;
   /** Selected, and scrolled into view, once the document is shown. */

@@ -472,6 +472,89 @@ export async function run(): Promise<void> {
     })}`
   );
 
+  // Which tab a shown document gets is VS Code's answer to what the Editors
+  // service passed on, so it is read back from the window: a preview when one
+  // was asked for, a tab that stays when one was not. What VS Code does with a
+  // document that has unsaved changes is recorded rather than required: which
+  // tab it gets when a preview is asked for, and whether it gets an editor
+  // when it was loaded and nothing asked to show it.
+  const tabOf = (uri: string): vscode.Tab | undefined =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri);
+  const throughService = async (
+    target: vscode.Uri | string,
+    preview: boolean | null,
+    shown: boolean
+  ): Promise<string> =>
+    (await vscode.commands.executeCommand<string>(
+      'extKitFixture.shownTab',
+      target,
+      preview,
+      shown
+    )) ?? '';
+  const tabWithin = async (uri: string, limit: number): Promise<number | null> => {
+    const started = Date.now();
+    while (Date.now() - started <= limit) {
+      if (tabOf(uri) !== undefined) {
+        return Date.now() - started;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return null;
+  };
+
+  const previewed = vscode.Uri.joinPath(firstFolder.uri, 'previewed.txt');
+  const kept = vscode.Uri.joinPath(firstFolder.uri, 'kept.txt');
+  await vscode.workspace.fs.writeFile(previewed, new TextEncoder().encode('previewed\n'));
+  await vscode.workspace.fs.writeFile(kept, new TextEncoder().encode('kept\n'));
+  const previewsOn =
+    vscode.workspace.getConfiguration('workbench.editor').get<boolean>('enablePreview') !== false;
+
+  const asPreview = tabOf(await throughService(previewed, true, true))?.isPreview;
+  const asKept = tabOf(await throughService(kept, false, true))?.isPreview;
+  // With preview editors turned off there is no preview to get. The lane's
+  // window has them on unless something changed that.
+  if (previewsOn) {
+    assert.equal(asPreview, true, 'a document shown as a preview did not get a preview tab');
+  }
+  assert.equal(asKept, false, 'a document shown to stay got a preview tab');
+
+  const unsavedUri = await throughService('unsaved\n', true, true);
+  const unsavedAsPreview = tabOf(unsavedUri)?.isPreview ?? null;
+  const loadedUri = await throughService('loaded\n', null, false);
+  const loadedTabAtOnce = tabOf(loadedUri) !== undefined;
+  const loadedTabAfter = await tabWithin(loadedUri, 3000);
+  const emptyUri = await throughService('', null, false);
+  const emptyTabAfter = await tabWithin(emptyUri, 1500);
+  mark(
+    `tabs:report:${JSON.stringify({
+      previewsOn,
+      asPreview: asPreview ?? null,
+      asKept: asKept ?? null,
+      unsavedAsPreview,
+      loadedTabAtOnce,
+      loadedTabAfter,
+      emptyTabAfter,
+    })}`
+  );
+  // Left as they were found: the two files closed, and nothing unsaved.
+  for (const uri of [unsavedUri, loadedUri, emptyUri]) {
+    const unsaved = vscode.workspace.textDocuments.find(
+      (candidate) => candidate.uri.toString() === uri
+    );
+    if (unsaved !== undefined && !unsaved.isClosed) {
+      await vscode.window.showTextDocument(unsaved);
+      await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    }
+  }
+  for (const uri of [previewed, kept]) {
+    const tab = tabOf(uri.toString());
+    if (tab !== undefined) {
+      await vscode.window.tabGroups.close(tab);
+    }
+  }
+
   // The fixture registered a timeline provider through a raw registration. VS
   // Code refuses a second provider under an id that is in use, so the refusal
   // shows the host holds the one registered at activation.

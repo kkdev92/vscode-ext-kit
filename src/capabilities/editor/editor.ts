@@ -423,6 +423,11 @@ export interface EditorService {
    * loaded when there is one, unsaved changes and all. Pass a
    * {@link NewTextDocument} instead of a URI to create an `untitled:` document.
    *
+   * A new document that starts with text has unsaved changes from the first,
+   * and VS Code has been seen to give such a document an editor of its own
+   * accord a moment after it is created. One that starts empty stays out of
+   * sight.
+   *
    * Rejects when the resource cannot be read as text: a file that is not
    * there, a binary one.
    *

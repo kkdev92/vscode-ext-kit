@@ -59,6 +59,14 @@ const SettingsReport = defineCommandContract<readonly [WatchedUri, WatchedUri], 
   title: 'Settings Report',
 });
 
+const ShownTab = defineCommandContract<
+  readonly [WatchedUri | string, boolean | null, boolean],
+  string
+>({
+  id: 'extKitFixture.shownTab',
+  title: 'Shown Tab',
+});
+
 const SETTINGS_SECTION = 'extKitFixture.settings';
 
 const FixtureSettings = defineSettings({
@@ -557,6 +565,23 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
           subscription.dispose();
         }
       }
+    },
+  });
+
+  // One document through the Editors service, for the driver to read back the
+  // tab VS Code gave it. `target` is a location, or the text a new document
+  // starts with; `preview` is passed on unless it is null; and with `shown`
+  // false the document is loaded and nothing is asked to show it. Which tab a
+  // document ends up in, and whether it gets one, is VS Code's to decide.
+  module.commands.handle(ShownTab, {
+    inject: { editors: Editors },
+    execute: async (_context, [target, preview, shown], { editors }) => {
+      const from = typeof target === 'string' ? { content: target } : target;
+      if (!shown) {
+        return (await editors.openDocument(from)).uri.toString();
+      }
+      const editor = await editors.show(from, preview === null ? {} : { preview });
+      return editor.document.uri.toString();
     },
   });
 
