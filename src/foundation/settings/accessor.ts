@@ -266,11 +266,30 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
     source.affects(pathOf(key), scope) ||
     !keys.some((other) => source.affects(pathOf(other), scope));
 
+  /**
+   * Whether a change touched this section, for a scope.
+   *
+   * The platform is asked about the section and, when it says no, about each
+   * declared key, because its answer for the section alone is not enough.
+   * VS Code has been seen to answer no for a section when the same change
+   * names, ahead of the section's keys, a key of another section whose name is
+   * this one's with more characters on the end — `sampleExtra.flag` ahead of
+   * `sample.limit` — while answering yes for `sample.limit` itself. Every
+   * reaction to a change goes through this, so that such a change is not read
+   * as someone else's.
+   */
+  const changeTouchesSection = (
+    source: SettingsChangeSource,
+    scope: SettingsScope | undefined
+  ): boolean =>
+    source.affects(definition.section, scope) ||
+    keys.some((key) => source.affects(pathOf(key), scope));
+
   // The accessor invalidates its own cache, independent of whether application
   // code ever subscribes. Relying on a user listener to do it would hand back a
   // permanently stale value to anyone who only reads.
   const invalidation = capability.onDidChange((source) => {
-    if (source.affects(definition.section)) {
+    if (changeTouchesSection(source, undefined)) {
       unscopedCache = undefined;
     }
   });
@@ -317,16 +336,15 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
 
     onDidChange(listener: (event: SettingsChangeEvent<Values>) => void): PlatformRegistration {
       return capability.onDidChange((source) => {
-        if (!source.affects(definition.section)) {
+        if (!changeTouchesSection(source, undefined)) {
           return;
         }
         listener({
-          affects: (scope) => source.affects(definition.section, scope),
+          affects: (scope) => changeTouchesSection(source, scope),
           // The section first, for the scope asked about: a key named in a
           // change that left this scope's values alone is not a change here.
           affectsKey: (key, scope) =>
-            source.affects(definition.section, scope) &&
-            changeConcernsKey(source, String(key), scope),
+            changeTouchesSection(source, scope) && changeConcernsKey(source, String(key), scope),
           read: (scope) => buildSnapshot(scope),
         });
       });
@@ -343,11 +361,11 @@ export function createSettingsAccessor<TSpecs extends SettingSpecs>(
       let last: Values[K] | undefined;
 
       return capability.onDidChange((source) => {
-        // The section-level gate is the one that cannot miss a change: VS Code
-        // reports changed keys as leaf paths, and asking about the section
-        // matches every key under it. Precision comes from what happens next,
+        // The gate is the whole section, not the watched key: VS Code reports
+        // changed keys as leaf paths, and a change reported on the section
+        // itself names none of them. Precision comes from what happens next,
         // not from narrowing the gate.
-        if (!source.affects(definition.section, scope)) {
+        if (!changeTouchesSection(source, scope)) {
           return;
         }
 

@@ -590,9 +590,10 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
   // Which keys a change to the configuration names is VS Code's to say, and
   // what a change event answers about one key is built on it. Each step
   // changes the configuration one way and reports what the event answered,
-  // what VS Code answered for the same keys beside it, and what the keys read
-  // before and after. `inside` is a resource in the workspace folder, and
-  // `settingsFile` that folder's settings file, which does not exist yet.
+  // what VS Code answered for the section and the same keys beside it, what a
+  // watch on one key was handed, and what the keys read before and after.
+  // `inside` is a resource in the workspace folder, and `settingsFile` that
+  // folder's settings file, which does not exist yet.
   module.commands.handle(SettingsReport, {
     inject: { settings: FixtureSettings.token },
     execute: async (_context, [inside, settingsFile], { settings }) => {
@@ -605,6 +606,9 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         inside: Keys;
       }[] = [];
       const platform: Keys[] = [];
+      // What VS Code answered for the section itself, beside each entry above.
+      const platformSection: boolean[] = [];
+      const watched: unknown[] = [];
       const reads = (): Record<string, unknown> => ({
         tone: settings.read().get('tone'),
         toneInMarkdown: settings.read({ languageId: 'markdown' }).get('tone'),
@@ -623,13 +627,19 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
             inside: keys({ resource: inside }),
           });
         }),
+        settings.watch('tone', undefined, (value) => {
+          watched.push(value);
+        }),
+        // Asked about the keys as well as the section: VS Code can say no for
+        // the section and yes for one of its keys.
         vscode.workspace.onDidChangeConfiguration((event) => {
-          if (event.affectsConfiguration(SETTINGS_SECTION)) {
-            platform.push(
-              SETTINGS_KEYS.filter((key) =>
-                event.affectsConfiguration(`${SETTINGS_SECTION}.${key}`)
-              )
-            );
+          const section = event.affectsConfiguration(SETTINGS_SECTION);
+          const named = SETTINGS_KEYS.filter((key) =>
+            event.affectsConfiguration(`${SETTINGS_SECTION}.${key}`)
+          );
+          if (section || named.length > 0) {
+            platform.push(named);
+            platformSection.push(section);
           }
         }),
       ];
@@ -638,6 +648,7 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
       const step = async (name: string, act: () => PromiseLike<unknown>): Promise<void> => {
         const toldBefore = told.length;
         const platformBefore = platform.length;
+        const watchedBefore = watched.length;
         const before = reads();
         await act();
         // A change made by writing the settings file arrives once VS Code has
@@ -649,6 +660,8 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         steps[name] = {
           told: told.slice(toldBefore),
           platform: platform.slice(platformBefore),
+          platformSection: platformSection.slice(platformBefore),
+          watched: watched.slice(watchedBefore),
           before,
           after: reads(),
         };
@@ -672,6 +685,15 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
           write({
             [`${SETTINGS_SECTION}.toneExtra`]: 'extra',
             [`${SETTINGS_SECTION}.tone`]: 'folder',
+          })
+        );
+        await step('emptied', () => write({}));
+        // A key of this section listed after a key of another section, whose
+        // name is this section's with more characters on the end.
+        await step('neighbour', () =>
+          write({
+            [`${SETTINGS_SECTION}Other.flag`]: true,
+            [`${SETTINGS_SECTION}.tone`]: 'beside',
           })
         );
         return JSON.stringify(steps);
