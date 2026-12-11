@@ -17,6 +17,29 @@ case.
 
 ## [Unreleased]
 
+## [7.5.1] - 2026-12-12
+
+**A patch about documentation only.** No export is added, removed or renamed,
+the API is the same, and the `engines` floors are untouched. The API reference
+now opens with the calls an extension is put together from and the services it
+injects, and the npm page's Homepage link leads to the documentation site. The
+published code differs from `7.5.0` in its doc comments alone, which carry the
+tags that place those exports, and the source maps differ only where the
+longer comments move the lines.
+
+### Changed
+
+- **The API reference opens with "Declarations" and "Injection tokens".** The
+  root entry point's page and its side navigation list `defineModule`,
+  `defineExtension`, the other `define…` functions and `serviceToken` first,
+  then the framework services a handler or a service names in `inject`, and
+  after them the rest of the exports by kind. The `./testing` page opens with
+  `createTestHost` and `createVSCodeMock` under "Entry points". The `@group`
+  tags that place them are part of the published declaration files' comments.
+- **`homepage` names the documentation site,**
+  https://vscode-ext-kit.kkdev92.dev/, so the npm page's Homepage link leads
+  to the guide and the API reference rather than to the author's site.
+
 ## [7.5.0] - 2026-12-11
 
 **Workspace trust in `Workspace`, a `Clipboard` service, documents and editor
@@ -1840,7 +1863,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.1...HEAD
+[7.5.1]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.0...v7.5.1
 [7.5.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.4.0...v7.5.0
 [7.4.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.3.0...v7.4.0
 [7.3.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.2.0...v7.3.0
