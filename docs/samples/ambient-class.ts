@@ -1,5 +1,3 @@
-import * as vscode from 'vscode';
-
 import {
   Localization,
   StatusBar,
@@ -41,18 +39,16 @@ export const reportingModule = defineModule('reporting', (module): undefined => 
     create: (services) => new SaveReporter(services),
   });
 
-  // Document events have no model here, so the subscription is a raw
-  // registration -- and it asks for the class like anything else would.
-  module.raw.register({
+  // What listens for a save is a declaration, and its handler asks for the
+  // class like anything else would.
+  module.editorWatchers.add({
     id: 'sample.saveListener',
+    events: ['save'],
     inject: { reporter: Reporter },
-    bind: ({ registrations }, { reporter }): undefined => {
-      registrations.own(
-        vscode.workspace.onDidSaveTextDocument((document) => {
-          reporter.saved(document.lineCount);
-        })
-      );
-      return undefined;
+    handle: (_context, events, { reporter }) => {
+      for (const { document } of events) {
+        reporter.saved(document.lineCount);
+      }
     },
   });
 

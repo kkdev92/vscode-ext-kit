@@ -23,6 +23,11 @@
         "category": "Ext Kit Fixture"
       },
       {
+        "command": "extKitFixture.eventReport",
+        "title": "Event Report",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.groupedEdit",
         "title": "Grouped Edit",
         "category": "Ext Kit Fixture"

@@ -58,6 +58,14 @@ What it settles, and nothing else can:
   pane, not for hide/show — and this lane reports which of the two a given
   version does, failing only if a second incarnation appears while the first
   one's channel is still open.
+- **The order VS Code reports editor and document events in**, which is what
+  the editor fake fires. Edits applied together are one change with its spans
+  last in the document first; a document turning unsaved, or saved, is a change
+  that carries no text; a change of language is the same document closing and
+  then opening; a selection set from code is reported once the call has
+  returned; and a channel of the Output panel is a document that changes with
+  every line written to it. Whether a move between two editors passes through
+  no editor is recorded rather than required, because the workbench decides it.
 
 It also prints a runtime probe — Node version, `AbortSignal.any`,
 `Symbol.dispose`, `DisposableStack` — which is where the `lib` settings are

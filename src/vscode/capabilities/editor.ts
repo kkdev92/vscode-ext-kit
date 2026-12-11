@@ -15,10 +15,12 @@ import type {
   OpenTextDocument,
   ResourceUri,
   ShowDocumentOptions,
+  TextDocumentChange,
   TextEdit,
   TextEditOptions,
   TextPosition,
   TextRange,
+  TextSelectionChange,
   WorkspaceEditOptions,
   WorkspaceTextEdit,
 } from '../../foundation/platform/ports.js';
@@ -225,13 +227,46 @@ export function wrapActive(editor: vscode.TextEditor): ActiveTextEditor {
 }
 
 /**
+ * The port's name for what moved a selection.
+ *
+ * Compared one value at a time rather than switched on: a kind VS Code adds
+ * later is a number this type does not list, and it has to come out as "no
+ * cause given" rather than cross the port as a number.
+ */
+function toSelectionKind(
+  kind: vscode.TextEditorSelectionChangeKind | undefined
+): TextSelectionChange['kind'] {
+  if (kind === vscode.TextEditorSelectionChangeKind.Keyboard) {
+    return 'keyboard';
+  }
+  if (kind === vscode.TextEditorSelectionChangeKind.Mouse) {
+    return 'mouse';
+  }
+  return kind === vscode.TextEditorSelectionChangeKind.Command ? 'command' : undefined;
+}
+
+/** The port's name for why a document changed. Anything but an undo or a redo has none. */
+function toChangeReason(
+  reason: vscode.TextDocumentChangeReason | undefined
+): TextDocumentChange['reason'] {
+  if (reason === vscode.TextDocumentChangeReason.Undo) {
+    return 'undo';
+  }
+  return reason === vscode.TextDocumentChangeReason.Redo ? 'redo' : undefined;
+}
+
+/**
  * Creates the real editor capability.
  *
- * This object does not subscribe to editor events or retain an editor. `active`
- * is read on every access so a focus change cannot leave callers with a stale
- * wrapper unless they deliberately keep the returned snapshot themselves.
- * Documents are the exception: {@link wrapDocument} gives one object per open
- * document.
+ * This object retains no editor, and subscribes to an event only for as long
+ * as a caller holds the subscription it asked for. `active` is read on every
+ * access so a focus change cannot leave callers with a stale wrapper unless
+ * they deliberately keep the returned snapshot themselves. Documents are the
+ * exception: {@link wrapDocument} gives one object per open document.
+ *
+ * Events are passed on as VS Code fires them, converted and nothing else. What
+ * an event carries is wrapped the way a read would wrap it, so a document
+ * arriving in one is the object `documents()` lists.
  *
  * @example
  * ```ts
@@ -311,5 +346,48 @@ export function createVSCodeEditorCapability(): EditorCapability {
       });
       return wrapActive(editor);
     },
+
+    onDidChangeActive: (listener) =>
+      vscode.window.onDidChangeActiveTextEditor((editor) => {
+        listener(editor === undefined ? undefined : wrapActive(editor));
+      }),
+
+    onDidChangeSelection: (listener) =>
+      vscode.window.onDidChangeTextEditorSelection((event) => {
+        listener({
+          editor: wrapActive(event.textEditor),
+          selections: event.selections.map(fromRange),
+          kind: toSelectionKind(event.kind),
+        });
+      }),
+
+    onDidOpenDocument: (listener) =>
+      vscode.workspace.onDidOpenTextDocument((document) => {
+        listener(wrapDocument(document));
+      }),
+
+    onDidChangeDocument: (listener) =>
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        listener({
+          document: wrapDocument(event.document),
+          changes: event.contentChanges.map((change) => ({
+            range: fromRange(change.range),
+            rangeOffset: change.rangeOffset,
+            rangeLength: change.rangeLength,
+            text: change.text,
+          })),
+          reason: toChangeReason(event.reason),
+        });
+      }),
+
+    onDidSaveDocument: (listener) =>
+      vscode.workspace.onDidSaveTextDocument((document) => {
+        listener(wrapDocument(document));
+      }),
+
+    onDidCloseDocument: (listener) =>
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        listener(wrapDocument(document));
+      }),
   };
 }

@@ -9,12 +9,23 @@ import {
   defineSettings,
   setting,
 } from '../../../dist/index.js';
-import type { WatchedUri } from '../../../dist/index.js';
+import type { TextRange, WatchedUri } from '../../../dist/index.js';
 
 const Probe = defineCommandContract<readonly [], string>({
   id: 'extKitWebFixture.probe',
   title: 'Probe',
 });
+
+const EventReport = defineCommandContract<readonly [], string>({
+  id: 'extKitWebFixture.eventReport',
+  title: 'Event Report',
+});
+
+/** The last segment of a document's path: how the event report names it. */
+const nameOf = (uri: { readonly path: string }): string => uri.path.split('/').at(-1) ?? uri.path;
+
+/** Every batch the declared editor watcher was handed, oldest first. */
+const watched: string[][] = [];
 
 const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
   id: 'extKitWebFixture.workspaceReport',
@@ -149,6 +160,108 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         missingOpen,
         createdUri: document.uri.toString(),
       });
+    },
+  });
+
+  // An editor watcher, for the test to see that batches are delivered in a
+  // worker: the quiet window they wait for is a timer, and here the timers are
+  // the browser's.
+  module.editorWatchers.add({
+    id: 'fixture.follow',
+    events: ['open', 'change', 'close'],
+    handle: (_context, events) => {
+      watched.push(events.map((event) => `${event.type} ${nameOf(event.document.uri)}`));
+    },
+  });
+
+  // What the Editors service reports about a document that is made, edited,
+  // selected in and given another language, from inside a worker, with the
+  // batches the watcher above was handed for it: the order the desktop lane
+  // holds it to.
+  module.commands.handle(EventReport, {
+    inject: { editors: Editors },
+    execute: async (_context, _args, { editors }) => {
+      const log: string[] = [];
+      const span = (range: TextRange): string =>
+        `${String(range.start.line)}:${String(range.start.character)}-` +
+        `${String(range.end.line)}:${String(range.end.character)}`;
+      const subscriptions = [
+        editors.onDidChangeSelection(({ editor, selections, kind }) => {
+          log.push(
+            `selection ${nameOf(editor.document.uri)} ${String(kind)} ` +
+              selections.map(span).join(',')
+          );
+        }),
+        editors.onDidOpenDocument((document) => {
+          log.push(
+            `open ${nameOf(document.uri)} ${document.languageId} v${String(document.version)} ` +
+              `closed=${String(document.isClosed)}`
+          );
+        }),
+        editors.onDidChangeDocument(({ document, changes, reason }) => {
+          const spans = changes.map(
+            (change) =>
+              `${String(change.rangeOffset)}+${String(change.rangeLength)}:` +
+              `${JSON.stringify(change.text)}@${span(change.range)}`
+          );
+          log.push(
+            `change ${nameOf(document.uri)} v${String(document.version)} ` +
+              `dirty=${String(document.isDirty)} ${String(reason)} [${spans.join(' | ')}]`
+          );
+        }),
+        editors.onDidCloseDocument((document) => {
+          log.push(
+            `close ${nameOf(document.uri)} ${document.languageId} ` +
+              `closed=${String(document.isClosed)}`
+          );
+        }),
+      ];
+      // Until nothing has been reported and no batch delivered for a while.
+      const settle = async (): Promise<void> => {
+        let seen = -1;
+        for (let round = 0; round < 20 && seen !== log.length + watched.length; round += 1) {
+          seen = log.length + watched.length;
+          await new Promise<void>((resolve) => setTimeout(resolve, 350));
+        }
+      };
+
+      try {
+        await settle();
+        const batchesBefore = watched.length;
+
+        const editor = await editors.show({ content: 'one\ntwo\n' }, { preview: false });
+        const document = editor.document;
+        await editor.edit([
+          { range: document.rangeOfOffsets(0, 0), text: '<' },
+          { range: document.rangeOfOffsets(3, 3), text: '>' },
+        ]);
+        // 'two', on the second line of `<one>`, `two`.
+        const before = log.length;
+        editor.select(document.rangeOfOffsets(6, 9));
+        const reportedBeforeReturn = log.length !== before;
+        await settle();
+
+        const platform = vscode.window.activeTextEditor?.document;
+        if (platform?.uri.toString() !== document.uri.toString()) {
+          throw new Error(
+            `the shown document is not the active one: ${String(platform?.uri.toString())}`
+          );
+        }
+        await vscode.languages.setTextDocumentLanguage(platform, 'markdown');
+        await settle();
+
+        const name = nameOf(document.uri);
+        return JSON.stringify({
+          name,
+          lines: log.filter((line) => line.split(' ')[1] === name),
+          batches: watched.slice(batchesBefore),
+          reportedBeforeReturn,
+        });
+      } finally {
+        for (const subscription of subscriptions) {
+          subscription.dispose();
+        }
+      }
     },
   });
 

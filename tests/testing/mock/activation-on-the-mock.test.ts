@@ -145,6 +145,44 @@ describe('an application on the mock kit', () => {
     expect(registration?.dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('starts with an editor watcher declared, and ends its subscriptions with it', async () => {
+    // A declared watcher subscribes while its module binds, to the editor
+    // events of `window` and the document events of `workspace`. Each of the
+    // six has to be there for the host to start at all.
+    const vscode = (await import('vscode')) as unknown as ReturnType<typeof createVSCodeMock>;
+    const module = defineModule('sample', (builder): undefined => {
+      builder.editorWatchers.add({
+        id: 'sample.follow',
+        events: ['active', 'selection', 'open', 'change', 'save', 'close'],
+        handle: () => undefined,
+      });
+      return undefined;
+    });
+
+    const app = defineExtension({ name: 'Sample', modules: [module] });
+    await app.activate(createMockExtensionContext(vi));
+
+    const subscriptions = [
+      vscode.window.onDidChangeActiveTextEditor,
+      vscode.window.onDidChangeTextEditorSelection,
+      vscode.workspace.onDidOpenTextDocument,
+      vscode.workspace.onDidChangeTextDocument,
+      vscode.workspace.onDidSaveTextDocument,
+      vscode.workspace.onDidCloseTextDocument,
+    ].map((event) => {
+      expect(event).toHaveBeenCalledTimes(1);
+      return vi.mocked(event).mock.results[0]?.value as { dispose: () => void };
+    });
+    for (const subscription of subscriptions) {
+      expect(subscription.dispose).not.toHaveBeenCalled();
+    }
+
+    await app.deactivate();
+    for (const subscription of subscriptions) {
+      expect(subscription.dispose).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('lets an extension look itself up', async () => {
     const vscode = (await import('vscode')) as unknown as ReturnType<typeof createVSCodeMock>;
 

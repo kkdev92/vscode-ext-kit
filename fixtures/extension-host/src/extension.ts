@@ -7,7 +7,13 @@ import {
   defineExtension,
   defineModule,
 } from '../../../dist/index.js';
-import type { ManagedWebview, WatchedUri } from '../../../dist/index.js';
+import type {
+  EditorWatcherEvent,
+  ManagedWebview,
+  OpenDocument,
+  TextRange,
+  WatchedUri,
+} from '../../../dist/index.js';
 import { mark } from './markers.js';
 
 const Probe = defineCommandContract<readonly [], string>({
@@ -38,6 +44,35 @@ const DocumentReport = defineCommandContract<readonly [WatchedUri, WatchedUri], 
   id: 'extKitFixture.documentReport',
   title: 'Document Report',
 });
+
+const EventReport = defineCommandContract<readonly [WatchedUri], string>({
+  id: 'extKitFixture.eventReport',
+  title: 'Event Report',
+});
+
+/**
+ * What a document is called in the event report: the last segment of its path,
+ * or `output` for a channel of the Output panel, whose path names the
+ * extension and the channel.
+ */
+const nameOf = (document: OpenDocument): string =>
+  document.uri.scheme === 'output'
+    ? 'output'
+    : (document.uri.path.split('/').at(-1) ?? document.uri.path);
+
+/** One entry of a batch as text: its kind, and the document it is about. */
+function describeWatched(event: EditorWatcherEvent): string {
+  if (event.type === 'active') {
+    return `active ${event.editor === undefined ? 'none' : nameOf(event.editor.document)}`;
+  }
+  if (event.type === 'selection') {
+    return `selection ${nameOf(event.editor.document)}`;
+  }
+  return `${event.type} ${nameOf(event.document)}`;
+}
+
+/** Every batch the declared editor watcher was handed, oldest first. */
+const watched: string[][] = [];
 
 /** One entry per incarnation of the webview view, oldest first. */
 const channels: {
@@ -337,6 +372,168 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         missingShow: await failure(() => editors.show(missing)),
         createdUri: report.document.uri.toString(),
       });
+    },
+  });
+
+  // An editor watcher over every kind of event. What it is told depends on how
+  // VS Code reports things: a channel of the Output panel is a document there,
+  // and a document turning unsaved or saved is a change that carries no text.
+  // The driver holds the batches to what the watcher is meant to leave out.
+  module.editorWatchers.add({
+    id: 'fixture.follow',
+    events: ['active', 'selection', 'open', 'change', 'save', 'close'],
+    handle: (_context, events) => {
+      watched.push(events.map(describeWatched));
+    },
+  });
+
+  // What the Editors service reports while a file is loaded, shown, edited,
+  // saved and given another language, one step at a time: the events of each
+  // step as they arrived, and the batches the watcher above was handed in it.
+  // The order is VS Code's, and the editor fake copies it. `file` exists and is
+  // not open yet.
+  module.commands.handle(EventReport, {
+    inject: { editors: Editors },
+    execute: async (_context, [file], { editors }) => {
+      const log: string[] = [];
+      const span = (range: TextRange): string =>
+        `${String(range.start.line)}:${String(range.start.character)}-` +
+        `${String(range.end.line)}:${String(range.end.character)}`;
+      const subscriptions = [
+        editors.onDidChangeActive((editor) => {
+          // What the service reads at that moment, beside what it was handed.
+          const reads = editors.active;
+          log.push(
+            `active ${editor === undefined ? 'none' : nameOf(editor.document)} ` +
+              `(reads ${reads === undefined ? 'none' : nameOf(reads.document)})`
+          );
+        }),
+        editors.onDidChangeSelection(({ editor, selections, kind }) => {
+          log.push(
+            `selection ${nameOf(editor.document)} ${String(kind)} ${selections.map(span).join(',')}`
+          );
+        }),
+        editors.onDidOpenDocument((document) => {
+          log.push(
+            `open ${nameOf(document)} ${document.languageId} v${String(document.version)} ` +
+              `closed=${String(document.isClosed)}`
+          );
+        }),
+        editors.onDidChangeDocument(({ document, changes, reason }) => {
+          const spans = changes.map(
+            (change) =>
+              `${String(change.rangeOffset)}+${String(change.rangeLength)}:` +
+              `${JSON.stringify(change.text)}@${span(change.range)}`
+          );
+          log.push(
+            `change ${nameOf(document)} v${String(document.version)} ` +
+              `dirty=${String(document.isDirty)} ${String(reason)} [${spans.join(' | ')}]`
+          );
+        }),
+        editors.onDidSaveDocument((document) => {
+          log.push(
+            `save ${nameOf(document)} v${String(document.version)} ` +
+              `dirty=${String(document.isDirty)}`
+          );
+        }),
+        editors.onDidCloseDocument((document) => {
+          log.push(
+            `close ${nameOf(document)} ${document.languageId} closed=${String(document.isClosed)}`
+          );
+        }),
+      ];
+
+      // Until nothing has been reported and no batch delivered for a while. A
+      // batch follows its last event by the watcher's quiet window, so one
+      // round is never enough after a step that reported something.
+      const settle = async (): Promise<void> => {
+        let seen = -1;
+        for (let round = 0; round < 20 && seen !== log.length + watched.length; round += 1) {
+          seen = log.length + watched.length;
+          await new Promise<void>((resolve) => setTimeout(resolve, 350));
+        }
+      };
+      const steps: Record<string, { lines: string[]; batches: string[][] }> = {};
+      const step = async <T>(name: string, act: () => T | PromiseLike<T>): Promise<T> => {
+        const linesBefore = log.length;
+        const batchesBefore = watched.length;
+        const result = await act();
+        await settle();
+        steps[name] = { lines: log.slice(linesBefore), batches: watched.slice(batchesBefore) };
+        return result;
+      };
+
+      try {
+        // Whatever the driver did before this has been reported by now.
+        await settle();
+
+        const loaded = await step('load', () => editors.openDocument(file));
+        const editor = await step('show', () => editors.show(loaded, { preview: false }));
+        const platform = vscode.window.activeTextEditor?.document;
+        if (platform?.uri.toString() !== file.toString()) {
+          throw new Error(
+            `the shown file is not the active one: ${String(platform?.uri.toString())}`
+          );
+        }
+
+        // The first edit of a saved document, as one batch of two edits.
+        await step('edit', () =>
+          editor.edit([
+            { range: loaded.rangeOfOffsets(0, 0), text: '<' },
+            { range: loaded.rangeOfOffsets(3, 3), text: '>' },
+          ])
+        );
+        // And an edit of one that already has unsaved changes.
+        await step('again', () => editor.edit([{ range: loaded.rangeOfOffsets(0, 0), text: '!' }]));
+        await step('undo', () => vscode.commands.executeCommand('undo'));
+        await step('redo', () => vscode.commands.executeCommand('redo'));
+
+        // 'two', on the second line of `!<one>`, `two`, `three`.
+        let reportedBeforeReturn = false;
+        await step('select', () => {
+          const before = log.length;
+          editor.select(loaded.rangeOfOffsets(7, 10));
+          reportedBeforeReturn = log.length !== before;
+        });
+        await step('keyboard', () => vscode.commands.executeCommand('cursorRight'));
+
+        await step('save', () => platform.save());
+        await step('language', () =>
+          vscode.languages.setTextDocumentLanguage(platform, 'markdown')
+        );
+        const sameAfterLanguage = editors.document(file) === loaded;
+
+        const created = await step('create', () =>
+          editors.show({ content: '# Report\n', languageId: 'markdown' }, { preview: false })
+        );
+        // From one editor to another.
+        await step('back', () => editors.show(loaded));
+
+        // A channel of the Output panel, shown and written to without taking
+        // the focus.
+        const channel = vscode.window.createOutputChannel('Ext Kit Fixture Events');
+        try {
+          await step('output', async () => {
+            channel.show(true);
+            await settle();
+            channel.appendLine('one');
+            channel.appendLine('two');
+          });
+        } finally {
+          channel.dispose();
+        }
+
+        return JSON.stringify({
+          steps,
+          reportedBeforeReturn,
+          sameAfterLanguage,
+          createdUri: created.document.uri.toString(),
+        });
+      } finally {
+        for (const subscription of subscriptions) {
+          subscription.dispose();
+        }
+      }
     },
   });
 

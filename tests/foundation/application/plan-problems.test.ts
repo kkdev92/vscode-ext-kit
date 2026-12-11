@@ -39,6 +39,7 @@ const first = defineModule('first', (module): undefined => {
   module.storage.add(defineStorage<string>({ key: 'recent', scope: 'global', defaultValue: '' }));
   module.secrets.add(defineSecret({ key: 'sample.token' }));
   module.fileWatchers.add({ id: 'sample.watcher', patterns: '**/*.md', handle: () => undefined });
+  module.editorWatchers.add({ id: 'sample.follow', events: ['save'], handle: () => undefined });
   module.statusBar.add(defineStatusBarItem({ id: 'sample.status', text: 'Idle' }));
   module.languageStatus.add(
     defineLanguageStatusItem({
@@ -79,6 +80,12 @@ const second = defineModule('second', (module): undefined => {
   module.fileWatchers.add({
     id: 'sample.watcher',
     patterns: '**/*.md',
+    inject: { missing: Missing },
+    handle: () => undefined,
+  });
+  module.editorWatchers.add({
+    id: 'sample.follow',
+    events: ['save'],
     inject: { missing: Missing },
     handle: () => undefined,
   });
@@ -189,6 +196,12 @@ describe('compileApplication problems', () => {
         subject: 'sample.watcher',
         moduleId: 'second',
         message: 'File watcher "sample.watcher" is registered more than once.',
+      },
+      {
+        code: 'EDITOR_WATCHER_DUPLICATE',
+        subject: 'sample.follow',
+        moduleId: 'second',
+        message: 'Editor watcher "sample.follow" is registered more than once.',
       },
       {
         code: 'STATUS_BAR_ITEM_DUPLICATE',
@@ -350,6 +363,13 @@ describe('compileApplication problems', () => {
         moduleId: 'second',
         message:
           'File watcher "sample.watcher" in module "second" depends on "sample.missing" as "missing", but nothing registers that token.',
+      },
+      {
+        code: 'DEPENDENCY_UNREGISTERED',
+        subject: 'sample.missing',
+        moduleId: 'second',
+        message:
+          'Editor watcher "sample.follow" in module "second" depends on "sample.missing" as "missing", but nothing registers that token.',
       },
       {
         code: 'DEPENDENCY_UNREGISTERED',

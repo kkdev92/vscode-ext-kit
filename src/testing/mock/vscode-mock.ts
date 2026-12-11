@@ -121,6 +121,23 @@ export const TextEditorRevealType = {
   AtTop: 3,
 } as const;
 
+/**
+ * What moved a selection, as the editor adapter reads it off a selection
+ * event. Nothing here raises that event: a test calls the listener it
+ * recovers from `mock.calls`.
+ */
+export const TextEditorSelectionChangeKind = {
+  Keyboard: 1,
+  Mouse: 2,
+  Command: 3,
+} as const;
+
+/** Why a document changed, for the change events a test hands a listener. */
+export const TextDocumentChangeReason = {
+  Undo: 1,
+  Redo: 2,
+} as const;
+
 /** Host UI kind read by runtime preflight; no host is actually launched. */
 export const UIKind = {
   Desktop: 1,
@@ -1737,8 +1754,14 @@ function createMockWorkspaceNamespace(framework: MockFrameworkLike) {
       }
       return Promise.resolve(createMockTextDocument(framework));
     }),
+    // The document events, as spies like `onDidChangeConfiguration` above:
+    // nothing here opens, changes, saves or closes a document, so a test calls
+    // the listener it recovers from `mock.calls`. The editor fake of the test
+    // host raises these events itself, in the order VS Code does.
+    onDidOpenTextDocument: fn(() => ({ dispose: fn() })),
     onDidChangeTextDocument: fn(() => ({ dispose: fn() })),
     onDidSaveTextDocument: fn(() => ({ dispose: fn() })),
+    onDidCloseTextDocument: fn(() => ({ dispose: fn() })),
     // The Timeline view's providers, for the reason the language provider
     // registrations below exist: an application that registers one through a
     // raw registration has to be able to start here. They hand back a
@@ -1931,6 +1954,8 @@ export function createVSCodeMock(framework: MockFrameworkLike) {
     UIKind,
     ColorThemeKind,
     TextEditorRevealType,
+    TextEditorSelectionChangeKind,
+    TextDocumentChangeReason,
     TimelineTriggerKind,
     EventEmitter,
     TreeItem,

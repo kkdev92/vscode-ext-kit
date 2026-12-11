@@ -114,6 +114,53 @@ export async function run(): Promise<void> {
   // Left as it was found: nothing unsaved when the window closes.
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
 
+  // The events of the Editors service, in a worker as on the desktop: a
+  // document made from text opens and then turns unsaved, a batch of edits is
+  // one change with its spans last-first, a selection set from code is
+  // reported once the call has returned, and a change of language is the same
+  // document closing and opening. The declared watcher is handed all of it but
+  // the change that carries no text.
+  const events = JSON.parse(
+    (await vscode.commands.executeCommand<string>('extKitWebFixture.eventReport')) ?? '{}'
+  ) as {
+    name?: string;
+    lines?: string[];
+    batches?: string[][];
+    reportedBeforeReturn?: boolean;
+  };
+  const name = events.name ?? '';
+  const reported = JSON.stringify(
+    (events.lines ?? []).filter((line) => /^(?:open|change|save|close) /u.test(line))
+  );
+  const expectedReported = JSON.stringify([
+    `open ${name} plaintext v1 closed=false`,
+    `change ${name} v1 dirty=true undefined []`,
+    `change ${name} v2 dirty=true undefined [3+0:">"@0:3-0:3 | 0+0:"<"@0:0-0:0]`,
+    `close ${name} plaintext closed=false`,
+    `open ${name} markdown v2 closed=false`,
+  ]);
+  check(reported === expectedReported, `Editors reported ${JSON.stringify(events.lines)}`);
+  check(
+    events.reportedBeforeReturn === false,
+    'a selection set from code was reported before the call returned'
+  );
+  const byCommand = JSON.stringify(
+    (events.lines ?? []).filter((line) => line.startsWith(`selection ${name} command `))
+  );
+  check(
+    byCommand === JSON.stringify([`selection ${name} command 1:0-1:3`]),
+    `a selection set from code was reported as ${JSON.stringify(events.lines)}`
+  );
+  const batched = JSON.stringify(
+    (events.batches ?? []).flat().filter((entry) => entry.endsWith(` ${name}`))
+  );
+  check(
+    batched === JSON.stringify([`open ${name}`, `change ${name}`, `close ${name}`, `open ${name}`]),
+    `the declared watcher was handed ${JSON.stringify(events.batches)}`
+  );
+  console.log(`EXT_KIT_WEB_EVENTS ${reported} ${JSON.stringify(events.batches)}`);
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+
   // The fixture registered a timeline provider through a raw registration. VS
   // Code refuses a second provider under an id that is in use, so the refusal
   // shows the worker's host holds the one registered at activation.

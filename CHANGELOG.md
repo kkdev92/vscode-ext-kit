@@ -89,6 +89,51 @@ case.
   `ActiveEditor` one, so an object written by hand to stand in for either has
   to supply them; `createFakeEditor` already does.
 
+- `Editors` reports what happens to editors and documents, and
+  `module.editorWatchers.add` declares a reaction to it. Extensions had been
+  subscribing to `vscode.window.onDidChangeActiveTextEditor`,
+  `vscode.workspace.onDidChangeTextDocument` and their neighbours themselves,
+  so a preview that follows the text, or a status item that follows the focus,
+  could only be tested through a mock of `vscode`, and each subscription was
+  one more thing to dispose by hand.
+
+  The service gains `onDidChangeActive`, `onDidChangeSelection`,
+  `onDidOpenDocument`, `onDidChangeDocument`, `onDidSaveDocument` and
+  `onDidCloseDocument`. Each reports what VS Code reports, when it reports it:
+  a change of selection carries the selections and whether the keyboard, the
+  mouse or a command moved them, and a change to a document carries the
+  replaced spans and whether undo or redo caused it. The caller owns the
+  subscription, and one still open when the application stops is released
+  with it.
+
+  `module.editorWatchers.add({ id, events, languages, debounceDelay, maxWait,
+  inject, handle })` collects those events until the editor has gone quiet and
+  hands them to the handler as one batch, which runs as an operation the way a
+  file watcher's batch does. `events` lists the kinds to collect — `'active'`,
+  `'selection'`, `'open'`, `'change'`, `'save'`, `'close'` — and types the
+  batch, so a handler whose kinds are all about documents reads
+  `event.document` without asking for the kind first. A batch holds each kind
+  once for a document and a change of the active editor once. `languages`
+  keeps a watcher to the languages it names; a change that carries no text,
+  and a channel showing in the Output panel, are left out. A watcher that
+  lists no events is refused where it is declared, and a repeated id is the
+  preflight problem `EDITOR_WATCHER_DUPLICATE`.
+
+  `describePlan` lists the watchers under `editorWatchers`, and
+  `vscode-ext-kit plan` prints and draws them. `OperationKind` gains
+  `EditorWatcher`, `'editor-watcher'`, so an exhaustive `switch` over an
+  operation's `kind` needs the new case.
+
+  In a test, the fake editor fires the events in the order VS Code does:
+  `_open`, `_edit`, `_save`, `_setLanguage`, `_focus` and `_close` each report
+  what the same act reports in a window, the new `_select` moves the
+  selections the way a user would, and `_edit` takes `reason` for an undo or a
+  redo. The `vscode` mock gains `TextEditorSelectionChangeKind`,
+  `TextDocumentChangeReason`, `workspace.onDidOpenTextDocument` and
+  `workspace.onDidCloseTextDocument`. `EditorService` gains the six members,
+  so an object written by hand to stand in for it has to supply them;
+  `createFakeEditor` already does.
+
 - `SettingSpec.minimum` and `SettingSpec.maximum`: `setting.number` and
   `setting.integer` now state the bounds they enforce, and `setting.nullable`
   keeps the ones its inner spec states. Each is present only when it was given,

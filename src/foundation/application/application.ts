@@ -79,6 +79,7 @@ import { createTypedStorage } from '../../capabilities/storage/typed-storage.js'
 import { createManagedLanguageStatusItem } from '../../capabilities/ui/language-status.js';
 import { Notifications, createNotifier } from '../../capabilities/ui/notifications.js';
 import { Editors, createEditorService, toActiveEditor } from '../../capabilities/editor/editor.js';
+import { createManagedEditorWatcher } from '../../capabilities/editor/editor-watcher.js';
 import { Secrets, createSecretStore } from '../../capabilities/secrets/secrets.js';
 import { StatusBar, createStatusBarService } from '../../capabilities/ui/status-bar-service.js';
 import {
@@ -655,6 +656,8 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         createStatusBarService
       );
 
+      // An event subscription the application forgot to dispose still ends
+      // with the application.
       const editorsDescriptor = capabilityService(
         Editors,
         'The Editors service',
@@ -997,6 +1000,46 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
                   )
               ).catch(() => undefined);
             });
+          }
+
+          for (const watcher of module.editorWatchers) {
+            if (options.capabilities.editors === undefined) {
+              throw new Error(
+                `Editor watcher "${watcher.id}" needs an editors capability, ` +
+                  'but none was supplied to createApplication.'
+              );
+            }
+            // The application's one Editors service, which is also what a
+            // handler reads through `context.editors`: a document in a batch
+            // is the object the handler would be handed there.
+            const editors = activeContainer.createResolver(moduleResources).get(Editors);
+            // The module scope owns the subscriptions and the timer.
+            moduleRegistrations.own(
+              createManagedEditorWatcher(editors, watcher, (batch) => {
+                // Each batch is an operation, as a file watcher's is, and its
+                // rejection is consumed for the same reason: runOperation has
+                // logged it, and a batch has no caller to reject to.
+                void runOperation(
+                  {
+                    kind: OperationKind.EditorWatcher,
+                    name: `editorWatcher:${watcher.id}`,
+                    applicationSignal: signal,
+                    parentResources: resources,
+                    logger: rootLogger.withFields({ moduleId: module.id }),
+                    services: activeContainer,
+                    progress: options.capabilities.progress,
+                    onDiagnostic: emitOperationDiagnostic,
+                    standard: standardServices,
+                  },
+                  (operation) =>
+                    watcher.handle(
+                      operation,
+                      batch,
+                      resolveInjected(watcher.dependencies, operation.services)
+                    )
+                ).catch(() => undefined);
+              })
+            );
           }
 
           // Ownership transfer only after the module bound cleanly.

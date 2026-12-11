@@ -138,6 +138,19 @@ export interface FileWatcherDescription {
   readonly moduleId: string;
 }
 
+/** One declared editor watcher. */
+export interface EditorWatcherDescription {
+  readonly id: string;
+  /** The kinds of event collected, as declared. */
+  readonly events: readonly string[];
+  /** Language ids kept, or undefined when every language is. */
+  readonly languages: readonly string[] | undefined;
+  readonly debounceDelayMs: number | undefined;
+  readonly maxWaitMs: number | undefined;
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly moduleId: string;
+}
+
 /** One declared status bar item. */
 export interface StatusBarItemDescription {
   readonly id: string;
@@ -186,6 +199,7 @@ export interface ApplicationPlanDescription {
   readonly storage: readonly StorageDescription[];
   readonly secrets: readonly SecretDescription[];
   readonly fileWatchers: readonly FileWatcherDescription[];
+  readonly editorWatchers: readonly EditorWatcherDescription[];
   readonly statusBarItems: readonly StatusBarItemDescription[];
   readonly languageStatusItems: readonly LanguageStatusItemDescription[];
   readonly treeViews: readonly RegistrationDescription[];
@@ -373,6 +387,16 @@ export function describePlan(plan: ApplicationPlan): ApplicationPlanDescription 
       debounceDelayMs: watcher.debounceDelay,
       maxWaitMs: watcher.maxWait,
       maxBatchSize: watcher.maxBatchSize,
+      dependencies: dependencyIds(watcher.dependencies),
+      moduleId: watcher.moduleId,
+    })),
+
+    editorWatchers: plan.editorWatchers.map((watcher) => ({
+      id: watcher.id,
+      events: [...watcher.events],
+      languages: watcher.languages === undefined ? undefined : [...watcher.languages],
+      debounceDelayMs: watcher.debounceDelay,
+      maxWaitMs: watcher.maxWait,
       dependencies: dependencyIds(watcher.dependencies),
       moduleId: watcher.moduleId,
     })),

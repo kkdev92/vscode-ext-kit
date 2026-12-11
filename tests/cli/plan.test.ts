@@ -103,6 +103,13 @@ describe.skipIf(!built)('vscode-ext-kit plan', { timeout: 30_000 }, () => {
     }
   );
 
+  it.each(['mermaid', 'dot'])('draws an editor watcher and what it injects in %s', (format) => {
+    const result = run('plan', fixture('graph-plan.mjs'), '--format', format);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('editor watcher');
+    expect(result.stdout).toMatch(/watch_quick_follow"? (?:-\.->|->) "?svc_quick_history\b/u);
+  });
+
   it('exits 1 on --check when preflight rejects the plan, naming every problem', () => {
     const result = run('plan', fixture('broken-plan.mjs'), '--kit', kit, '--check');
 

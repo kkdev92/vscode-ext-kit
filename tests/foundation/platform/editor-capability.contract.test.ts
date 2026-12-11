@@ -3,6 +3,10 @@
  * adapter-only identity/conversion checks. The independent class-based `vscode`
  * stand-in catches plain-data/platform-object leaks; change this file whenever
  * the editor port, fake semantics or adapter conversion changes.
+ *
+ * The order events arrive in is written twice here, once in the fake and once
+ * in the stand-in, from what VS Code was measured to do. This suite holds the
+ * two to each other; the extension-host lane is what holds them to VS Code.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +15,10 @@ import type {
   EditorCapability,
   OpenTextDocument,
   ResourceUri,
+  TextDocumentChange,
+  TextEdit,
   TextRange,
+  TextSelectionChange,
 } from '../../../src/foundation/platform/ports.js';
 
 /**
@@ -218,6 +225,125 @@ const vscodeMock = vi.hoisted(() => {
     untitled: 0,
   };
 
+  /**
+   * An event as VS Code exposes one: called with a listener, it gives back
+   * something to dispose.
+   *
+   * Every registration is an entry of its own in a list, so a function
+   * registered twice is called twice and each handle removes one. The fake
+   * gets there another way, by wrapping each listener before a set sees it.
+   */
+  class EventSource<T> {
+    private entries: { readonly listener: (value: T) => void }[] = [];
+    readonly subscribe = (listener: (value: T) => void): { dispose(): void } => {
+      const entry = { listener };
+      this.entries.push(entry);
+      return {
+        dispose: (): void => {
+          this.entries = this.entries.filter((candidate) => candidate !== entry);
+        },
+      };
+    };
+    get size(): number {
+      return this.entries.length;
+    }
+    fire(value: T): void {
+      for (const entry of [...this.entries]) {
+        entry.listener(value);
+      }
+    }
+    clear(): void {
+      this.entries = [];
+    }
+  }
+
+  /** One replaced span, as `TextDocumentContentChangeEvent` carries it. */
+  interface ContentChange {
+    readonly range: Range;
+    readonly rangeOffset: number;
+    readonly rangeLength: number;
+    readonly text: string;
+  }
+
+  /** VS Code's enums, by the numbers it gives them. */
+  const SelectionKind = { Keyboard: 1, Mouse: 2, Command: 3 } as const;
+  const ChangeReason = { Undo: 1, Redo: 2 } as const;
+
+  const events = {
+    active: new EventSource<TextEditor | undefined>(),
+    selection: new EventSource<{
+      readonly textEditor: TextEditor;
+      readonly selections: readonly Selection[];
+      readonly kind: number | undefined;
+    }>(),
+    opened: new EventSource<TextDocument>(),
+    changed: new EventSource<{
+      readonly document: TextDocument;
+      readonly contentChanges: readonly ContentChange[];
+      readonly reason: number | undefined;
+    }>(),
+    saved: new EventSource<TextDocument>(),
+    closed: new EventSource<TextDocument>(),
+  };
+
+  /**
+   * Rewrites a document for one batch, already in buffer order, and reports it
+   * the way VS Code does. False when the batch changed nothing.
+   *
+   * Every range is resolved against the document as it stands and the text is
+   * rebuilt in one forward pass -- a different route to the same "the batch
+   * sees the original document" rule the fake reaches by applying from the
+   * end. The report runs the other way, last span first: that is the order the
+   * text buffer hands its changes on in.
+   */
+  const rewrite = (
+    document: TextDocument,
+    ordered: readonly Edit[],
+    reason: number | undefined
+  ): boolean => {
+    const source = document.text;
+    let out = '';
+    let cursor = 0;
+    const contentChanges: ContentChange[] = [];
+    for (const edit of ordered) {
+      const from = offsetIn(source, edit.range.start);
+      const to = offsetIn(source, edit.range.end);
+      out += source.slice(cursor, from) + edit.text;
+      cursor = to;
+      // Nothing replaced by nothing is not a change, and the text buffer
+      // drops it before the model's version moves.
+      if (from !== to || edit.text.length > 0) {
+        contentChanges.unshift({
+          range: edit.range,
+          rangeOffset: from,
+          rangeLength: to - from,
+          text: edit.text,
+        });
+      }
+    }
+    out += source.slice(cursor);
+    if (contentChanges.length === 0) {
+      return false;
+    }
+    document.text = out;
+    document.version += 1;
+    // A document that was saved still reads saved here. The flag turns in a
+    // step of its own, reported as a change with no spans in it.
+    events.changed.fire({ document, contentChanges, reason });
+    if (!document.isDirty) {
+      document.isDirty = true;
+      events.changed.fire({ document, contentChanges: [], reason: undefined });
+    }
+    return true;
+  };
+
+  const sameSelection = (a: Selection, b: Selection | undefined): boolean =>
+    b !== undefined &&
+    a.anchor.line === b.anchor.line &&
+    a.anchor.character === b.anchor.character &&
+    a.active.line === b.active.line &&
+    a.active.character === b.active.character;
+
   /** One editor on one document, as `vscode.TextEditor` presents it. */
   class TextEditor {
     readonly document: TextDocument;
@@ -235,7 +361,24 @@ const vscodeMock = vi.hoisted(() => {
           throw new Error('Unrecognized selection');
         }
       }
+      if (this.take(next)) {
+        // The window applies an assigned selection and tells the extension
+        // host afterwards, so the report arrives once the assignment is over.
+        void Promise.resolve().then(() => {
+          this.report(next, SelectionKind.Command);
+        });
+      }
+    }
+    /** Takes new selections. False when they are the ones the editor has. */
+    take(next: Selection[]): boolean {
+      const same =
+        next.length === this.picked.length &&
+        next.every((selection, index) => sameSelection(selection, this.picked[index]));
       this.picked = next;
+      return !same;
+    }
+    report(selections: readonly Selection[], kind: number | undefined): void {
+      events.selection.fire({ textEditor: this, selections, kind });
     }
     edit(
       build: (builder: unknown) => void,
@@ -264,28 +407,7 @@ const vscodeMock = vi.hoisted(() => {
         state.refuseNext = false;
         return Promise.resolve(false);
       }
-      // Resolve every range against the document as it stands, then rebuild in
-      // one forward pass -- a different route to the same "the batch sees the
-      // original document" rule the fake reaches by applying from the end.
-      const source = this.document.text;
-      let out = '';
-      let cursor = 0;
-      let changed = false;
-      for (const edit of ordered) {
-        const from = offsetIn(source, edit.range.start);
-        const to = offsetIn(source, edit.range.end);
-        // Nothing replaced by nothing is not a change, and the text buffer
-        // drops it before the model's version moves.
-        changed ||= from !== to || edit.text.length > 0;
-        out += source.slice(cursor, from) + edit.text;
-        cursor = to;
-      }
-      out += source.slice(cursor);
-      if (changed) {
-        this.document.text = out;
-        this.document.version += 1;
-        this.document.isDirty = true;
-      }
+      rewrite(this.document, ordered, undefined);
       return Promise.resolve(true);
     }
     revealRange(range: Range): void {
@@ -317,16 +439,40 @@ const vscodeMock = vi.hoisted(() => {
   const load = (raw: string, text: string, languageId = 'typescript'): TextDocument => {
     const document = new TextDocument(uriOf(raw), text, languageId, false);
     state.documents.push(document);
+    events.opened.fire(document);
     return document;
   };
 
-  /** Puts the focus on a document's editor, with the cursor at the start unless told. */
+  /**
+   * Puts the focus on a document's editor, with the cursor at the start unless
+   * told. An editor that has it already keeps it, and nothing is reported.
+   */
   const focus = (document: TextDocument, selections?: Selection[]): TextEditor => {
+    const previous = state.active;
+    if (previous?.document === document) {
+      return previous;
+    }
     const editor = new TextEditor(
       document,
       selections ?? [new Selection(new Position(0, 0), new Position(0, 0))]
     );
+    // VS Code takes the focus away before it gives it: between two editors
+    // there is a moment with none, and it is reported.
+    if (previous !== undefined) {
+      state.active = undefined;
+      events.active.fire(undefined);
+    }
     state.active = editor;
+    events.active.fire(editor);
+    return editor;
+  };
+
+  /** The focused editor, which has to be on `document`. */
+  const editorOn = (document: TextDocument): TextEditor => {
+    const editor = state.active;
+    if (editor?.document !== document) {
+      throw new Error(`the stand-in has no focused editor on ${document.uri.toString()}`);
+    }
     return editor;
   };
 
@@ -336,7 +482,9 @@ const vscodeMock = vi.hoisted(() => {
     uriOf,
     load,
     focus,
-    /** Starts over with nothing loaded. */
+    SelectionKind,
+    ChangeReason,
+    /** Starts over with nothing loaded and nobody listening. */
     reset: (): void => {
       state.documents.length = 0;
       state.active = undefined;
@@ -345,22 +493,95 @@ const vscodeMock = vi.hoisted(() => {
       state.shown.length = 0;
       state.created.length = 0;
       state.untitled = 0;
+      for (const source of Object.values(events)) {
+        source.clear();
+      }
     },
     /** Starts over with one document, and its editor focused. */
     openOnly: (text: string, selections?: Selection[]): TextDocument => {
       state.documents.length = 0;
       state.revealed.length = 0;
+      state.active = undefined;
       const document = load('file:///workspace/sample.ts', text);
       focus(document, selections);
       return document;
     },
-    /** What VS Code does when it lets go of a document. */
+    /**
+     * What VS Code does when it lets go of a document. It settles everything
+     * before it reports anything, and reports the document before the editor.
+     */
     unload: (document: TextDocument): void => {
       state.documents.splice(state.documents.indexOf(document), 1);
       document.isClosed = true;
-      if (state.active?.document === document) {
+      const hadFocus = state.active?.document === document;
+      if (hadFocus) {
         state.active = undefined;
       }
+      events.closed.fire(document);
+      if (hadFocus) {
+        events.active.fire(undefined);
+      }
+    },
+    /**
+     * What VS Code does when it writes a document with unsaved changes: the
+     * document turns saved, which it reports twice, and then the save itself.
+     * Writing a document that has none is nothing.
+     */
+    save: (document: TextDocument): void => {
+      if (!document.isDirty) {
+        return;
+      }
+      document.isDirty = false;
+      events.changed.fire({ document, contentChanges: [], reason: undefined });
+      events.changed.fire({ document, contentChanges: [], reason: undefined });
+      events.saved.fire(document);
+    },
+    /**
+     * What VS Code does when the language of an open document changes: the
+     * same `TextDocument` reads the new id afterwards, and the change is
+     * reported as that document closing under the old one and opening under
+     * the new. Setting the language it already has is nothing.
+     */
+    setLanguage: (document: TextDocument, languageId: string): void => {
+      if (document.languageId === languageId) {
+        return;
+      }
+      events.closed.fire(document);
+      document.languageId = languageId;
+      events.opened.fire(document);
+    },
+    /** The user moving the selections of the focused editor. Reported at once. */
+    userSelect: (
+      document: TextDocument,
+      selections: Selection[],
+      kind: number | undefined
+    ): void => {
+      const editor = editorOn(document);
+      if (editor.take(selections)) {
+        editor.report(selections, kind);
+      }
+    },
+    /** A change VS Code makes itself, such as an undo, with the reason it gives. */
+    userEdit: (
+      document: TextDocument,
+      edits: readonly Edit[],
+      reason: number | undefined
+    ): void => {
+      rewrite(document, inBufferOrder(edits), reason);
+    },
+    /** How many listeners the six events hold between them. */
+    listeners: (): number =>
+      Object.values(events).reduce((total, source) => total + source.size, 0),
+    /** Fires a selection change as VS Code would for the focused editor, whatever `kind` says. */
+    fireSelection: (kind: number | undefined): void => {
+      const editor = state.active;
+      if (editor !== undefined) {
+        editor.report(editor.picked, kind);
+      }
+    },
+    /** Fires a document change with no spans, as VS Code would, whatever `reason` says. */
+    fireChange: (document: TextDocument, reason: number | undefined): void => {
+      events.changed.fire({ document, contentChanges: [], reason });
     },
     findDocument,
     module: {
@@ -369,6 +590,8 @@ const vscodeMock = vi.hoisted(() => {
       Selection,
       WorkspaceEdit,
       ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
+      TextEditorSelectionChangeKind: SelectionKind,
+      TextDocumentChangeReason: ChangeReason,
       window: {
         get activeTextEditor(): TextEditor | undefined {
           return state.active;
@@ -382,16 +605,24 @@ const vscodeMock = vi.hoisted(() => {
           if (document === undefined) {
             return Promise.reject(cannotOpen(uri));
           }
-          let selections: Selection[] | undefined;
+          let selection: Selection | undefined;
           if (options.selection !== undefined) {
             // The real API takes one of its own classes here too.
             if (!(options.selection instanceof Range)) {
               return Promise.reject(new Error('Unrecognized location'));
             }
-            selections = [new Selection(options.selection.start, options.selection.end)];
+            selection = new Selection(options.selection.start, options.selection.end);
           }
-          return Promise.resolve(focus(document, selections));
+          const editor = focus(document);
+          if (selection !== undefined && editor.take([selection])) {
+            // Part of showing the document, so unlike an assigned selection
+            // it is reported before the call resolves.
+            editor.report([selection], SelectionKind.Command);
+          }
+          return Promise.resolve(editor);
         },
+        onDidChangeActiveTextEditor: events.active.subscribe,
+        onDidChangeTextEditorSelection: events.selection.subscribe,
       },
       workspace: {
         get textDocuments(): readonly TextDocument[] {
@@ -416,12 +647,20 @@ const vscodeMock = vi.hoisted(() => {
             true
           );
           state.documents.push(document);
+          // Marking it unsaved is a step VS Code reports, as a change with no
+          // spans. Both are out before the call resolves.
+          events.opened.fire(document);
+          events.changed.fire({ document, contentChanges: [], reason: undefined });
           return Promise.resolve(document);
         },
         applyEdit(edit: WorkspaceEdit, options?: unknown): Promise<boolean> {
           workspaceEdits.push({ entries: edit.entries, options });
           return Promise.resolve(true);
         },
+        onDidOpenTextDocument: events.opened.subscribe,
+        onDidChangeTextDocument: events.changed.subscribe,
+        onDidSaveTextDocument: events.saved.subscribe,
+        onDidCloseTextDocument: events.closed.subscribe,
       },
     },
   };
@@ -474,10 +713,71 @@ interface Harness {
   load(uri: string, text: string, languageId: string): void;
   /** Lets go of a document, as the editor does once nothing holds it. */
   unload(uri: string): void;
-  /** Marks a document saved, as the editor does once it has written it. */
+  /** Writes a document, as the editor does when the user saves it. */
   save(uri: string): void;
   /** Changes the language of an open document. */
   setLanguage(uri: string, languageId: string): void;
+  /**
+   * Moves the selections of the focused editor, which has to be on this
+   * document, by one of the means the editor tells apart.
+   */
+  select(uri: string, selections: readonly TextRange[], kind: TextSelectionChange['kind']): void;
+  /** Changes a document's text the way the editor itself does, for the reason it gives. */
+  edit(uri: string, edits: readonly TextEdit[], reason: TextDocumentChange['reason']): void;
+}
+
+/** A macrotask later, by when anything reported "afterwards" has arrived. */
+const afterwards = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+const shown = (range: TextRange): string =>
+  `${String(range.start.line)}:${String(range.start.character)}-${String(range.end.line)}:${String(range.end.character)}`;
+
+/**
+ * Subscribes to all six events and writes each one down as a line, with what
+ * the capability and the document read at that moment.
+ *
+ * Lines rather than objects: a failure then shows the whole sequence at a
+ * glance, in the shape the measurements of VS Code were taken down in.
+ */
+function record(capability: EditorCapability): string[] {
+  const seen: string[] = [];
+  const name = (uri: ResourceUri | undefined): string => uri?.toString() ?? 'none';
+  capability.onDidChangeActive((editor) => {
+    seen.push(`active ${name(editor?.uri)} (reads ${name(capability.active?.uri)})`);
+  });
+  capability.onDidChangeSelection((change) => {
+    seen.push(
+      `selection ${name(change.editor.uri)} ${String(change.kind)} ${change.selections.map(shown).join(',')}`
+    );
+  });
+  capability.onDidOpenDocument((document) => {
+    seen.push(
+      `open ${name(document.uri)} ${document.languageId} v${String(document.version)} closed=${String(document.isClosed)}`
+    );
+  });
+  capability.onDidChangeDocument((change) => {
+    const spans = change.changes.map(
+      (one) =>
+        `${String(one.rangeOffset)}+${String(one.rangeLength)}:${JSON.stringify(one.text)}@${shown(one.range)}`
+    );
+    seen.push(
+      `change ${name(change.document.uri)} v${String(change.document.version)} dirty=${String(change.document.isDirty)} ${String(change.reason)} [${spans.join(' | ')}]`
+    );
+  });
+  capability.onDidSaveDocument((document) => {
+    seen.push(
+      `save ${name(document.uri)} v${String(document.version)} dirty=${String(document.isDirty)}`
+    );
+  });
+  capability.onDidCloseDocument((document) => {
+    seen.push(
+      `close ${name(document.uri)} ${document.languageId} closed=${String(document.isClosed)}`
+    );
+  });
+  return seen;
 }
 
 /** The loaded document at a URI, or a failure that says which one was missing. */
@@ -1049,6 +1349,369 @@ function describeEditorCapability(name: string, makeHarness: () => Harness): voi
         expect(harness.capability.active?.document.uri.toString()).toBe(SAMPLE);
       });
     });
+
+    describe('events', () => {
+      /** A third document for the cases that need one. */
+      const OTHER = 'file:///workspace/other.md';
+
+      it('reports a batch as one change, its spans last first and placed where they were before it', async () => {
+        const harness = makeHarness();
+        harness.open('abcdef');
+        const { capability } = harness;
+        const changes: TextDocumentChange[] = [];
+        capability.onDidChangeDocument((change) => {
+          changes.push(change);
+        });
+
+        await capability.active?.applyEdits([
+          { range: span(0, 0, 0, 0), text: 'A' },
+          { range: span(0, 2, 0, 4), text: 'X' },
+        ]);
+
+        expect(harness.text()).toBe('AabXef');
+        // The second of the two is the document turning unsaved.
+        expect(changes).toHaveLength(2);
+        expect(changes[0]?.document).toBe(documentAt(capability, SAMPLE));
+        expect(changes[0]?.reason).toBeUndefined();
+        // Offsets into 'abcdef', not into the text any earlier span left
+        // behind: a listener replaying them has to go last to first.
+        expect(changes[0]?.changes).toEqual([
+          { range: span(0, 2, 0, 4), rangeOffset: 2, rangeLength: 2, text: 'X' },
+          { range: span(0, 0, 0, 0), rangeOffset: 0, rangeLength: 0, text: 'A' },
+        ]);
+      });
+
+      it('reads a saved document as still saved in the change that edits it, then reports it unsaved in a change with no text', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        await capability.active?.applyEdits([{ range: span(0, 0, 0, 0), text: 'x' }]);
+        await capability.active?.applyEdits([{ range: span(0, 0, 0, 0), text: 'y' }]);
+
+        expect(seen).toEqual([
+          `change ${SAMPLE} v2 dirty=false undefined [0+0:"x"@0:0-0:0]`,
+          `change ${SAMPLE} v2 dirty=true undefined []`,
+          // Unsaved already, so the second edit is one change and no more.
+          `change ${SAMPLE} v3 dirty=true undefined [0+0:"y"@0:0-0:0]`,
+        ]);
+      });
+
+      it('counts every line terminator in the offset of a change', async () => {
+        const harness = makeHarness();
+        harness.open(MIXED_TERMINATORS);
+        const { capability } = harness;
+        const seen = record(capability);
+
+        // 'gamma' sits after 'alpha' + CR and 'beta' + CR LF: 6 + 6 units in.
+        await capability.active?.applyEdits([{ range: span(2, 0, 2, 5), text: 'G' }]);
+
+        expect(seen[0]).toBe(`change ${SAMPLE} v2 dirty=false undefined [12+5:"G"@2:0-2:5]`);
+      });
+
+      it('leaves out of a change the replacements that replace nothing with nothing', async () => {
+        const harness = makeHarness();
+        harness.open('abc');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        await capability.active?.applyEdits([
+          { range: span(0, 1, 0, 1), text: '' },
+          { range: span(0, 3, 0, 3), text: '!' },
+        ]);
+
+        expect(seen[0]).toBe(`change ${SAMPLE} v2 dirty=false undefined [3+0:"!"@0:3-0:3]`);
+      });
+
+      it('reports nothing for a batch that changes nothing, or that is rejected', async () => {
+        const harness = makeHarness();
+        harness.open('abcdef');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        await capability.active?.applyEdits([]);
+        await capability.active?.applyEdits([{ range: span(0, 2, 0, 2), text: '' }]);
+        await expect(
+          capability.active?.applyEdits([
+            { range: span(0, 0, 0, 3), text: 'X' },
+            { range: span(0, 1, 0, 1), text: 'Y' },
+          ])
+        ).rejects.toThrow('Overlapping ranges are not allowed!');
+
+        expect(seen).toEqual([]);
+      });
+
+      it('says when a change was an undo or a redo', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const seen = record(harness.capability);
+
+        harness.edit(SAMPLE, [{ range: span(0, 0, 0, 1), text: '' }], 'undo');
+        harness.edit(SAMPLE, [{ range: span(0, 0, 0, 0), text: 'o' }], 'redo');
+        harness.edit(SAMPLE, [{ range: span(0, 0, 0, 0), text: '!' }], undefined);
+
+        expect(seen).toEqual([
+          `change ${SAMPLE} v2 dirty=false undo [0+1:""@0:0-0:1]`,
+          // Turning unsaved is not itself the undo, and carries no reason.
+          `change ${SAMPLE} v2 dirty=true undefined []`,
+          `change ${SAMPLE} v3 dirty=true redo [0+0:"o"@0:0-0:0]`,
+          `change ${SAMPLE} v4 dirty=true undefined [0+0:"!"@0:0-0:0]`,
+        ]);
+      });
+
+      it('reports a document turning saved before it reports the save, and nothing for one with nothing to save', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const { capability } = harness;
+        await capability.active?.applyEdits([{ range: span(0, 0, 0, 0), text: 'x' }]);
+        const seen = record(capability);
+
+        harness.save(SAMPLE);
+        harness.save(SAMPLE);
+
+        expect(seen).toEqual([
+          `change ${SAMPLE} v2 dirty=false undefined []`,
+          `change ${SAMPLE} v2 dirty=false undefined []`,
+          `save ${SAMPLE} v2 dirty=false`,
+        ]);
+      });
+
+      it('reports a document when it is loaded, with no editor on it yet', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const seen = record(harness.capability);
+
+        harness.load(NOTES, '# Notes', 'markdown');
+
+        expect(seen).toEqual([`open ${NOTES} markdown v1 closed=false`]);
+      });
+
+      it('reports a created document as opened and then as changed without text, before the caller has it', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        const created = await capability.openDocument({ content: 'draft', languageId: 'markdown' });
+
+        const uri = created.uri.toString();
+        expect(seen).toEqual([
+          `open ${uri} markdown v1 closed=false`,
+          `change ${uri} v1 dirty=true undefined []`,
+        ]);
+      });
+
+      it('reports a change of language as the document closing under the old one and opening under the new', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const seen = record(harness.capability);
+
+        harness.setLanguage(SAMPLE, 'markdown');
+        // The language it has already: nothing changed, so nothing is said.
+        harness.setLanguage(SAMPLE, 'markdown');
+
+        expect(seen).toEqual([
+          // Not closed, whatever the event is called: the document stays open.
+          `close ${SAMPLE} typescript closed=false`,
+          `open ${SAMPLE} markdown v1 closed=false`,
+        ]);
+      });
+
+      it('reports a document let go of as closed, and after it the editor that showed it as gone', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+        const seen = record(harness.capability);
+
+        harness.unload(NOTES);
+        harness.unload(SAMPLE);
+
+        expect(seen).toEqual([
+          `close ${NOTES} markdown closed=true`,
+          `close ${SAMPLE} typescript closed=true`,
+          'active none (reads none)',
+        ]);
+      });
+
+      it('hands every event the one object its document has', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const { capability } = harness;
+        const carried: OpenTextDocument[] = [];
+        capability.onDidOpenDocument((document) => carried.push(document));
+        capability.onDidChangeDocument((change) => carried.push(change.document));
+        capability.onDidSaveDocument((document) => carried.push(document));
+        capability.onDidCloseDocument((document) => carried.push(document));
+        capability.onDidChangeSelection((change) => carried.push(change.editor.document));
+        capability.onDidChangeActive((editor) => {
+          if (editor !== undefined) {
+            carried.push(editor.document);
+          }
+        });
+
+        harness.load(NOTES, 'two\nlines', 'markdown');
+        const notes = documentAt(capability, NOTES);
+        const editor = await capability.showDocument(harness.uri(NOTES), {
+          selection: span(1, 0, 1, 5),
+        });
+        await editor.applyEdits([{ range: span(0, 0, 0, 0), text: '!' }]);
+        harness.save(NOTES);
+        harness.setLanguage(NOTES, 'plaintext');
+        harness.unload(NOTES);
+
+        // Opened, shown, selected in, edited and turned unsaved, turned saved
+        // twice and saved, closed and opened for the language, closed.
+        expect(carried.map((document) => document === notes)).toEqual(
+          Array.from({ length: 11 }, () => true)
+        );
+      });
+
+      it('reports a move to another editor as two changes, to none and then to it', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, '# Notes', 'markdown');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        await capability.showDocument(harness.uri(NOTES));
+        // Showing what is showing already moves nothing.
+        await capability.showDocument(harness.uri(NOTES));
+
+        expect(seen).toEqual([
+          // What `active` reads agrees with what each change says, so in the
+          // first of them there really is no editor to act on.
+          'active none (reads none)',
+          `active ${NOTES} (reads ${NOTES})`,
+        ]);
+      });
+
+      it('reports one change when an editor takes a focus that none had', async () => {
+        const harness = makeHarness();
+        harness.close();
+        harness.load(NOTES, '# Notes', 'markdown');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        await capability.showDocument(harness.uri(NOTES));
+
+        expect(seen).toEqual([`active ${NOTES} (reads ${NOTES})`]);
+      });
+
+      it('reports a selection set on an editor once that call has returned', async () => {
+        const harness = makeHarness();
+        harness.open('hello world');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        // Right to left: reported in document order, as the editor reads it.
+        capability.active?.select([span(0, 5, 0, 0)]);
+        const duringTheCall = [...seen];
+        await afterwards();
+
+        expect(duringTheCall).toEqual([]);
+        expect(seen).toEqual([`selection ${SAMPLE} command 0:0-0:5`]);
+      });
+
+      it('reports nothing for selections the editor already has', async () => {
+        const harness = makeHarness();
+        harness.open('hello world', [span(0, 0, 0, 5)]);
+        const { capability } = harness;
+        const seen = record(capability);
+
+        capability.active?.select([span(0, 0, 0, 5)]);
+        capability.active?.select([]);
+        await afterwards();
+
+        expect(seen).toEqual([]);
+      });
+
+      it('counts the same span selected the other way round as a change', async () => {
+        const harness = makeHarness();
+        harness.open('hello world', [span(0, 0, 0, 5)]);
+        const { capability } = harness;
+        const seen = record(capability);
+
+        // The cursor is now at the other end, which is a different selection
+        // even though it covers the same text.
+        capability.active?.select([span(0, 5, 0, 0)]);
+        await afterwards();
+
+        expect(seen).toEqual([`selection ${SAMPLE} command 0:0-0:5`]);
+      });
+
+      it('reports the selection asked for when showing a document, after its editor and before the caller has it', async () => {
+        const harness = makeHarness();
+        harness.open('one');
+        harness.load(NOTES, 'two\nlines', 'markdown');
+        const { capability } = harness;
+        const seen = record(capability);
+
+        await capability.showDocument(harness.uri(NOTES), { selection: span(1, 0, 1, 5) });
+
+        expect(seen).toEqual([
+          'active none (reads none)',
+          `active ${NOTES} (reads ${NOTES})`,
+          `selection ${NOTES} command 1:0-1:5`,
+        ]);
+      });
+
+      it.each(['keyboard', 'mouse', 'command', undefined] as const)(
+        'passes on what moved the selections: %s',
+        (kind) => {
+          const harness = makeHarness();
+          harness.open('hello world');
+          const seen = record(harness.capability);
+
+          harness.select(SAMPLE, [span(0, 1, 0, 3)], kind);
+
+          expect(seen).toEqual([`selection ${SAMPLE} ${String(kind)} 0:1-0:3`]);
+        }
+      );
+
+      it('stops calling a listener once its subscription is disposed, and goes on calling the others', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const { capability } = harness;
+        const first: string[] = [];
+        const second: string[] = [];
+        const subscription = capability.onDidOpenDocument((document) => {
+          first.push(document.uri.toString());
+        });
+        capability.onDidOpenDocument((document) => {
+          second.push(document.uri.toString());
+        });
+
+        harness.load(NOTES, '# Notes', 'markdown');
+        subscription.dispose();
+        // Twice is as good as once.
+        subscription.dispose();
+        harness.load(OTHER, '# Other', 'markdown');
+
+        expect(first).toEqual([NOTES]);
+        expect(second).toEqual([NOTES, OTHER]);
+      });
+
+      it('calls a listener registered twice twice, and each subscription ends its own', () => {
+        const harness = makeHarness();
+        harness.open('one');
+        const { capability } = harness;
+        let calls = 0;
+        const listener = (): void => {
+          calls += 1;
+        };
+        const one = capability.onDidOpenDocument(listener);
+        capability.onDidOpenDocument(listener);
+
+        harness.load(NOTES, '# Notes', 'markdown');
+        const whileBothWereOpen = calls;
+        one.dispose();
+        harness.load(OTHER, '# Other', 'markdown');
+
+        expect(whileBothWereOpen).toBe(2);
+        expect(calls).toBe(3);
+      });
+    });
   });
 }
 
@@ -1084,6 +1747,12 @@ describe('EditorCapability contract', () => {
       setLanguage: (uri, languageId) => {
         capability._setLanguage(languageId, uri);
       },
+      select: (uri, selections, kind) => {
+        capability._select(selections, { uri, kind });
+      },
+      edit: (uri, edits, reason) => {
+        capability._edit(edits, { uri, reason });
+      },
     };
   });
 
@@ -1098,6 +1767,12 @@ describe('EditorCapability contract', () => {
       }
       return document;
     };
+    /** A position as one of the stand-in's own classes, which is what VS Code hands over. */
+    const platformPosition = (point: {
+      readonly line: number;
+      readonly character: number;
+    }): InstanceType<typeof vscodeMock.module.Position> =>
+      new vscodeMock.module.Position(point.line, point.character);
     return {
       capability,
       open: (text, selections) => {
@@ -1129,12 +1804,36 @@ describe('EditorCapability contract', () => {
         vscodeMock.unload(loaded(uri));
       },
       save: (uri) => {
-        loaded(uri).isDirty = false;
+        vscodeMock.save(loaded(uri));
       },
-      // VS Code changes the language in place: the same `TextDocument` object
-      // reads the new id afterwards.
       setLanguage: (uri, languageId) => {
-        loaded(uri).languageId = languageId;
+        vscodeMock.setLanguage(loaded(uri), languageId);
+      },
+      select: (uri, selections, kind) => {
+        vscodeMock.userSelect(
+          loaded(uri),
+          selections.map(
+            (range) =>
+              new vscodeMock.module.Selection(
+                platformPosition(range.start),
+                platformPosition(range.end)
+              )
+          ),
+          kind === undefined ? undefined : { keyboard: 1, mouse: 2, command: 3 }[kind]
+        );
+      },
+      edit: (uri, edits, reason) => {
+        vscodeMock.userEdit(
+          loaded(uri),
+          edits.map((edit) => ({
+            range: new vscodeMock.module.Range(
+              platformPosition(edit.range.start),
+              platformPosition(edit.range.end)
+            ),
+            text: edit.text,
+          })),
+          reason === undefined ? undefined : { undo: 1, redo: 2 }[reason]
+        );
       },
     };
   });
@@ -1328,5 +2027,81 @@ describe('the VS Code adapter converts at the boundary', () => {
       ['language'],
       ['content', 'language'],
     ]);
+  });
+
+  it('listens to VS Code only for as long as a caller holds a subscription', () => {
+    vscodeMock.reset();
+    const capability = createVSCodeEditorCapability();
+    const ignore = (): void => undefined;
+
+    // Creating the capability subscribes to nothing: an extension that never
+    // asks for an event never has a listener of this kit's called for one.
+    expect(vscodeMock.listeners()).toBe(0);
+
+    const subscriptions = [
+      capability.onDidChangeActive(ignore),
+      capability.onDidChangeSelection(ignore),
+      capability.onDidOpenDocument(ignore),
+      capability.onDidChangeDocument(ignore),
+      capability.onDidSaveDocument(ignore),
+      capability.onDidCloseDocument(ignore),
+    ];
+    expect(vscodeMock.listeners()).toBe(6);
+
+    for (const subscription of subscriptions) {
+      subscription.dispose();
+    }
+    expect(vscodeMock.listeners()).toBe(0);
+  });
+
+  it('carries what an event holds as plain data, not the platform objects', async () => {
+    vscodeMock.reset();
+    vscodeMock.openOnly('hello world');
+    const capability = createVSCodeEditorCapability();
+    const selections: TextSelectionChange[] = [];
+    const changes: TextDocumentChange[] = [];
+    capability.onDidChangeSelection((change) => {
+      selections.push(change);
+    });
+    capability.onDidChangeDocument((change) => {
+      changes.push(change);
+    });
+
+    capability.active?.select([span(0, 5, 0, 0)]);
+    await capability.active?.applyEdits([{ range: span(0, 0, 0, 5), text: 'bye' }]);
+    await afterwards();
+
+    // A structural compare passes against a vscode.Selection or a vscode.Range
+    // too; what matters is that neither one crossed the port.
+    expect(selections[0]?.selections).toEqual([span(0, 0, 0, 5)]);
+    expect(selections[0]?.selections[0]).not.toBeInstanceOf(vscodeMock.module.Range);
+    expect(changes[0]?.changes[0]?.range).toEqual(span(0, 0, 0, 5));
+    expect(changes[0]?.changes[0]?.range).not.toBeInstanceOf(vscodeMock.module.Range);
+    // The editor an event names is the port's editor: it takes plain data, as
+    // the one `active` gives does.
+    await expect(
+      selections[0]?.editor.applyEdits([{ range: span(0, 0, 0, 3), text: 'hi' }])
+    ).resolves.toBe(true);
+    expect(vscodeMock.state.active?.document.text).toBe('hi world');
+  });
+
+  it('gives a kind or a reason it has no name for as undefined, not as a number', () => {
+    vscodeMock.reset();
+    const document = vscodeMock.openOnly('one');
+    const capability = createVSCodeEditorCapability();
+    const seen: unknown[] = [];
+    capability.onDidChangeSelection((change) => {
+      seen.push(change.kind);
+    });
+    capability.onDidChangeDocument((change) => {
+      seen.push(change.reason);
+    });
+
+    // Values VS Code does not have today. One it adds later has to read as
+    // "no cause given" until the port has a name for it.
+    vscodeMock.fireSelection(4);
+    vscodeMock.fireChange(document, 3);
+
+    expect(seen).toEqual([undefined, undefined]);
   });
 });

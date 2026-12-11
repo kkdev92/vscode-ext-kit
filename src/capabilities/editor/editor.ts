@@ -2,11 +2,12 @@
  * Text-editor models above the minimal editor platform port.
  *
  * Public surface: {@link EditorService} resolves the currently focused editor,
- * reads, opens and shows documents, and applies cross-file edits;
- * {@link ActiveEditor} offers read, selection, offset, and edit helpers for one
- * platform editor, and {@link OpenDocument} the read and offset helpers for one
- * document. `toActiveEditor` is shared with text-editor command binding so both
- * entry paths have identical behavior.
+ * reads, opens and shows documents, applies cross-file edits, and reports what
+ * happens to editors and documents; {@link ActiveEditor} offers read,
+ * selection, offset, and edit helpers for one platform editor, and
+ * {@link OpenDocument} the read and offset helpers for one document.
+ * `toActiveEditor` is shared with text-editor command binding so both entry
+ * paths have identical behavior.
  *
  * State and ownership: the service owns no editor or document. Every
  * `editors.active` access asks the adapter again, but an `ActiveEditor` already
@@ -15,6 +16,8 @@
  * `OpenDocument` is the one exception to "a new object each time": the port
  * hands out one object per open document, and `toOpenDocument` keeps one view
  * per port object, so a document compares with `===` however it was reached.
+ * What the service does own is the subscriptions it hands out: each belongs to
+ * its caller, and the ones still open when the service is disposed end with it.
  *
  * Host boundary: positions and offsets use UTF-16 code units like VS Code.
  * URIs may use remote or virtual schemes, edits can be refused with `false`,
@@ -22,13 +25,16 @@
  * signal cooperatively; editor mutations themselves use the platform's
  * cancellation/error semantics.
  */
+import { createOwnedSubscriptions } from '../../foundation/internal/subscriptions.js';
 import type {
   ActiveTextEditor,
   EditorCapability,
   NewTextDocument,
   OpenTextDocument,
+  PlatformRegistration,
   ResourceUri,
   ShowDocumentOptions,
+  TextContentChange,
   TextEdit,
   TextEditOptions,
   TextPosition,
@@ -316,8 +322,43 @@ export interface ActiveEditor {
   offsetsAt(positions: readonly TextPosition[], signal?: AbortSignal): readonly number[];
 }
 
+/** The selections of an editor changed. See {@link EditorService.onDidChangeSelection}. */
+export interface SelectionChange {
+  /** The editor they changed in, which need not be the focused one. */
+  readonly editor: ActiveEditor;
+  /** The new selections, primary first. */
+  readonly selections: readonly TextRange[];
+  /**
+   * What moved them, as far as VS Code says: typing or a key, the mouse, or a
+   * command, which includes a selection set through {@link ActiveEditor.select}.
+   * Undefined when VS Code gives no cause, as when the cursor moves along with
+   * an edit.
+   */
+  readonly kind: 'keyboard' | 'mouse' | 'command' | undefined;
+}
+
+/** A document changed. See {@link EditorService.onDidChangeDocument}. */
+export interface DocumentChange {
+  readonly document: OpenDocument;
+  /**
+   * The replaced spans, each in the coordinates of the document before the
+   * change, last in the document first. Empty when the text did not change and
+   * only the document's saved state did.
+   */
+  readonly changes: readonly TextContentChange[];
+  /** Whether undo or redo caused it. Undefined for everything else. */
+  readonly reason: 'undo' | 'redo' | undefined;
+}
+
 /**
  * Reading and editing text.
+ *
+ * The `onDid*` members report what VS Code reports, when it reports it, to a
+ * listener the caller owns. They are for what is only known while the
+ * extension runs: a listener that lives as long as a panel is open, or one
+ * that has to see every change the moment it happens. For reacting once
+ * things have settled, declare `module.editorWatchers.add`: it collects the
+ * events into batches and runs the handler as an Operation.
  *
  * @example
  * ```ts
@@ -417,6 +458,88 @@ export interface EditorService {
     target: OpenDocument | ResourceUri | NewTextDocument,
     options?: ShowDocumentOptions
   ): Promise<ActiveEditor>;
+
+  /**
+   * Calls `listener` when a different editor takes the focus, or none has it.
+   *
+   * A move from one editor to another can arrive as two calls, with
+   * `undefined` and then with the new editor, so `undefined` does not mean the
+   * last editor closed. The Output panel counts as an editor here: while it
+   * has the focus, the channel it shows is the active one.
+   *
+   * The caller owns the subscription. One still open when the application
+   * stops is released with it, so a forgotten one lasts for the session rather
+   * than past it. The other `onDid*` members are owned the same way.
+   *
+   * @example
+   * ```ts
+   * // For as long as the panel is open.
+   * const subscription = editors.onDidChangeActive((editor) => {
+   *   panel.title = editor?.location()?.fsPath ?? '';
+   * });
+   * context.resources.own(subscription);
+   * ```
+   */
+  onDidChangeActive(listener: (editor: ActiveEditor | undefined) => void): PlatformRegistration;
+
+  /**
+   * Calls `listener` when the selections of an editor change: the user moving
+   * the cursor, an edit carrying it along, a command.
+   *
+   * A selection set through {@link ActiveEditor.select} or
+   * {@link ActiveEditor.moveCursor} is reported too, after that call has
+   * returned.
+   */
+  onDidChangeSelection(listener: (change: SelectionChange) => void): PlatformRegistration;
+
+  /**
+   * Calls `listener` when VS Code loads a document: a file opened in an
+   * editor, one loaded by {@link EditorService.openDocument}, a channel shown
+   * in the Output panel.
+   *
+   * Also called when the language of an open document changes. VS Code reports
+   * that as the document closing and opening, so
+   * {@link EditorService.onDidCloseDocument} is called first, with the same
+   * document.
+   */
+  onDidOpenDocument(listener: (document: OpenDocument) => void): PlatformRegistration;
+
+  /**
+   * Calls `listener` on every change to a document, as VS Code reports it.
+   *
+   * Edits applied together arrive as one call. Not every call is a change to
+   * the text: a document becoming unsaved, or saved again, is reported the
+   * same way with `changes` empty, so check its length before treating a call
+   * as an edit.
+   *
+   * A channel showing in the Output panel is a document, and every line
+   * written to it is a change. A listener that writes to a log has to leave
+   * documents whose `uri.scheme` is `'output'` alone, or it answers its own
+   * lines without end.
+   *
+   * @example
+   * ```ts
+   * editors.onDidChangeDocument(({ document, changes }) => {
+   *   if (changes.length > 0 && document === editors.active?.document) {
+   *     preview.invalidate();
+   *   }
+   * });
+   * ```
+   */
+  onDidChangeDocument(listener: (change: DocumentChange) => void): PlatformRegistration;
+
+  /** Calls `listener` after a document is saved. Its `isDirty` is already false. */
+  onDidSaveDocument(listener: (document: OpenDocument) => void): PlatformRegistration;
+
+  /**
+   * Calls `listener` when VS Code lets go of a document. Closing its tab is
+   * not that: VS Code decides when, and can keep a document long after.
+   *
+   * Also called when the language of an open document changes, just before
+   * {@link EditorService.onDidOpenDocument}. The document is not closed then:
+   * its `isClosed` stays false and `languageId` still reads the old language.
+   */
+  onDidCloseDocument(listener: (document: OpenDocument) => void): PlatformRegistration;
 }
 
 /** Injects the application's {@link EditorService}. */
@@ -733,13 +856,20 @@ export function toActiveEditor(active: ActiveTextEditor): ActiveEditor {
 /**
  * Builds the editor service over a capability.
  *
+ * The service tracks the subscriptions it hands out so that disposing it
+ * releases the ones still open, and forgets one its caller disposed.
+ *
  * @example
  * ```ts
  * const editors = createEditorService(capability);
  * editors.active?.selectedText();
  * ```
  */
-export function createEditorService(capability: EditorCapability): EditorService {
+export function createEditorService(
+  capability: EditorCapability
+): EditorService & { dispose(): void } {
+  const subscriptions = createOwnedSubscriptions();
+
   /**
    * Where the document a caller named lives. New text has no URI until it is
    * a document, so that one is created first.
@@ -777,6 +907,63 @@ export function createEditorService(capability: EditorCapability): EditorService
 
     show: async (target, options) =>
       toActiveEditor(await capability.showDocument(await locate(target), options)),
+
+    // Each listener is handed the service's own shapes: the editor API over
+    // the port's editor, and the one view of the port's document, so what an
+    // event carries compares with `===` against what `documents()` gives.
+    onDidChangeActive: (listener) =>
+      subscriptions.track(() =>
+        capability.onDidChangeActive((active) => {
+          listener(active === undefined ? undefined : toActiveEditor(active));
+        })
+      ),
+
+    onDidChangeSelection: (listener) =>
+      subscriptions.track(() =>
+        capability.onDidChangeSelection((change) => {
+          listener({
+            editor: toActiveEditor(change.editor),
+            selections: change.selections,
+            kind: change.kind,
+          });
+        })
+      ),
+
+    onDidOpenDocument: (listener) =>
+      subscriptions.track(() =>
+        capability.onDidOpenDocument((document) => {
+          listener(toOpenDocument(document));
+        })
+      ),
+
+    onDidChangeDocument: (listener) =>
+      subscriptions.track(() =>
+        capability.onDidChangeDocument((change) => {
+          listener({
+            document: toOpenDocument(change.document),
+            changes: change.changes,
+            reason: change.reason,
+          });
+        })
+      ),
+
+    onDidSaveDocument: (listener) =>
+      subscriptions.track(() =>
+        capability.onDidSaveDocument((document) => {
+          listener(toOpenDocument(document));
+        })
+      ),
+
+    onDidCloseDocument: (listener) =>
+      subscriptions.track(() =>
+        capability.onDidCloseDocument((document) => {
+          listener(toOpenDocument(document));
+        })
+      ),
+
+    dispose: () => {
+      subscriptions.dispose();
+    },
   };
 }
 

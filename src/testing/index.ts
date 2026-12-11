@@ -115,6 +115,8 @@ export type {
   SettingsChangeSource,
   StatusBarItemFields,
   StatusBarItemHandle,
+  TextDocumentChange,
+  TextSelectionChange,
   WebviewPanelSurface,
   WebviewViewSurface,
 } from '../foundation/platform/ports.js';
@@ -144,6 +146,8 @@ export {
   UIKind,
   ColorThemeKind,
   TextEditorRevealType,
+  TextEditorSelectionChangeKind,
+  TextDocumentChangeReason,
   TimelineTriggerKind,
 } from './mock/vscode-mock.js';
 

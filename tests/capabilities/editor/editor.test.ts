@@ -1,18 +1,22 @@
 /**
  * Unit suite for the portable editor model against `FakeEditor`. It protects
  * active-editor freshness, UTF-16 position math, batch/transaction semantics,
- * selection helpers, undo grouping, and the document model: one object per
- * open document, and loading or showing one by URI, by reference or from text.
+ * selection helpers, undo grouping, the document model (one object per open
+ * document, and loading or showing one by URI, by reference or from text), and
+ * the events: what a listener is handed, and who ends a subscription.
  * Failures should be traced through `EditorService`/`ActiveEditor`/
- * `OpenDocument` before the real VS Code editor adapter.
+ * `OpenDocument` before the real VS Code editor adapter. The order events
+ * arrive in is the port's, and is pinned by its contract suite.
  */
 import { describe, expect, it, vi } from 'vitest';
 
 import { createEditorService, toActiveEditor } from '../../../src/capabilities/editor/editor.js';
 import type {
   ActiveEditor,
+  DocumentChange,
   EditorService,
   OpenDocument,
+  SelectionChange,
 } from '../../../src/capabilities/editor/editor.js';
 import { createFakeEditor } from '../../../src/testing/fakes/fake-editor.js';
 import type { FakeEditor } from '../../../src/testing/fakes/fake-editor.js';
@@ -724,5 +728,228 @@ describe('documents', () => {
     expect(editors.documents().filter((document) => document.isUntitled)).toEqual([
       editor.document,
     ]);
+  });
+});
+
+describe('events', () => {
+  const SAMPLE = fakeUri('/workspace/sample.ts');
+  const NOTES = fakeUri('/workspace/notes.md');
+
+  /** A service over a fake with the sample shown and the notes loaded behind it. */
+  const setup = (): {
+    editors: ReturnType<typeof createEditorService>;
+    capability: FakeEditor;
+  } => {
+    const capability = createFakeEditor();
+    capability._open({ text: 'one\ntwo' });
+    capability._open({
+      uri: NOTES.toString(),
+      text: '# Notes\nbody',
+      languageId: 'markdown',
+      show: false,
+    });
+    return { editors: createEditorService(capability), capability };
+  };
+
+  /** A macrotask later, by when a selection set through an editor is reported. */
+  const afterwards = (): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+  it("hands an active-editor listener the service's editor, and undefined while there is none", () => {
+    const { editors, capability } = setup();
+    const seen: (ActiveEditor | undefined)[] = [];
+    editors.onDidChangeActive((editor) => {
+      seen.push(editor);
+    });
+
+    capability._focus(NOTES.toString());
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBeUndefined();
+    // `currentLine` is the service's: what the port hands over has no such
+    // helper, so reading it here says the editor was converted on the way.
+    expect(seen[1]?.currentLine()).toBe('# Notes');
+    expect(seen[1]?.document).toBe(editors.document(NOTES));
+  });
+
+  it('hands a selection listener the editor, the selections and what moved them', () => {
+    const { editors, capability } = setup();
+    const seen: SelectionChange[] = [];
+    editors.onDidChangeSelection((change) => {
+      seen.push(change);
+    });
+
+    capability._select([span(1, 0, 1, 3)], { kind: 'mouse' });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.kind).toBe('mouse');
+    expect(seen[0]?.selections).toEqual([span(1, 0, 1, 3)]);
+    expect(seen[0]?.editor.selectedText()).toBe('two');
+    expect(seen[0]?.editor.document).toBe(editors.document(SAMPLE));
+  });
+
+  it('reports a selection its own editor set, once that call has returned', async () => {
+    const { editors } = setup();
+    const seen: string[] = [];
+    editors.onDidChangeSelection((change) => {
+      seen.push(`${String(change.kind)} ${change.editor.selectedText()}`);
+    });
+
+    editors.active?.select(span(0, 0, 0, 3));
+    const duringTheCall = [...seen];
+    await afterwards();
+
+    // A handler that selects and then goes on working is not re-entered by its
+    // own listener half way through.
+    expect(duringTheCall).toEqual([]);
+    expect(seen).toEqual(['command one']);
+  });
+
+  it('hands every document listener the document the service gives', () => {
+    const { editors, capability } = setup();
+    const notes = editors.document(NOTES);
+    const seen: [string, OpenDocument][] = [];
+    editors.onDidOpenDocument((document) => seen.push(['open', document]));
+    editors.onDidChangeDocument((change) =>
+      seen.push([`change ${String(change.changes.length)}`, change.document])
+    );
+    editors.onDidSaveDocument((document) => seen.push(['save', document]));
+    editors.onDidCloseDocument((document) => seen.push(['close', document]));
+
+    capability._edit([{ range: span(0, 0, 0, 0), text: '!' }], { uri: NOTES.toString() });
+    capability._save(NOTES.toString());
+    capability._setLanguage('plaintext', NOTES.toString());
+    capability._close(NOTES.toString());
+
+    expect(seen.map(([what]) => what)).toEqual([
+      'change 1',
+      // Turning unsaved, then turning saved, each with no text in it. Code
+      // that counts edits has to look at `changes`, not at the calls.
+      'change 0',
+      'change 0',
+      'change 0',
+      'save',
+      'close',
+      'open',
+      'close',
+    ]);
+    expect(notes).toBeDefined();
+    expect(seen.map(([, document]) => document === notes)).toEqual(
+      Array.from({ length: 8 }, () => true)
+    );
+  });
+
+  it('passes on the spans and the reason of a change as they came', () => {
+    const { editors, capability } = setup();
+    const seen: DocumentChange[] = [];
+    editors.onDidChangeDocument((change) => {
+      seen.push(change);
+    });
+
+    capability._edit(
+      [
+        { range: span(0, 0, 0, 3), text: 'ONE' },
+        { range: span(1, 0, 1, 3), text: '' },
+      ],
+      { reason: 'undo' }
+    );
+
+    expect(seen[0]?.reason).toBe('undo');
+    // Last in the document first, each where it was before the batch: 'two'
+    // began at offset 4 of 'one\ntwo' whatever the first span grew to.
+    expect(seen[0]?.changes).toEqual([
+      { range: span(1, 0, 1, 3), rangeOffset: 4, rangeLength: 3, text: '' },
+      { range: span(0, 0, 0, 3), rangeOffset: 0, rangeLength: 3, text: 'ONE' },
+    ]);
+  });
+
+  it('tells its own listeners about a document it created, by the time the caller has it', async () => {
+    const { editors } = setup();
+    const opened: OpenDocument[] = [];
+    editors.onDidOpenDocument((document) => {
+      opened.push(document);
+    });
+
+    const draft = await editors.openDocument({ content: 'draft' });
+
+    expect(opened).toEqual([draft]);
+    expect(opened[0]).toBe(draft);
+  });
+
+  it('stops a listener when its subscription is disposed, and leaves the rest', () => {
+    const { editors, capability } = setup();
+    const first = vi.fn();
+    const second = vi.fn();
+    const subscription = editors.onDidSaveDocument(first);
+    editors.onDidSaveDocument(second);
+    capability._edit([{ range: span(0, 0, 0, 0), text: '!' }]);
+
+    subscription.dispose();
+    capability._save();
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends every subscription still open when it is disposed', async () => {
+    const { editors, capability } = setup();
+    const listener = vi.fn();
+    editors.onDidChangeActive(listener);
+    editors.onDidChangeSelection(listener);
+    editors.onDidOpenDocument(listener);
+    editors.onDidChangeDocument(listener);
+    editors.onDidSaveDocument(listener);
+    editors.onDidCloseDocument(listener);
+
+    editors.dispose();
+    // Something of every kind: an edit and a save, a selection, a change of
+    // language, a move of the focus, a document opened and one closed.
+    capability._edit([{ range: span(0, 0, 0, 0), text: '!' }]);
+    capability._save();
+    capability._select([span(0, 0, 0, 1)]);
+    capability._setLanguage('plaintext');
+    capability._focus(NOTES.toString());
+    capability._open({ uri: 'file:/workspace/other.md', text: '', show: false });
+    capability._close(NOTES.toString());
+    await afterwards();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('asks the port for a subscription once and releases it once, whoever gets there first', () => {
+    const capability = createFakeEditor();
+    const release = vi.fn();
+    const subscribe = vi.spyOn(capability, 'onDidOpenDocument').mockReturnValue({
+      dispose: release,
+    });
+    const editors = createEditorService(capability);
+
+    const subscription = editors.onDidOpenDocument(() => undefined);
+    subscription.dispose();
+    subscription.dispose();
+    editors.dispose();
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('subscribes to nothing once it has been disposed', () => {
+    const capability = createFakeEditor();
+    const subscribe = vi.spyOn(capability, 'onDidOpenDocument');
+    const editors = createEditorService(capability);
+    editors.dispose();
+    const listener = vi.fn();
+
+    // Nothing would release a subscription made now, so none is made.
+    const subscription = editors.onDidOpenDocument(listener);
+    capability._open({ text: 'late' });
+
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(listener).not.toHaveBeenCalled();
+    expect(() => {
+      subscription.dispose();
+    }).not.toThrow();
   });
 });

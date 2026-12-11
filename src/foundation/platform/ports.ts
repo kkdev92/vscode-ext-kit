@@ -415,11 +415,60 @@ export interface ActiveTextEditor {
   reveal(range: TextRange): void;
 }
 
+/** The selections of an editor changed. */
+export interface TextSelectionChange {
+  /** The editor they changed in, which need not be the focused one. */
+  readonly editor: ActiveTextEditor;
+  /** The new selections, primary first, each ordered like {@link ActiveTextEditor.selections}. */
+  readonly selections: readonly TextRange[];
+  /**
+   * What moved them, as far as the platform says: typing or a key, the mouse,
+   * or a command, which includes the selection being set through the API.
+   * Undefined when the platform gives no cause, as when the cursor moves along
+   * with an edit.
+   */
+  readonly kind: 'keyboard' | 'mouse' | 'command' | undefined;
+}
+
+/** One replaced span inside a change to a document's text. */
+export interface TextContentChange {
+  /** The span that was replaced, in the document as it was before the change. */
+  readonly range: TextRange;
+  /** Where that span started, as an offset into the document before the change. */
+  readonly rangeOffset: number;
+  /** How many UTF-16 code units it covered. Zero for an insertion. */
+  readonly rangeLength: number;
+  /** What it was replaced with. Empty for a deletion. */
+  readonly text: string;
+}
+
+/**
+ * A document changed.
+ *
+ * Usually its text did, but not always: the platform reports a document
+ * becoming unsaved, or saved again, the same way, with `changes` empty.
+ */
+export interface TextDocumentChange {
+  readonly document: OpenTextDocument;
+  /**
+   * The replaced spans, or none when only the document's state changed. A
+   * batch of edits applied together arrives as one change, with the spans in
+   * the order the platform reports them, last in the document first.
+   */
+  readonly changes: readonly TextContentChange[];
+  /** Whether undo or redo caused it. Undefined for everything else. */
+  readonly reason: 'undo' | 'redo' | undefined;
+}
+
 /**
  * Reading and editing text.
  *
  * Cross-file edits do not need an open editor, which is why they live on the
  * capability rather than on {@link ActiveTextEditor}.
+ *
+ * The six `onDid*` members subscribe to what the platform reports, as it
+ * reports it: nothing is filtered, merged or delayed here. The caller owns
+ * each subscription.
  */
 export interface EditorCapability {
   /** The editor the user is focused on, or undefined when none is. */
@@ -448,6 +497,29 @@ export interface EditorCapability {
    * cannot be read as text or the editor cannot be opened.
    */
   showDocument(uri: ResourceUri, options?: ShowDocumentOptions): Promise<ActiveTextEditor>;
+
+  /**
+   * Calls `listener` when a different editor takes the focus, or none has it.
+   * A move from one editor to another can arrive as two changes, to no editor
+   * and then to the new one, so `undefined` does not say every editor closed.
+   */
+  onDidChangeActive(listener: (editor: ActiveTextEditor | undefined) => void): PlatformRegistration;
+  /** Calls `listener` when the selections of an editor change. */
+  onDidChangeSelection(listener: (change: TextSelectionChange) => void): PlatformRegistration;
+  /**
+   * Calls `listener` when a document is loaded, and when the language of an
+   * open one changes: that is reported as the document closing and opening.
+   */
+  onDidOpenDocument(listener: (document: OpenTextDocument) => void): PlatformRegistration;
+  /** Calls `listener` when a document's text or saved state changes. */
+  onDidChangeDocument(listener: (change: TextDocumentChange) => void): PlatformRegistration;
+  /** Calls `listener` after a document is saved. */
+  onDidSaveDocument(listener: (document: OpenTextDocument) => void): PlatformRegistration;
+  /**
+   * Calls `listener` when the platform lets go of a document, and when the
+   * language of an open one changes. Closing an editor tab is not that.
+   */
+  onDidCloseDocument(listener: (document: OpenTextDocument) => void): PlatformRegistration;
 }
 
 /**

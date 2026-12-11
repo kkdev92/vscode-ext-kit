@@ -44,6 +44,12 @@ import type {
   StatusBarItemDefinition,
 } from '../../capabilities/ui/definition.js';
 import type { ActiveEditor } from '../../capabilities/editor/editor.js';
+import type {
+  EditorWatcherEvent,
+  EditorWatcherEventType,
+  EditorWatcherOptions,
+} from '../../capabilities/editor/editor-watcher.js';
+import type { EditorWatcherDefinition } from '../../capabilities/editor/watcher-definition.js';
 import type { TreeViewDefinition } from '../../capabilities/views/definition.js';
 import type {
   WebviewPanelSerializerDefinition,
@@ -284,6 +290,69 @@ export interface FileWatcherCollection<TUses extends ServiceMap = Record<never, 
 }
 
 /**
+ * Records editor watchers: what happens to editors and documents, collected
+ * into batches that run as Operations. The Module's RegistrationScope owns the
+ * subscriptions, while each batch gets its own Operation ResourceScope and
+ * dependency resolver.
+ *
+ * This is for reacting once things have settled: a preview that follows the
+ * text, a status item that follows the selection, an index that follows saves.
+ * A listener that has to see every event as it happens, or that should live
+ * only as long as something the extension opened, subscribes on `Editors`.
+ *
+ * A batch holds each kind of event once per document, in the order things
+ * last happened, and a change of the active editor once. A handler usually
+ * reads what is true now, from the batch or from `context.editors`, rather
+ * than replaying the batch.
+ *
+ * The handler's batch is typed by the kinds listed in `events`: a watcher of
+ * `['change', 'save']` is handed entries that all have a `document`, and only
+ * one that also listed `'active'` or `'selection'` has to ask for the `type`.
+ *
+ * The dependency-declaring overload is listed first: overload resolution takes
+ * the first match, and the no-dependency shape would otherwise absorb the call.
+ *
+ * @example
+ * ```ts
+ * module.editorWatchers.add({
+ *   id: 'preview.follow',
+ *   events: ['active', 'change'],
+ *   languages: ['markdown'],
+ *   debounceDelay: 300,
+ *   inject: { preview: Preview },
+ *   handle: (context, _events, { preview }) => preview.render(context.editors.active),
+ * });
+ * ```
+ */
+export interface EditorWatcherCollection<TUses extends ServiceMap = Record<never, never>> {
+  /** Adds a watcher with declared dependencies. */
+  add<const TEvents extends readonly EditorWatcherEventType[], TMap extends ServiceMap>(
+    definition: EditorWatcherOptions & {
+      readonly id: string;
+      readonly events: TEvents;
+      readonly inject: TMap;
+      readonly handle: (
+        context: OperationContext,
+        events: readonly Extract<EditorWatcherEvent, { readonly type: TEvents[number] }>[],
+        injected: Injected<TUses & TMap>
+      ) => void | Promise<void>;
+    }
+  ): void;
+  /** Adds a watcher needing only the module's ambient set. */
+  add<const TEvents extends readonly EditorWatcherEventType[]>(
+    definition: EditorWatcherOptions & {
+      readonly id: string;
+      readonly events: TEvents;
+      readonly handle: (
+        context: OperationContext,
+        events: readonly Extract<EditorWatcherEvent, { readonly type: TEvents[number] }>[],
+        injected: Injected<TUses>
+      ) => void | Promise<void>;
+    }
+  ): void;
+}
+
+/**
  * Records tree views created at activation. Declared dependencies are resolved
  * through the Application container and the provider is created once while the
  * Module binds, so disposable transient dependencies have Application lifetime.
@@ -425,6 +494,7 @@ export interface ModuleBuilder<TUses extends ServiceMap = Record<never, never>> 
   readonly storage: StorageCollection;
   readonly secrets: SecretCollection;
   readonly fileWatchers: FileWatcherCollection<TUses>;
+  readonly editorWatchers: EditorWatcherCollection<TUses>;
   readonly statusBar: StatusBarCollection;
   readonly languageStatus: LanguageStatusCollection;
   readonly treeViews: TreeViewCollection<TUses>;
@@ -513,6 +583,8 @@ export interface ModuleDefinition {
   /** @internal */
   readonly fileWatchers: readonly FileWatcherDefinition[];
   /** @internal */
+  readonly editorWatchers: readonly EditorWatcherDefinition[];
+  /** @internal */
   readonly statusBarItems: readonly StatusBarItemDefinition[];
   /** @internal */
   readonly languageStatusItems: readonly LanguageStatusItemDefinition[];
@@ -591,8 +663,8 @@ function withAmbient(
  * accepts an async function wherever a `void` callback is expected.
  *
  * @throws {TypeError} when no configure callback is supplied, a service or
- * command registration lacks its required callback, or a local `inject` name
- * duplicates one from `uses`.
+ * command registration lacks its required callback, an editor watcher lists no
+ * events, or a local `inject` name duplicates one from `uses`.
  * @throws {AsyncCallbackError} when `configure` returns a thenable. No
  * `ModuleDefinition` is returned in either case.
  *
@@ -659,6 +731,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
   const storage: StorageRegistration[] = [];
   const secrets: SecretRegistration[] = [];
   const fileWatchers: FileWatcherDefinition[] = [];
+  const editorWatchers: EditorWatcherDefinition[] = [];
   const statusBarItems: StatusBarItemDefinition[] = [];
   const languageStatusItems: LanguageStatusItemDefinition[] = [];
   const treeViews: TreeViewDefinition[] = [];
@@ -883,6 +956,38 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
       },
     },
 
+    editorWatchers: {
+      add(
+        definition: EditorWatcherOptions & {
+          id: string;
+          inject?: ServiceMap;
+          handle: unknown;
+        }
+      ): void {
+        const { id: watcherId, inject, handle, ...watcherOptions } = definition;
+        if (watcherOptions.events.length === 0) {
+          // It would bind, subscribe to nothing and never run: a mistake that
+          // is cheaper to hear about here than to notice by its silence.
+          throw new TypeError(
+            `Editor watcher "${watcherId}" in module "${id}" lists no events, so it would never run.`
+          );
+        }
+        editorWatchers.push({
+          ...watcherOptions,
+          // The lists decide what is collected and what is filtered out, so
+          // they are snapshotted rather than referenced.
+          events: frozenIfArray(watcherOptions.events),
+          ...(watcherOptions.languages === undefined
+            ? {}
+            : { languages: frozenIfArray(watcherOptions.languages) }),
+          id: watcherId,
+          dependencies: withAmbient(ambient, inject, `Editor watcher "${definition.id}"`, id),
+          handle: handle as EditorWatcherDefinition['handle'],
+          moduleId: id,
+        });
+      },
+    },
+
     statusBar: {
       add(definition: StatusBarItemDefinition): void {
         statusBarItems.push(definition);
@@ -997,6 +1102,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
     storage: sealAll(storage),
     secrets: sealAll(secrets),
     fileWatchers: sealAll(fileWatchers),
+    editorWatchers: sealAll(editorWatchers),
     statusBarItems: sealAll(statusBarItems),
     languageStatusItems: sealAll(languageStatusItems),
     treeViews: sealAll(treeViews),
