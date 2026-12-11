@@ -62,6 +62,33 @@ case.
   Like `Workspace`, it is injectable without being declared, and `describePlan`
   lists it among `frameworkServices`.
 
+- `Editors` reads, loads and shows documents. `documents()` lists what VS Code
+  has loaded and `document(uri)` finds the one at a URI; `openDocument(target)`
+  loads a document without showing it, or creates an untitled one from
+  `{ content, languageId }`; `show(target, options)` shows an open document, a
+  URI or new text in an editor and resolves to that editor, with a selection,
+  a column, `preview` and `preserveFocus`. Extensions had been reaching for
+  `vscode.workspace.textDocuments`, `openTextDocument` and
+  `window.showTextDocument` for these, so a command that jumped to a location
+  or opened a report could only be tested through a mock of `vscode`.
+
+  A document is an `OpenDocument`: its `uri`, `languageId`, `version`,
+  `isDirty`, `isUntitled`, `isClosed` and `lineCount`, its text by span or by
+  line, and the offset helpers an editor has. It is a live view, and one
+  object stands for a document for as long as it stays open, so documents
+  compare with `===`. `ActiveEditor.document` is the document an editor shows,
+  which is how a handler tells, after an `await`, whether the editor in front
+  of it still shows the document it started on.
+
+  In a test, the fake editor holds several documents. `_open` keeps the ones
+  already open, and takes `show: false` to load one without focusing it and
+  `dirty` to say whether it starts unsaved. `_close` and `_text`, and the new
+  `_focus`, `_edit`, `_save` and `_setLanguage`, take the URI of the document
+  they mean and default to the active one, and `shown` lists what was shown
+  and with which options. `EditorService` gains four members and
+  `ActiveEditor` one, so an object written by hand to stand in for either has
+  to supply them; `createFakeEditor` already does.
+
 - `SettingSpec.minimum` and `SettingSpec.maximum`: `setting.number` and
   `setting.integer` now state the bounds they enforce, and `setting.nullable`
   keeps the ones its inner spec states. Each is present only when it was given,
@@ -90,6 +117,9 @@ case.
 
 ### Fixed
 
+- `ActiveEditor.languageId` reads the document's language when asked. An
+  editor a handler kept while the language of its document was changed went on
+  reporting the old one.
 - Testing: the fake editor treats a batch of edits as VS Code does. A batch
   whose ranges overlap is rejected with `Overlapping ranges are not allowed!`
   and none of it is applied; it was applied, so a command that built such a

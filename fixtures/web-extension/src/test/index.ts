@@ -70,6 +70,50 @@ export async function run(): Promise<void> {
   check(answered === expected, `Workspace answered ${answered}, VS Code ${expected}`);
   console.log(`EXT_KIT_WEB_WORKSPACE ${answered}`);
 
+  // The Editors service hands out VS Code's documents, in a worker as on the
+  // desktop: one object per document by every route, a version that moves by
+  // one per batch and not at all for a batch that changes nothing, a document
+  // made from text that starts unsaved, and a rejection for a resource that
+  // is not there.
+  const missing = vscode.Uri.joinPath(firstFolder.uri, 'not-there.txt');
+  const { missingOpen, createdUri, ...settled } = JSON.parse(
+    (await vscode.commands.executeCommand<string>('extKitWebFixture.documentReport', missing)) ??
+      '{}'
+  ) as { missingOpen?: string; createdUri?: string };
+  const documents = JSON.stringify(settled);
+  const expectedDocuments = JSON.stringify({
+    created: {
+      scheme: 'untitled',
+      isUntitled: true,
+      isDirty: true,
+      languageId: 'markdown',
+      version: 1,
+      secondLine: 'two',
+      activeIsCreated: true,
+      sameByUri: true,
+      sameAgain: true,
+      listed: true,
+    },
+    afterEdit: { version: 2, firstLine: '<one>' },
+    afterEmpty: { applied: true, version: 2 },
+  });
+  check(documents === expectedDocuments, `Editors answered ${documents}`);
+  check(
+    missingOpen?.startsWith('cannot open ') === true && missingOpen.includes('not-there.txt'),
+    `a resource that is not there did not reject by name: ${String(missingOpen)}`
+  );
+  const createdDocument = vscode.workspace.textDocuments.find(
+    (candidate) => candidate.uri.toString() === createdUri
+  );
+  check(createdDocument?.getText() === '<one>\ntwo\n', 'VS Code does not hold the edited text');
+  check(
+    vscode.window.activeTextEditor?.document === createdDocument,
+    'VS Code does not report the shown document as the active one'
+  );
+  console.log(`EXT_KIT_WEB_DOCUMENTS ${documents}`);
+  // Left as it was found: nothing unsaved when the window closes.
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+
   // The fixture registered a timeline provider through a raw registration. VS
   // Code refuses a second provider under an id that is in use, so the refusal
   // shows the worker's host holds the one registered at activation.

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 
 import {
+  Editors,
   Workspace,
   defineCommandContract,
   defineExtension,
@@ -18,6 +19,11 @@ const Probe = defineCommandContract<readonly [], string>({
 const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
   id: 'extKitWebFixture.workspaceReport',
   title: 'Workspace Report',
+});
+
+const DocumentReport = defineCommandContract<readonly [WatchedUri], string>({
+  id: 'extKitWebFixture.documentReport',
+  title: 'Document Report',
 });
 
 const WebSettings = defineSettings({
@@ -93,6 +99,55 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         withoutName: workspace.relativePath(uri, false),
         folderItself: first === undefined ? null : workspace.relativePath(first.uri),
         trusted: workspace.isTrusted(),
+      });
+    },
+  });
+
+  // What the Editors service answers about a document it makes, shows and
+  // edits, from inside a worker: the answers the desktop lane holds it to.
+  // Nothing exists at `missing`.
+  module.commands.handle(DocumentReport, {
+    inject: { editors: Editors },
+    execute: async (_context, [missing], { editors }) => {
+      const editor = await editors.show(
+        { content: 'one\ntwo\n', languageId: 'markdown' },
+        { preview: false }
+      );
+      const document = editor.document;
+      const created = {
+        scheme: document.uri.scheme,
+        isUntitled: document.isUntitled,
+        isDirty: document.isDirty,
+        languageId: document.languageId,
+        version: document.version,
+        secondLine: document.line(1),
+        activeIsCreated: editors.active?.document === document,
+        sameByUri: editors.document(document.uri) === document,
+        sameAgain: (await editors.openDocument(document.uri)) === document,
+        listed: editors.documents().includes(document),
+      };
+
+      await editor.edit([
+        { range: document.rangeOfOffsets(0, 0), text: '<' },
+        { range: document.rangeOfOffsets(3, 3), text: '>' },
+      ]);
+      const afterEdit = { version: document.version, firstLine: document.line(0) };
+      const emptyApplied = await editor.edit([{ range: document.rangeOfOffsets(0, 0), text: '' }]);
+      const afterEmpty = { applied: emptyApplied, version: document.version };
+
+      let missingOpen = 'resolved';
+      try {
+        await editors.openDocument(missing);
+      } catch (error) {
+        missingOpen = error instanceof Error ? error.message : String(error);
+      }
+
+      return JSON.stringify({
+        created,
+        afterEdit,
+        afterEmpty,
+        missingOpen,
+        createdUri: document.uri.toString(),
       });
     },
   });

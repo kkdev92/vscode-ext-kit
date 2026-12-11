@@ -1,18 +1,28 @@
 /**
- * Port-level editor fake backed by one in-memory text document.
+ * Port-level editor fake backed by in-memory text documents.
  *
  * Text and range arithmetic are real enough to exercise feature logic, and a
  * batch of edits follows VS Code's rules: overlapping ranges are rejected, and
- * edits that meet at one position land in the order they were given. Workbench
- * concerns remain out of scope: there is no dirty/version state, language
- * service, undo implementation, concurrent edit conflict, file system or
- * rendered viewport, and inserted text keeps its own line endings rather than
- * taking the document's. Cross-file edits are recorded, not applied.
+ * edits that meet at one position land in the order they were given. Documents
+ * keep what VS Code keeps about them: a version that goes up with each change,
+ * whether they are saved, and one object per document for as long as it stays
+ * open.
+ *
+ * Workbench concerns remain out of scope: there is no language service, undo
+ * implementation, concurrent edit conflict, file system or rendered viewport,
+ * an edit does not move the selections, and inserted text keeps its own line
+ * endings rather than taking the document's. With no file system, a document
+ * exists once `_open` has put it there, and saving one only marks it saved.
+ * Cross-file edits are recorded, not applied.
  */
 import { buildLineStartOffsets } from '../../capabilities/workspace/text-math.js';
 import type {
   ActiveTextEditor,
   EditorCapability,
+  NewTextDocument,
+  OpenTextDocument,
+  ResourceUri,
+  ShowDocumentOptions,
   TextEdit,
   TextEditOptions,
   TextPosition,
@@ -28,22 +38,66 @@ export interface RecordedWorkspaceEdit {
   readonly options: WorkspaceEditOptions;
 }
 
+/** A request to show a document, as the fake recorded it. */
+export interface RecordedShownDocument {
+  readonly uri: WatchedUri;
+  readonly options: ShowDocumentOptions;
+}
+
 /**
  * In-memory editor capability for deterministic feature tests.
  * Methods prefixed with `_` are test controls, never production port members.
+ *
+ * A control that takes a `uri` takes it as text, in either form a URI is
+ * written (`file:/work/a.ts` or `file:///work/a.ts`), and means the document
+ * in the active editor when it is left out. Naming a URI that nothing is open
+ * at throws, so a mistyped one fails where it was written.
  */
 export interface FakeEditor extends EditorCapability {
-  /** Opens a document, making it the active editor. */
+  /**
+   * Opens a document and gives its editor the focus.
+   *
+   * Several documents can be open at once. Opening a URI that is already open
+   * replaces that document, the way closing it and opening it again would.
+   */
   _open(options: {
     readonly text: string;
     readonly uri?: string;
     readonly languageId?: string;
     readonly selections?: readonly TextRange[];
+    /**
+     * `false` loads the document with no editor on it, which is also how a
+     * test puts a file where `openDocument` will find it.
+     *
+     * @defaultValue true
+     */
+    readonly show?: boolean;
+    /**
+     * Whether it starts with unsaved changes.
+     *
+     * @defaultValue `true` for an `untitled:` document with text, otherwise `false`
+     */
+    readonly dirty?: boolean;
   }): void;
-  /** Closes the active editor, so `active` reads undefined. */
-  _close(): void;
-  /** The document's current text, including every edit applied so far. */
-  _text(): string;
+  /**
+   * Closes a document, as the editor does when it lets go of one. Closing the
+   * one in the active editor leaves `active` undefined, whatever else is open.
+   */
+  _close(uri?: string): void;
+  /** Moves the focus to the editor of an open document, or to no editor at all. */
+  _focus(uri: string | undefined): void;
+  /**
+   * Changes a document's text the way typing in it does: the version goes up
+   * and the document has unsaved changes. Follows the rules of a batch given
+   * to the port, and a batch that changes nothing is ignored.
+   */
+  _edit(edits: readonly TextEdit[], options?: { readonly uri?: string }): void;
+  /** Marks a document saved. */
+  _save(uri?: string): void;
+  /** Changes a document's language. The document stays the same object. */
+  _setLanguage(languageId: string, uri?: string): void;
+  /** A document's current text, including every edit applied so far. */
+  _text(uri?: string): string;
   /** Makes the next `applyEdits` resolve false, as a refused edit does. */
   _refuseNextEdit(): void;
   /** Every span revealed, in order. */
@@ -58,6 +112,8 @@ export interface FakeEditor extends EditorCapability {
   readonly undoStops: readonly NonNullable<TextEditOptions['undoStop']>[];
   /** Every cross-file edit requested, in order. */
   readonly workspaceEdits: readonly RecordedWorkspaceEdit[];
+  /** Every document shown through the port, with the options asked for, in order. */
+  readonly shown: readonly RecordedShownDocument[];
 }
 
 const position = (line: number, character: number): TextPosition => ({ line, character });
@@ -124,9 +180,9 @@ function fakeDocumentUri(raw: string): WatchedUri {
 }
 
 /**
- * Creates a fake editor capability over an in-memory document.
+ * Creates a fake editor capability over in-memory documents.
  *
- * The active document is a real string that same-document edits rewrite, so a test exercises
+ * A document is a real string that same-document edits rewrite, so a test exercises
  * the service's own offset and range arithmetic rather than a recording of the
  * calls it made. Line endings are honoured as written: pass `\r\n` text and the
  * offsets come out with `\r\n` semantics. Workspace edits are only recorded;
@@ -136,21 +192,34 @@ function fakeDocumentUri(raw: string): WatchedUri {
  * ```ts
  * const editors = createFakeEditor();
  * editors._open({ text: 'hello world', selections: [{ start: {line:0,character:0}, end: {line:0,character:5} }] });
+ *
+ * // A second document, loaded but not shown, for `openDocument` to find.
+ * editors._open({ uri: 'file:/workspace/notes.md', text: '# Notes', languageId: 'markdown', show: false });
  * ```
  */
 export function createFakeEditor(): FakeEditor {
   interface Document {
     text: string;
-    uri: WatchedUri;
+    readonly uri: WatchedUri;
     languageId: string;
     selections: readonly TextRange[];
+    version: number;
+    dirty: boolean;
+    closed: boolean;
+    /** The one object the port hands out for this document. */
+    readonly view: OpenTextDocument;
   }
 
-  let open: Document | undefined;
+  /** Every loaded document, in the order it was opened. */
+  const open: Document[] = [];
+  /** The document whose editor has the focus. */
+  let focused: Document | undefined;
+  let untitledCount = 0;
   let refuseNextEdit = false;
   const revealed: TextRange[] = [];
   const workspaceEdits: RecordedWorkspaceEdit[] = [];
   const undoStops: NonNullable<TextEditOptions['undoStop']>[] = [];
+  const shown: RecordedShownDocument[] = [];
 
   /** Offset of a position in `text`, clamped to the document. */
   const offsetOf = (text: string, at: TextPosition): number => {
@@ -176,12 +245,136 @@ export function createFakeEditor(): FakeEditor {
     return { start: position(line, 0), end: position(line, body.length) };
   };
 
+  const textOf = (document: Document, range: TextRange | undefined): string => {
+    if (range === undefined) {
+      return document.text;
+    }
+    const from = offsetOf(document.text, range.start);
+    const to = offsetOf(document.text, range.end);
+    return document.text.slice(Math.min(from, to), Math.max(from, to));
+  };
+
   /** VS Code's default word definition, near enough for a fake. */
   const DEFAULT_WORD = /[A-Za-z0-9_]+/g;
 
-  const active = (document: Document): ActiveTextEditor => ({
+  /** Adds a document to the open ones. Its view is made here, once. */
+  const load = (fields: {
+    readonly uri: WatchedUri;
+    readonly text: string;
+    readonly languageId: string;
+    readonly selections?: readonly TextRange[] | undefined;
+    readonly dirty: boolean;
+  }): Document => {
+    const document: Document = {
+      text: fields.text,
+      uri: fields.uri,
+      languageId: fields.languageId,
+      selections: [...(fields.selections ?? [{ start: position(0, 0), end: position(0, 0) }])],
+      // VS Code opens a document at version 1.
+      version: 1,
+      dirty: fields.dirty,
+      closed: false,
+      view: {
+        uri: fields.uri,
+        get languageId(): string {
+          return document.languageId;
+        },
+        get version(): number {
+          return document.version;
+        },
+        get isDirty(): boolean {
+          return document.dirty;
+        },
+        isUntitled: fields.uri.scheme === 'untitled',
+        get isClosed(): boolean {
+          return document.closed;
+        },
+        get lineCount(): number {
+          return buildLineStartOffsets(document.text).length;
+        },
+        getText: (range) => textOf(document, range),
+        lineRange: (line) => lineRangeOf(document.text, line),
+      },
+    };
+    open.push(document);
+    return document;
+  };
+
+  /** Takes a document out of the open ones. What still holds its view sees it closed. */
+  const unload = (document: Document): void => {
+    const index = open.indexOf(document);
+    if (index >= 0) {
+      open.splice(index, 1);
+    }
+    document.closed = true;
+    if (focused === document) {
+      focused = undefined;
+    }
+  };
+
+  const find = (uri: string): Document | undefined => {
+    const wanted = fakeDocumentUri(uri).toString();
+    return open.find((document) => document.uri.toString() === wanted);
+  };
+
+  /**
+   * The document a control means: the one at `uri`, or the active editor's.
+   *
+   * Naming a URI nothing is open at is a mistake in the test, and saying so
+   * here is kinder than an assertion failing later for no visible reason.
+   * Leaving the URI out with no editor focused stays a no-op, as closing an
+   * editor that is not there always was.
+   */
+  const target = (uri: string | undefined): Document | undefined => {
+    if (uri === undefined) {
+      return focused;
+    }
+    const document = find(uri);
+    if (document === undefined) {
+      throw new Error(`The fake editor has no document at ${fakeDocumentUri(uri).toString()}.`);
+    }
+    return document;
+  };
+
+  /**
+   * Applies a batch to a document's text. False when the batch changed nothing.
+   *
+   * Applied from the end of the document backwards, so every edit's offsets
+   * are still those of the document the batch started from. The order is VS
+   * Code's: by where a range ends, then where it starts, then by position in
+   * the batch. That last part is what makes two inserts at one position land
+   * in the order they were given, and an insert at the start of a replaced
+   * span land before the replacement.
+   */
+  const applyBatch = (document: Document, edits: readonly TextEdit[]): boolean => {
+    const resolved = edits
+      .map((edit, index) => {
+        const one = offsetOf(document.text, edit.range.start);
+        const other = offsetOf(document.text, edit.range.end);
+        return { from: Math.min(one, other), to: Math.max(one, other), text: edit.text, index };
+      })
+      // An empty replacement of an empty span is nothing at all, and VS Code
+      // drops it before it counts as a change.
+      .filter((edit) => edit.from !== edit.to || edit.text.length > 0)
+      .sort((a, b) => b.to - a.to || b.from - a.from || b.index - a.index);
+    if (resolved.length === 0) {
+      return false;
+    }
+    for (const edit of resolved) {
+      document.text = document.text.slice(0, edit.from) + edit.text + document.text.slice(edit.to);
+    }
+    // One step per batch, however many replacements it carried.
+    document.version += 1;
+    document.dirty = true;
+    return true;
+  };
+
+  const editorOf = (document: Document): ActiveTextEditor => ({
+    document: document.view,
     uri: document.uri,
-    languageId: document.languageId,
+    get languageId(): string {
+      return document.languageId;
+    },
     get lineCount(): number {
       return buildLineStartOffsets(document.text).length;
     },
@@ -192,14 +385,7 @@ export function createFakeEditor(): FakeEditor {
       return document.selections[0]?.end;
     },
 
-    getText(range): string {
-      if (range === undefined) {
-        return document.text;
-      }
-      const from = offsetOf(document.text, range.start);
-      const to = offsetOf(document.text, range.end);
-      return document.text.slice(Math.min(from, to), Math.max(from, to));
-    },
+    getText: (range) => textOf(document, range),
 
     lineRange: (line) => lineRangeOf(document.text, line),
 
@@ -245,23 +431,7 @@ export function createFakeEditor(): FakeEditor {
       // with no in-memory equivalent, and a test that cares asserts on what the
       // service asked for.
       undoStops.push(options?.undoStop ?? 'both');
-      // Applied from the end of the document backwards, so every edit's
-      // offsets are still those of the document the batch started from. The
-      // order is VS Code's: by where a range ends, then where it starts, then
-      // by position in the batch. That last part is what makes two inserts at
-      // one position land in the order they were given, and an insert at the
-      // start of a replaced span land before the replacement.
-      const resolved = edits
-        .map((edit, index) => {
-          const one = offsetOf(document.text, edit.range.start);
-          const other = offsetOf(document.text, edit.range.end);
-          return { from: Math.min(one, other), to: Math.max(one, other), text: edit.text, index };
-        })
-        .sort((a, b) => b.to - a.to || b.from - a.from || b.index - a.index);
-      for (const edit of resolved) {
-        document.text =
-          document.text.slice(0, edit.from) + edit.text + document.text.slice(edit.to);
-      }
+      applyBatch(document, edits);
       return Promise.resolve(true);
     },
 
@@ -276,9 +446,16 @@ export function createFakeEditor(): FakeEditor {
     },
   });
 
+  /** What VS Code says about a resource it cannot read, with the fake's reason. */
+  const cannotOpen = (uri: ResourceUri): Error =>
+    new Error(
+      `cannot open ${uri.toString()}. Detail: The fake editor has no document there. ` +
+        'Put one there first with _open({ uri, text, show: false }).'
+    );
+
   return {
     get active(): ActiveTextEditor | undefined {
-      return open === undefined ? undefined : active(open);
+      return focused === undefined ? undefined : editorOf(focused);
     },
 
     applyWorkspaceEdit(edits, options = {}): Promise<boolean> {
@@ -295,21 +472,99 @@ export function createFakeEditor(): FakeEditor {
       return Promise.resolve(true);
     },
 
+    documents: () => open.map((document) => document.view),
+
+    openDocument(wanted: ResourceUri | NewTextDocument): Promise<OpenTextDocument> {
+      if ('scheme' in wanted) {
+        // No file system: what is open is all there is to find.
+        const found = find(wanted.toString());
+        return found === undefined
+          ? Promise.reject(cannotOpen(wanted))
+          : Promise.resolve(found.view);
+      }
+      untitledCount += 1;
+      const created = load({
+        uri: fakeDocumentUri(`untitled:Untitled-${String(untitledCount)}`),
+        text: wanted.content ?? '',
+        languageId: wanted.languageId ?? 'plaintext',
+        // VS Code marks a document made this way unsaved, with or without text.
+        dirty: true,
+      });
+      return Promise.resolve(created.view);
+    },
+
+    showDocument(uri, options = {}): Promise<ActiveTextEditor> {
+      // No file system here either: only what is open can be shown.
+      const document = find(uri.toString());
+      if (document === undefined) {
+        return Promise.reject(cannotOpen(uri));
+      }
+      shown.push({ uri: document.uri, options });
+      // Whatever `preserveFocus` says: VS Code keeps the keyboard where it was
+      // and still reports the shown editor as the active one.
+      focused = document;
+      if (options.selection !== undefined) {
+        document.selections = [options.selection];
+      }
+      return Promise.resolve(editorOf(document));
+    },
+
     _open(options): void {
-      open = {
+      const uri = fakeDocumentUri(options.uri ?? 'file:/workspace/sample.ts');
+      const replaced = find(uri.toString());
+      if (replaced !== undefined) {
+        unload(replaced);
+      }
+      const document = load({
+        uri,
         text: options.text,
-        uri: fakeDocumentUri(options.uri ?? 'file:/workspace/sample.ts'),
         languageId: options.languageId ?? 'typescript',
-        selections: [...(options.selections ?? [{ start: position(0, 0), end: position(0, 0) }])],
-      };
+        selections: options.selections,
+        dirty: options.dirty ?? (uri.scheme === 'untitled' && options.text.length > 0),
+      });
+      if (options.show !== false) {
+        focused = document;
+      }
     },
 
-    _close(): void {
-      open = undefined;
+    _close(uri): void {
+      const document = target(uri);
+      if (document !== undefined) {
+        unload(document);
+      }
     },
 
-    _text(): string {
-      return open?.text ?? '';
+    _focus(uri): void {
+      focused = uri === undefined ? undefined : target(uri);
+    },
+
+    _edit(edits, options = {}): void {
+      const document = target(options.uri);
+      if (document === undefined) {
+        return;
+      }
+      if (hasOverlap(edits)) {
+        throw new Error('Overlapping ranges are not allowed!');
+      }
+      applyBatch(document, edits);
+    },
+
+    _save(uri): void {
+      const document = target(uri);
+      if (document !== undefined) {
+        document.dirty = false;
+      }
+    },
+
+    _setLanguage(languageId, uri): void {
+      const document = target(uri);
+      if (document !== undefined) {
+        document.languageId = languageId;
+      }
+    },
+
+    _text(uri): string {
+      return target(uri)?.text ?? '';
     },
 
     _refuseNextEdit(): void {
@@ -319,5 +574,6 @@ export function createFakeEditor(): FakeEditor {
     revealed,
     workspaceEdits,
     undoStops,
+    shown,
   };
 }

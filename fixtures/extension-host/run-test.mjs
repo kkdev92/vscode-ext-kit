@@ -199,6 +199,16 @@ try {
     `confirmed: the Workspace service answered as VS Code did ${workspaceReport.slice('workspace:report:'.length)}\n`
   );
 
+  // Likewise for the documents the Editors service loads, shows and creates:
+  // the in-host test throws on a difference, and the marker says it ran.
+  const documentsReport = markers.find((entry) => entry.startsWith('documents:report:'));
+  if (documentsReport === undefined) {
+    fail("the Editors service's documents were never checked against VS Code", markers);
+  }
+  process.stdout.write(
+    `confirmed: the Editors service loaded, showed and created documents as VS Code does ${documentsReport.slice('documents:report:'.length)}\n`
+  );
+
   process.stdout.write(`extension host contract OK (VS Code ${version})\n`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });

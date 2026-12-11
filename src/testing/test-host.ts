@@ -125,7 +125,7 @@ export interface TestHost {
   readonly treeViews: FakeTreeViews;
   /** The fake display language and bundle behind the Localization service. */
   readonly localization: FakeLocalization;
-  /** The fake in-memory document behind the Editors service. */
+  /** The fake in-memory documents and editor behind the Editors service. */
   readonly editors: FakeEditor;
   /** The fake webview host the plan's panels and views run on. */
   readonly webviews: FakeWebviews;

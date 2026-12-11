@@ -234,6 +234,7 @@ export type {
   DocumentLocation,
   EditorService,
   EditStage,
+  OpenDocument,
 } from './capabilities/editor/editor.js';
 export { Webviews } from './capabilities/views/webview/host.js';
 export type {
@@ -273,6 +274,8 @@ export type {
 
 // --- Editing text ---------------------------------------------------------
 export type {
+  NewTextDocument,
+  ShowDocumentOptions,
   TextEdit,
   TextEditOptions,
   TextPosition,

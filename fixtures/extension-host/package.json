@@ -13,6 +13,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "extKitFixture.documentReport",
+        "title": "Document Report",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.editReport",
         "title": "Edit Report",
         "category": "Ext Kit Fixture"

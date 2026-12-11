@@ -1,15 +1,22 @@
 /**
  * Unit suite for the portable editor model against `FakeEditor`. It protects
  * active-editor freshness, UTF-16 position math, batch/transaction semantics,
- * selection helpers, and undo grouping. Failures should be traced through
- * `EditorService`/`ActiveEditor` before the real VS Code editor adapter.
+ * selection helpers, undo grouping, and the document model: one object per
+ * open document, and loading or showing one by URI, by reference or from text.
+ * Failures should be traced through `EditorService`/`ActiveEditor`/
+ * `OpenDocument` before the real VS Code editor adapter.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { createEditorService } from '../../../src/capabilities/editor/editor.js';
-import type { ActiveEditor } from '../../../src/capabilities/editor/editor.js';
+import { createEditorService, toActiveEditor } from '../../../src/capabilities/editor/editor.js';
+import type {
+  ActiveEditor,
+  EditorService,
+  OpenDocument,
+} from '../../../src/capabilities/editor/editor.js';
 import { createFakeEditor } from '../../../src/testing/fakes/fake-editor.js';
 import type { FakeEditor } from '../../../src/testing/fakes/fake-editor.js';
+import { fakeUri } from '../../../src/testing/fakes/fake-filewatcher.js';
 import type { TextRange } from '../../../src/foundation/platform/ports.js';
 
 const at = (line: number, character: number): { line: number; character: number } => ({
@@ -469,5 +476,253 @@ describe('editStages', () => {
     await expect(editor.editStages([])).resolves.toBe(true);
 
     expect(capability.undoStops).toEqual([]);
+  });
+});
+
+describe('documents', () => {
+  const SAMPLE = fakeUri('/workspace/sample.ts');
+  const NOTES = fakeUri('/workspace/notes.md');
+
+  /** A service over a fake with the sample shown and the notes loaded behind it. */
+  const setup = (): { editors: EditorService; capability: FakeEditor } => {
+    const capability = createFakeEditor();
+    capability._open({ text: 'one\ntwo' });
+    capability._open({
+      uri: NOTES.toString(),
+      text: '# Notes\nbody',
+      languageId: 'markdown',
+      show: false,
+    });
+    return { editors: createEditorService(capability), capability };
+  };
+
+  /** The loaded notes, or a failure that says so rather than an optional chain. */
+  const notesOf = (editors: EditorService): OpenDocument => {
+    const notes = editors.document(NOTES);
+    if (notes === undefined) {
+      throw new Error('expected the notes to be loaded');
+    }
+    return notes;
+  };
+
+  it('lists the loaded documents, shown or not', () => {
+    const { editors } = setup();
+
+    expect(
+      editors.documents().map((document) => [document.uri.toString(), document.languageId])
+    ).toEqual([
+      ['file:///workspace/sample.ts', 'typescript'],
+      ['file:///workspace/notes.md', 'markdown'],
+    ]);
+  });
+
+  it('finds a loaded document by its URI, and nothing where none is loaded', () => {
+    const { editors } = setup();
+
+    expect(editors.document(NOTES)?.text()).toBe('# Notes\nbody');
+    expect(editors.document(fakeUri('/workspace/missing.ts'))).toBeUndefined();
+  });
+
+  it('gives the same document by every route, so documents compare with ===', async () => {
+    const { editors } = setup();
+
+    const document = editors.document(SAMPLE);
+
+    expect(document).toBeDefined();
+    expect(editors.documents()[0]).toBe(document);
+    expect(editors.active?.document).toBe(document);
+    await expect(editors.openDocument(SAMPLE)).resolves.toBe(document);
+    expect((await editors.show(SAMPLE)).document).toBe(document);
+  });
+
+  it('gives a new editor on every read, and the same document on each', () => {
+    // Which is why "is this still the document I started on?" is asked of
+    // `editor.document`, never of the editors themselves.
+    const { editors } = setup();
+
+    const first = editors.active;
+    const second = editors.active;
+
+    expect(first).not.toBe(second);
+    expect(first?.document).toBe(second?.document);
+  });
+
+  it('gives a text editor command the document the service gives', () => {
+    // A text editor command builds its editor through `toActiveEditor` on a
+    // path of its own, with no service in between.
+    const { editors, capability } = setup();
+    const port = capability.active;
+    if (port === undefined) {
+      throw new Error('expected an active editor');
+    }
+
+    expect(toActiveEditor(port).document).toBe(editors.active?.document);
+  });
+
+  it('reads the document as it is now through a reference taken earlier', async () => {
+    const { editors } = setup();
+    const document = editors.document(SAMPLE);
+
+    await editors.active?.replace(span(0, 0, 0, 3), 'ONE');
+
+    expect(document?.text()).toBe('ONE\ntwo');
+    expect(document?.version).toBe(2);
+    expect(document?.isDirty).toBe(true);
+  });
+
+  it('reads a span, a line by number, and empty for a line that does not exist', () => {
+    const { editors } = setup();
+    const notes = notesOf(editors);
+
+    expect(notes.lineCount).toBe(2);
+    expect(notes.text(span(0, 2, 0, 7))).toBe('Notes');
+    expect(notes.line(1)).toBe('body');
+    expect(notes.line(9)).toBe('');
+    expect(notes.line(-1)).toBe('');
+  });
+
+  it('does offset arithmetic on a document that has no editor', () => {
+    const { editors } = setup();
+    const notes = notesOf(editors);
+
+    // '# Notes' is offsets 0 to 7, the break is at 7, and 'body' is 8 to 12.
+    expect(notes.rangeOfOffsets(2, 10)).toEqual(span(0, 2, 1, 2));
+    expect(notes.textOfOffsets(2, 10)).toBe('Notes\nbo');
+    expect(notes.positionsAt([0, 8, 999])).toEqual([at(0, 0), at(1, 0), at(1, 4)]);
+    expect(notes.offsetsAt([at(0, 2), at(1, 4)])).toEqual([2, 12]);
+    expect(notes.positionsAt([])).toEqual([]);
+    expect(notes.offsetsAt([])).toEqual([]);
+  });
+
+  it('stops a batch of offsets when the operation is aborted', () => {
+    const { editors } = setup();
+    const notes = notesOf(editors);
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(() => notes.positionsAt([0, 1], controller.signal)).toThrow();
+    expect(() => notes.offsetsAt([at(0, 0)], controller.signal)).toThrow();
+  });
+
+  it('loads a document without showing it', async () => {
+    const { editors } = setup();
+
+    const notes = await editors.openDocument(NOTES);
+
+    expect(notes.line(0)).toBe('# Notes');
+    expect(editors.active?.document).toBe(editors.document(SAMPLE));
+  });
+
+  it('rejects when the resource cannot be read', async () => {
+    const { editors } = setup();
+
+    await expect(editors.openDocument(fakeUri('/workspace/missing.ts'))).rejects.toThrow(
+      'cannot open file:///workspace/missing.ts'
+    );
+  });
+
+  it('creates an untitled document from text', async () => {
+    const { editors } = setup();
+
+    const draft = await editors.openDocument({ content: 'draft', languageId: 'markdown' });
+
+    expect({
+      isUntitled: draft.isUntitled,
+      isDirty: draft.isDirty,
+      languageId: draft.languageId,
+      text: draft.text(),
+    }).toEqual({ isUntitled: true, isDirty: true, languageId: 'markdown', text: 'draft' });
+    expect(editors.documents()).toContain(draft);
+    expect(editors.active?.document).toBe(editors.document(SAMPLE));
+  });
+
+  it('shows a document named by its URI, with the options it was given', async () => {
+    const { editors, capability } = setup();
+
+    const editor = await editors.show(NOTES, { selection: span(1, 0, 1, 4), preview: false });
+
+    expect(editor.document).toBe(editors.document(NOTES));
+    expect(editor.selectedText()).toBe('body');
+    expect(editors.active?.document).toBe(editor.document);
+    expect(capability.shown.map((request) => [request.uri.toString(), request.options])).toEqual([
+      ['file:///workspace/notes.md', { selection: span(1, 0, 1, 4), preview: false }],
+    ]);
+  });
+
+  it('shows an open document without loading it again', async () => {
+    const { editors, capability } = setup();
+    const notes = notesOf(editors);
+    const loads = vi.spyOn(capability, 'openDocument');
+
+    const editor = await editors.show(notes);
+
+    expect(editor.document).toBe(notes);
+    expect(loads).not.toHaveBeenCalled();
+  });
+
+  it('creates and shows a document from text', async () => {
+    const { editors, capability } = setup();
+
+    const editor = await editors.show(
+      { content: '# Report', languageId: 'markdown' },
+      { column: 'beside' }
+    );
+
+    expect(editor.text()).toBe('# Report');
+    expect(editor.languageId).toBe('markdown');
+    expect(editor.document.isUntitled).toBe(true);
+    expect(editors.active?.document).toBe(editor.document);
+    expect(capability.shown.map((request) => request.options)).toEqual([{ column: 'beside' }]);
+  });
+
+  it('shows what is at the URI of a document that has since been closed', async () => {
+    // The reference outlived the document. Showing it has to mean "show what
+    // is there now", not "fail because this object is stale".
+    const { editors, capability } = setup();
+    const stale = notesOf(editors);
+    capability._close(NOTES.toString());
+    capability._open({ uri: NOTES.toString(), text: '# Notes, again', show: false });
+
+    const editor = await editors.show(stale);
+
+    expect(stale.isClosed).toBe(true);
+    expect(editor.document).not.toBe(stale);
+    expect(editor.text()).toBe('# Notes, again');
+  });
+
+  it('rejects when a closed document has nothing left to show', async () => {
+    const { editors, capability } = setup();
+    const stale = notesOf(editors);
+    capability._close(NOTES.toString());
+
+    await expect(editors.show(stale)).rejects.toThrow('cannot open file:///workspace/notes.md');
+  });
+
+  it('shows a document it did not hand out, by its URI', async () => {
+    // A document from a second copy of this package, or a test's own
+    // stand-in: nothing here knows the object, and its URI still says which
+    // document is meant.
+    const { editors } = setup();
+    const notes = notesOf(editors);
+    const foreign: OpenDocument = { ...notes };
+
+    const editor = await editors.show(foreign);
+
+    expect(editor.document).toBe(notes);
+  });
+
+  it('creates new text once, then shows the document that made', async () => {
+    const { editors, capability } = setup();
+    const creates = vi.spyOn(capability, 'openDocument');
+
+    const editor = await editors.show({ content: 'draft' });
+
+    expect(creates).toHaveBeenCalledTimes(1);
+    expect(capability.shown.map((request) => request.uri.toString())).toEqual([
+      editor.document.uri.toString(),
+    ]);
+    expect(editors.documents().filter((document) => document.isUntitled)).toEqual([
+      editor.document,
+    ]);
   });
 });

@@ -11,6 +11,10 @@ import * as vscode from 'vscode';
 import type {
   ActiveTextEditor,
   EditorCapability,
+  NewTextDocument,
+  OpenTextDocument,
+  ResourceUri,
+  ShowDocumentOptions,
   TextEdit,
   TextEditOptions,
   TextPosition,
@@ -54,6 +58,74 @@ function fromRange(range: vscode.Range): TextRange {
 }
 
 /**
+ * One port document per `vscode.TextDocument`.
+ *
+ * VS Code keeps a single `TextDocument` object for as long as a document stays
+ * open, and hands that object out everywhere: `workspace.textDocuments`, an
+ * editor's `document`, every event. Keying on it carries that identity across
+ * the port, so two routes to a document meet at one value there too. Weak,
+ * because VS Code decides when a document goes.
+ */
+const wrappedDocuments = new WeakMap<vscode.TextDocument, OpenTextDocument>();
+
+/**
+ * Converts one `vscode.TextDocument` into the document port.
+ *
+ * Every property reads the platform document when asked: the language can be
+ * changed, the version moves with each edit, and `isClosed` turns true on the
+ * object a caller may still be holding.
+ */
+function wrapDocument(document: vscode.TextDocument): OpenTextDocument {
+  const known = wrappedDocuments.get(document);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const wrapped: OpenTextDocument = {
+    // Opaque above the port, like the editor's.
+    uri: document.uri,
+    get languageId(): string {
+      return document.languageId;
+    },
+    get version(): number {
+      return document.version;
+    },
+    get isDirty(): boolean {
+      return document.isDirty;
+    },
+    get isUntitled(): boolean {
+      return document.isUntitled;
+    },
+    get isClosed(): boolean {
+      return document.isClosed;
+    },
+    get lineCount(): number {
+      return document.lineCount;
+    },
+
+    getText: (range) => document.getText(range === undefined ? undefined : toRange(range)),
+
+    lineRange(line): TextRange | undefined {
+      if (line < 0 || line >= document.lineCount) {
+        return undefined;
+      }
+      return fromRange(document.lineAt(line).range);
+    },
+  };
+
+  wrappedDocuments.set(document, wrapped);
+  return wrapped;
+}
+
+/** The platform's column for the port's: a number from 1, or one of the two names. */
+function toViewColumn(column: NonNullable<ShowDocumentOptions['column']>): vscode.ViewColumn {
+  if (column === 'active') {
+    return vscode.ViewColumn.Active;
+  }
+  return column === 'beside' ? vscode.ViewColumn.Beside : column;
+}
+
+/**
  * Converts one `vscode.TextEditor` into the editor port.
  *
  * Shared with the command adapter, which is handed a specific editor rather
@@ -65,10 +137,17 @@ export function wrapActive(editor: vscode.TextEditor): ActiveTextEditor {
   const document = editor.document;
 
   return {
+    get document(): OpenTextDocument {
+      return wrapDocument(document);
+    },
     // Uri is the deliberate exception to the plain-data copy: the port treats
     // it as opaque and later adapters must hand the same platform value back.
     uri: document.uri,
-    languageId: document.languageId,
+    // Read when asked, like everything else here: the language of an open
+    // document can be changed under an editor a handler is still holding.
+    get languageId(): string {
+      return document.languageId;
+    },
     get lineCount(): number {
       return document.lineCount;
     },
@@ -151,6 +230,8 @@ export function wrapActive(editor: vscode.TextEditor): ActiveTextEditor {
  * This object does not subscribe to editor events or retain an editor. `active`
  * is read on every access so a focus change cannot leave callers with a stale
  * wrapper unless they deliberately keep the returned snapshot themselves.
+ * Documents are the exception: {@link wrapDocument} gives one object per open
+ * document.
  *
  * @example
  * ```ts
@@ -196,6 +277,39 @@ export function createVSCodeEditorCapability(): EditorCapability {
         edit,
         isRefactoring === undefined ? undefined : { isRefactoring }
       );
+    },
+
+    documents: () => vscode.workspace.textDocuments.map(wrapDocument),
+
+    async openDocument(target: ResourceUri | NewTextDocument): Promise<OpenTextDocument> {
+      if ('scheme' in target) {
+        // The port carries the platform's own Uri through opaquely.
+        return wrapDocument(await vscode.workspace.openTextDocument(target as vscode.Uri));
+      }
+      return wrapDocument(
+        await vscode.workspace.openTextDocument({
+          ...(target.content === undefined ? {} : { content: target.content }),
+          ...(target.languageId === undefined ? {} : { language: target.languageId }),
+        })
+      );
+    },
+
+    async showDocument(
+      uri: ResourceUri,
+      options: ShowDocumentOptions = {}
+    ): Promise<ActiveTextEditor> {
+      // VS Code resolves the Uri to the document it has open there, `untitled:`
+      // ones included, and loads the resource when it has none. Only the
+      // options that were given are sent, so what the caller left unsaid stays
+      // VS Code's to decide: whether the tab is a preview then follows the
+      // user's settings.
+      const editor = await vscode.window.showTextDocument(uri as vscode.Uri, {
+        ...(options.column === undefined ? {} : { viewColumn: toViewColumn(options.column) }),
+        ...(options.preserveFocus === undefined ? {} : { preserveFocus: options.preserveFocus }),
+        ...(options.preview === undefined ? {} : { preview: options.preview }),
+        ...(options.selection === undefined ? {} : { selection: toRange(options.selection) }),
+      });
+      return wrapActive(editor);
     },
   };
 }

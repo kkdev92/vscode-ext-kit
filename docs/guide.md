@@ -36,6 +36,7 @@ same code runs in a test and in the editor.
 - [Workspace folders](#workspace-folders)
 - [Clipboard](#clipboard)
 - [Text editor commands](#text-editor-commands)
+- [Documents](#documents)
 - [UI](#ui)
 - [Views: trees and webviews](#views-trees-and-webviews)
 - [Testing](#testing)
@@ -92,8 +93,13 @@ changes, buttons, and a signal that closes the picker.
 | `TextEditor.edit`                                | `ActiveEditor.edit`, or the shorter `ActiveEditor.replace`, `ActiveEditor.insertAtCursor` and `ActiveEditor.transformSelections` |
 | several `TextEditor.edit` calls in one undo step | `ActiveEditor.editStages`                                                                                                        |
 | `workspace.applyEdit`                            | `Editors.editFiles`                                                                                                              |
+| `workspace.textDocuments`                        | `Editors.documents`, or `Editors.document` for the one at a URI                                                                  |
+| `workspace.openTextDocument`                     | `Editors.openDocument`                                                                                                           |
+| `window.showTextDocument`                        | `Editors.show`                                                                                                                   |
+| `TextEditor.document`                            | `ActiveEditor.document`, an `OpenDocument`                                                                                       |
+| `TextDocument.version`, `TextDocument.isDirty`   | `OpenDocument.version`, `OpenDocument.isDirty`                                                                                   |
 
-See [Text editor commands](#text-editor-commands).
+See [Text editor commands](#text-editor-commands) and [Documents](#documents).
 
 ### The workspace and settings
 
@@ -843,6 +849,77 @@ instead.
 
 It also does **not** grey the Command Palette entry out when no editor is open —
 that is `enablement` / `commandPalette` `when` in `package.json`.
+
+## Documents
+
+`Editors` also reads the documents VS Code has loaded, loads one, and shows one
+in an editor.
+
+<!-- sample: docs/samples/documents.ts -->
+
+```ts
+import { defineCommandContract, defineModule, type WatchedUri } from '@kkdev92/vscode-ext-kit';
+
+export const RevealWord = defineCommandContract<readonly [WatchedUri, string], boolean>({
+  id: 'sample.revealWord',
+});
+export const UnsavedReport = defineCommandContract<readonly [], void>({
+  id: 'sample.unsavedReport',
+});
+
+export const documentsModule = defineModule('documents', (module): undefined => {
+  // Jump to a word in a file. `openDocument` loads the file without showing
+  // it, and resolves to the document already open when there is one, so the
+  // search sees what the user has typed and not yet saved.
+  module.commands.handle(RevealWord, async (context, [uri, word]) => {
+    const document = await context.editors.openDocument(uri);
+    const offset = document.text().indexOf(word);
+    if (offset === -1) {
+      return false;
+    }
+    await context.editors.show(document, {
+      selection: document.rangeOfOffsets(offset, offset + word.length),
+    });
+    return true;
+  });
+
+  // A report in a tab of its own, beside what the user is working on.
+  module.commands.handle(UnsavedReport, async (context) => {
+    const unsaved = context.editors
+      .documents()
+      // Loaded is wider than "a file with a tab": a channel showing in the
+      // Output panel is a document too, so say which ones are meant.
+      .filter((document) => document.uri.scheme === 'file' && document.isDirty)
+      .map((document) => `- ${document.uri.fsPath} (${String(document.lineCount)} lines)`);
+
+    await context.editors.show(
+      { content: ['# Unsaved files', '', ...unsaved].join('\n'), languageId: 'markdown' },
+      { column: 'beside', preview: false }
+    );
+  });
+
+  return undefined;
+});
+```
+
+An `OpenDocument` is a live view, not a snapshot: every read answers for the
+document as it is now. One object stands for a document for as long as it stays
+open, so `editor.document === editors.document(uri)` holds and a `Map` can be
+keyed on one. An editor is a new object on every read of `Editors.active`, so
+"is this still the document I started on?" is asked of `editor.document`. To
+tell whether the text moved on across an `await`, compare `document.version`
+with the value read before it.
+
+`Editors.show` takes an open document, a URI, or `{ content, languageId }` for
+a new untitled one, and resolves to the editor it showed. It and
+`Editors.openDocument` reject when the resource cannot be read as text.
+`isClosed` turns true once VS Code lets go of a document, which is not when its
+tab closes: VS Code decides when, and can keep a document long after.
+
+In a test, `host.editors._open({ uri, text, show: false })` puts a document
+where `openDocument` will find it; `_edit`, `_save` and `_setLanguage` change
+one the way a user would; `_focus` and `_close` move the focus and close one;
+and `host.editors.shown` lists what was shown, with the options asked for.
 
 ## UI
 
