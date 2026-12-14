@@ -1,4 +1,5 @@
 import { ScopeCleanupError } from '../internal/errors.js';
+import { onceAsync } from '../internal/single-flight.js';
 import { claimRejection, isThenable } from '../internal/thenable.js';
 import type { Registration, ScopeInspection } from './registration-scope.js';
 
@@ -104,7 +105,7 @@ export interface ResourceScope {
 }
 
 interface ScopeInternals {
-  attached: boolean;
+  parent?: ScopeInternals;
 }
 
 const internals = new WeakMap<ResourceScope, ScopeInternals>();
@@ -224,7 +225,7 @@ export function createResourceScope(name: string, options: ResourceScopeOptions)
       if (childInternals === undefined) {
         throw new TypeError(`Cannot attach "${child.name}": not a resource scope.`);
       }
-      if (childInternals.attached) {
+      if (childInternals.parent !== undefined) {
         throw new Error(`Cannot attach "${child.name}": already owned by another scope.`);
       }
       if (child.disposed) {
@@ -240,7 +241,11 @@ export function createResourceScope(name: string, options: ResourceScopeOptions)
             'Dispose the child at the call site instead.'
         );
       }
-      childInternals.attached = true;
+      const parent = internals.get(scope)!;
+      for (let node: ScopeInternals | undefined = parent; node; node = node.parent) {
+        if (node === childInternals) throw new Error('A scope cannot own itself or an ancestor.');
+      }
+      childInternals.parent = parent;
       children.push(child);
       cleanups.push(() => child.dispose());
     },
@@ -258,11 +263,12 @@ export function createResourceScope(name: string, options: ResourceScopeOptions)
         return disposePromise;
       }
       disposed = true;
-      disposePromise = runDispose();
-      return disposePromise;
+      return onceAsync(runDispose, (pending) => {
+        disposePromise = pending;
+      });
     },
   };
 
-  internals.set(scope, { attached: false });
+  internals.set(scope, {});
   return scope;
 }

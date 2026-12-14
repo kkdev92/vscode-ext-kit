@@ -55,6 +55,7 @@ options for both
 
 plan
   --format <fmt>       json (default) | mermaid | dot
+  --explain <id>       trace one command's declared dependencies as text
   --check              print a summary on success; exit 1 listing every problem
                        preflight found
 
@@ -92,6 +93,7 @@ function parse(argv) {
     exportName: undefined,
     format: undefined,
     check: false,
+    explain: undefined,
     kit: undefined,
     manifest: undefined,
     apply: false,
@@ -121,6 +123,9 @@ function parse(argv) {
         break;
       case '--check':
         options.check = true;
+        break;
+      case '--explain':
+        options.explain = value();
         break;
       case '--kit':
         options.kit = value();
@@ -154,6 +159,37 @@ function formatOf(options, command, allowed) {
 }
 
 class UsageError extends Error {}
+
+// Trace by token identity. Two unrelated tokens can have the same debug id.
+// Older bundles still have the full graph but do not retain the origin of
+// each binding, so label those dependencies without guessing.
+function explainCommand(plan, id) {
+  const editor = plan.textEditorCommands.find((item) => item.contract.descriptor.id === id);
+  const command = editor ?? plan.commands.find((item) => item.contract.descriptor.id === id);
+  if (!command) throw new UsageError(`no command named "${id}" in "${plan.name}"`);
+  const module = plan.modules.find((item) => item.id === command.moduleId);
+  const services = new Map(plan.services.map((service) => [service.token, service]));
+  const expanded = new Set();
+  const lines = [`${id} (${editor ? 'text editor' : 'command'}, ${command.moduleId})`];
+  function trace(dependencies, indent) {
+    for (const [key, token] of Object.entries(dependencies)) {
+      const service = services.get(token);
+      let origin = '';
+      if (!indent && module?.uses !== undefined) {
+        origin = Object.hasOwn(module.uses, key) ? 'uses ' : 'inject ';
+      }
+      const owner = service ? ` (${service.lifetime}, ${service.moduleId})` : '';
+      lines.push(`${indent}${origin}${key} -> ${token.id}${owner}`);
+      if (service && !expanded.has(token)) {
+        expanded.add(token);
+        trace(service.dependencies, indent + '  ');
+      }
+    }
+  }
+  trace(command.dependencies, '');
+  if (lines.length === 1) lines.push('No declared dependencies.');
+  return lines.join('\n') + '\n';
+}
 
 // --- loading --------------------------------------------------------------
 /** Whether a value has the shape `compileApplication` produces. */
@@ -391,6 +427,12 @@ async function main(argv) {
   if (options.entry === undefined) {
     throw new UsageError(`${options.command} needs an <entry> module`);
   }
+  if (
+    options.explain !== undefined &&
+    (options.command !== 'plan' || options.check || options.format !== undefined)
+  ) {
+    throw new UsageError('Use --explain with plan and without --check or --format');
+  }
 
   let plan;
   try {
@@ -414,6 +456,10 @@ async function main(argv) {
 
   if (options.command === 'manifest') {
     return runManifest(options, plan);
+  }
+  if (options.explain !== undefined) {
+    process.stdout.write(explainCommand(plan, options.explain));
+    return EXIT_OK;
   }
 
   const kit = await loadKit(options.kit, '.', 'describePlan', '4.1');

@@ -5,8 +5,8 @@
  * By default the Test Host changes only platform implementations: it feeds the
  * already-compiled production descriptors to the same application factory,
  * container, runtime preflight, operation runner and stop path. Explicit test
- * service overrides are applied to an isolated plan copy before that container
- * is built. This makes TestHost the default integration seam for code that stays
+ * service overrides apply only to that host's container, including services the
+ * framework adds. This makes TestHost the default integration seam for code that stays
  * inside framework capabilities.
  *
  * It does not emulate VS Code itself. There is no workbench rendering, extension
@@ -172,7 +172,7 @@ export interface TestHost {
 export interface CreateTestHostOptions {
   /** The already-compiled plan exposed as `app.plan` by `defineExtension`. */
   readonly plan: ApplicationPlan;
-  /** Replaces services in a shallow plan copy before the container is built. */
+  /** Replaces services after composing the host's full set of descriptors. */
   readonly configureServices?: ((overrides: ServiceOverrides) => void) | undefined;
   /** Overrides the reported host environment, for exercising runtime preflight. */
   readonly environment?: Parameters<typeof createFakeEnvironment>[0] | undefined;
@@ -244,21 +244,9 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
     },
   });
 
-  // Copy before replacement: `app.plan` is commonly shared by an entire test
-  // file, so one host's override must not leak into the next host.
-  const services = options.plan.services.map(
-    (descriptor) => replacements.get(descriptor.token) ?? descriptor
-  );
-  for (const [token, descriptor] of replacements) {
-    if (!services.some((existing) => existing.token === token)) {
-      services.push(descriptor);
-    }
-  }
-
-  const plan: ApplicationPlan = { ...options.plan, services };
-
   const application = createApplication({
-    plan,
+    plan: options.plan,
+    overrides: new Map(replacements),
     capabilities: {
       commands,
       settings,

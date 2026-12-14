@@ -47,6 +47,7 @@ try {
       '--disable-gpu',
       '--no-sandbox',
       `--user-data-dir=${join(scratch, 'user-data')}`,
+      `--shared-data-dir=${join(scratch, 'shared-data')}`,
     ],
     extensionTestsEnv: {
       VSCODE_EXT_KIT_MARKERS: markerFile,

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { describePlan } from '../../../src/foundation/application/describe.js';
 
 /**
  * Composition-root adapter suite.
@@ -136,6 +137,113 @@ const { serviceToken } = await import('../../../src/foundation/services/token.js
 const { FrameworkError } = await import('../../../src/foundation/operations/errors.js');
 
 describe('defineExtension exports', () => {
+  it('keeps the receiver of a class-based export factory', async () => {
+    class Api {
+      readonly inject = {};
+      readonly #label = 'available';
+
+      create(): string {
+        return this.#label;
+      }
+    }
+    const app = defineExtension({ name: 'Sample', modules: [], exports: new Api() });
+    try {
+      await expect(app.activate(makeContext())).resolves.toBe('available');
+    } finally {
+      await app.deactivate();
+    }
+  });
+
+  it('checks export dependencies before activation', () => {
+    const missing = serviceToken<string>('sample.missing');
+    expect(() =>
+      defineExtension({
+        name: 'Sample',
+        modules: [],
+        exports: { inject: { missing }, create: ({ missing }) => missing },
+      })
+    ).toThrow(/sample.missing/);
+  });
+
+  it('describes and resolves the original export map even when its owner changes it', async () => {
+    const label = serviceToken<string>('sample.label');
+    const inject = { label };
+    const module = defineModule('sample', (builder) => {
+      builder.services.singleton(label, () => 'available');
+    });
+    const app = defineExtension({
+      name: 'Sample',
+      modules: [module],
+      exports: { inject, create: ({ label }) => Promise.resolve(label) },
+    });
+    inject.label = serviceToken('invalid');
+    expect(describePlan(app.plan)).toMatchObject({ exportDependencies: { label: 'sample.label' } });
+    try {
+      const value = app.activate(makeContext());
+      expectTypeOf(value).toEqualTypeOf<Promise<string>>();
+      await expect(value).resolves.toBe('available');
+    } finally {
+      await app.deactivate();
+    }
+  });
+
+  it('rolls back hosted services if an asynchronous export fails', async () => {
+    const events: string[] = [];
+    let stopped = 0;
+    const module = defineModule('sample', (builder) => {
+      builder.hostedServices.add({
+        id: 'probe',
+        start() {},
+        stop() {
+          stopped++;
+        },
+      });
+    });
+    const app = defineExtension({
+      name: 'Sample',
+      modules: [module],
+      onDiagnostic: (diagnostic) => events.push(diagnostic.event),
+      exports: { inject: {}, create: () => Promise.reject(new Error('Export failed')) },
+    });
+    try {
+      await expect(app.activate(makeContext())).rejects.toThrow('Export failed');
+      expect(events.at(-1)).toBe('application.failed');
+      expect(stopped).toBe(1);
+    } finally {
+      await app.deactivate();
+    }
+  });
+
+  it('abandons a pending export when shutdown starts, even if it never settles', async () => {
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const events: string[] = [];
+    const app = defineExtension({
+      name: 'Sample',
+      modules: [],
+      shutdown: { timeoutMs: 500 },
+      onDiagnostic: (diagnostic) => events.push(diagnostic.event),
+      exports: {
+        inject: {},
+        create() {
+          started();
+          return new Promise<string>(() => {});
+        },
+      },
+    });
+    const result = app.activate(makeContext()).then(
+      () => 'resolved',
+      () => 'rejected'
+    );
+    await entered;
+    await app.deactivate();
+    expect(events).not.toContain('application.running');
+    expect(await result).toBe('rejected');
+    expect(events.filter((event) => event === 'application.stopped')).toHaveLength(1);
+  });
+
   const Counter = serviceToken<{ next(): number }>('sample.counter');
 
   const counterModule = defineModule('counter', (module): undefined => {
@@ -250,6 +358,7 @@ describe('defineExtension is single-use', () => {
     const context = makeContext();
 
     const [first, second] = await Promise.all([app.activate(context), app.activate(context)]);
+    expect((context as { subscriptions: unknown[] }).subscriptions).toHaveLength(1);
 
     expect(second).toBe(first);
     // The host's start is single-flight, so the second call created nothing.

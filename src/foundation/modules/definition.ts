@@ -566,6 +566,8 @@ export interface DefineModuleOptions<TUses extends ServiceMap = Record<never, ne
  */
 export interface ModuleDefinition {
   readonly id: string;
+  /** @internal Ambient bindings, retained so tooling can explain their origin. */
+  readonly uses?: ServiceMap;
   /** @internal */
   readonly services: readonly ServiceDescriptor[];
   /** @internal */
@@ -1085,9 +1087,8 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
     },
   };
 
-  // The ambient set is a type-level fact only: the runtime object treats every
-  // `injected` as an opaque record, and `withAmbient` above is what actually
-  // puts the module's services in it. Casting here confines that to one line.
+  // The builder treats injected services as an opaque record. withAmbient
+  // populates it at runtime, so only this boundary needs the typed builder.
   const result: unknown = configure(builder as unknown as ModuleBuilder<TUses>);
   if (isThenable(result)) {
     claimRejection(result);
@@ -1096,6 +1097,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
 
   return Object.freeze({
     id,
+    uses: ambient,
     services: sealAll(services),
     commands: sealAll(commands),
     textEditorCommands: sealAll(textEditorCommands),

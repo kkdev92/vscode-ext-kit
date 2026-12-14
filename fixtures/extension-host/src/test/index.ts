@@ -15,7 +15,15 @@ export async function run(): Promise<void> {
   const extension = vscode.extensions.getExtension('ext-kit-fixtures.extension-host');
   assert.ok(extension, 'fixture extension was not found by VS Code');
 
-  await extension.activate();
+  const api: unknown = await extension.activate();
+  assert.deepEqual(api, {
+    migrated: 'legacy',
+    active: 'retained',
+    shared: true,
+    creations: 1,
+    subscriptions: 1,
+    legacyRemoved: true,
+  });
   assert.equal(extension.isActive, true, 'extension did not activate');
   assert.equal(createVSCodeEnvironmentCapability().read().runtime, 'node');
 

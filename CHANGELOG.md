@@ -17,6 +17,27 @@ case.
 
 ## [Unreleased]
 
+### Added
+
+- `vscode-ext-kit plan <entry> --explain <command-id>` shows which services
+  a command receives and follows their dependencies without activating the
+  extension. New plans distinguish module `uses` from handler `inject`.
+
+### Fixed
+
+- Preflight rejects a storage rename that could overwrite or delete another
+  declared store's value in the same scope. Changes to a caller's legacy key
+  array or migration table no longer change a compiled plan.
+- Preflight checks dependencies of the extension API. The plan JSON lists
+  them under `exportDependencies`. Activation waits for an asynchronous API
+  factory and rolls back started services on rejection.
+- Concurrent activation installs one shutdown subscription. Re-entering
+  startup, shutdown or asynchronous disposal shares the pending work.
+  Scopes reject circular ownership, and a retained `Operations` service
+  refuses new work after shutdown starts.
+- Test Host singleton replacements now apply to framework services as well
+  as application services.
+
 ## [7.5.1] - 2026-12-12
 
 **A patch about documentation only.** No export is added, removed or renamed,

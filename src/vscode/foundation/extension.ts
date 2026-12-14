@@ -73,6 +73,7 @@ import { createLogChannelSink } from './logging.js';
  */
 export interface ExtensionExports<TMap extends ServiceMap, TApi> {
   readonly inject: TMap;
+  /** Activation waits for a returned promise. Rejection rolls back started services. */
   readonly create: (injected: Injected<TMap>) => TApi;
 }
 
@@ -164,16 +165,20 @@ export interface ExtensionApplication<TApi = void> {
 // uninferred and the `create` parameter implicitly `any`.
 export function defineExtension<TMap extends ServiceMap, TApi>(
   options: DefineExtensionOptionsWithExports<TMap, TApi>
-): ExtensionApplication<TApi>;
+): ExtensionApplication<Awaited<TApi>>;
 export function defineExtension(options: DefineExtensionOptions): ExtensionApplication;
 export function defineExtension(
   options: DefineExtensionOptions & {
     readonly exports?: ExtensionExports<ServiceMap, unknown> | undefined;
   }
 ): ExtensionApplication<unknown> {
+  const api = options.exports;
+  // Capture the factory alongside its dependency map, including its original receiver.
+  const createApi = api?.create.bind(api);
   const plan = compileApplication({
     name: options.name,
     modules: options.modules,
+    ...(api === undefined ? {} : { exportDependencies: api.inject }),
     ...(options.shutdown === undefined ? {} : { shutdown: options.shutdown }),
   });
 
@@ -242,7 +247,9 @@ export function defineExtension(
           editors: createVSCodeEditorCapability(),
           webviews: createVSCodeWebviewCapability(context.extensionUri),
         },
-        ...(options.exports === undefined ? {} : { exports: options.exports }),
+        ...(createApi === undefined || plan.exportDependencies === undefined
+          ? {}
+          : { exports: { inject: plan.exportDependencies, create: createApi } }),
         logSink: createLogChannelSink(channel),
         ...(options.onDiagnostic === undefined ? {} : { onDiagnostic: options.onDiagnostic }),
       });

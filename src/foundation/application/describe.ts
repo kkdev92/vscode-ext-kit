@@ -184,6 +184,8 @@ export interface RegistrationDescription {
  * produce the same document and a diff means something changed.
  */
 export interface ApplicationPlanDescription {
+  /** Services used to build the extension API, keyed by their injection names. */
+  readonly exportDependencies?: Readonly<Record<string, string>>;
   readonly name: string;
   readonly shutdown: { readonly timeoutMs: number };
   readonly modules: readonly ModuleDescription[];
@@ -301,6 +303,9 @@ export function describePlan(plan: ApplicationPlan): ApplicationPlanDescription 
 
   return {
     name: plan.name,
+    ...(plan.exportDependencies === undefined
+      ? {}
+      : { exportDependencies: dependencyIds(plan.exportDependencies) }),
     shutdown: { timeoutMs: plan.shutdown.timeoutMs },
 
     modules: modules.map((module) => ({

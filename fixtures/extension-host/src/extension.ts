@@ -9,6 +9,7 @@ import {
   defineExtension,
   defineModule,
   defineSettings,
+  defineStorage,
   setting,
 } from '../../../dist/index.js';
 import type {
@@ -153,7 +154,16 @@ const treeSource = {
  */
 const TIMELINE_PROVIDER = 'extKitFixture.timeline';
 
+const previousNames = ['fixture.previous'];
+const Recent = defineStorage({
+  key: 'fixture.recent',
+  legacyKeys: previousNames,
+  defaultValue: '',
+});
+const Active = defineStorage({ key: 'fixture.active', defaultValue: '' });
 const fixtureModule = defineModule('fixture', (module): undefined => {
+  module.storage.add(Recent);
+  module.storage.add(Active);
   // A provider for the Timeline view. The framework has no declaration for
   // one, so it is a raw registration: something the framework owns without
   // modelling. Whether VS Code holds it while the extension runs, and lets go
@@ -739,9 +749,25 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
   return undefined;
 });
 
-const app = defineExtension({ name: 'Ext Kit Fixture', modules: [fixtureModule] });
+let creations = 0;
+const app = defineExtension({
+  name: 'Ext Kit Fixture',
+  modules: [fixtureModule],
+  exports: {
+    inject: { recent: Recent.token, active: Active.token },
+    create: async ({ recent, active }) => {
+      creations++;
+      await active.set('retained');
+      const migrated = recent.get();
+      // Writes queue behind the read's migration, including removal of the old key.
+      await recent.set(migrated);
+      await recent.delete();
+      return { migrated, active: active.get() };
+    },
+  },
+});
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export async function activate(context: vscode.ExtensionContext): Promise<unknown> {
   // A subscription of our own, to observe when VS Code disposes
   // context.subscriptions relative to deactivate().
   context.subscriptions.push({
@@ -751,8 +777,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   mark('activate:start');
-  await app.activate(context);
+  await context.globalState.update('fixture.previous', 'legacy');
+  previousNames.push('fixture.active');
+  const before = context.subscriptions.length;
+  const [first, second] = await Promise.all([app.activate(context), app.activate(context)]);
+  const subscriptions = context.subscriptions.length - before;
   mark('activate:end');
+  return {
+    ...first,
+    shared: first === second,
+    creations,
+    subscriptions,
+    legacyRemoved: context.globalState.get('fixture.previous') === undefined,
+  };
 }
 
 export async function deactivate(): Promise<void> {

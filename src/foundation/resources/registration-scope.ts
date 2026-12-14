@@ -79,7 +79,7 @@ export interface RegistrationScope {
   detachedChild(name: string): RegistrationScope;
 
   /**
-   * Transfers ownership of a detached child to this scope in constant time. If
+   * Transfers ownership after checking the parent chain for cycles. If
    * the parent is already disposed, the child is disposed immediately instead.
    */
   attach(child: RegistrationScope): void;
@@ -103,7 +103,7 @@ export interface RegistrationScope {
 }
 
 interface ScopeInternals {
-  attached: boolean;
+  parent?: ScopeInternals;
 }
 
 const internals = new WeakMap<RegistrationScope, ScopeInternals>();
@@ -188,7 +188,7 @@ export function createRegistrationScope(name: string): RegistrationScope {
       if (childInternals === undefined) {
         throw new TypeError(`Cannot attach "${child.name}": not a registration scope.`);
       }
-      if (childInternals.attached) {
+      if (childInternals.parent !== undefined) {
         throw new Error(`Cannot attach "${child.name}": already owned by another scope.`);
       }
       if (child.disposed) {
@@ -199,7 +199,11 @@ export function createRegistrationScope(name: string): RegistrationScope {
         child.dispose();
         return;
       }
-      childInternals.attached = true;
+      const parent = internals.get(scope)!;
+      for (let node: ScopeInternals | undefined = parent; node; node = node.parent) {
+        if (node === childInternals) throw new Error('A scope cannot own itself or an ancestor.');
+      }
+      childInternals.parent = parent;
       children.push(child);
       cleanups.push(() => {
         child.dispose();
@@ -242,6 +246,6 @@ export function createRegistrationScope(name: string): RegistrationScope {
     },
   };
 
-  internals.set(scope, { attached: false });
+  internals.set(scope, {});
   return scope;
 }
