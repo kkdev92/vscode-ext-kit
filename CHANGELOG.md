@@ -17,6 +17,13 @@ case.
 
 ## [Unreleased]
 
+## [7.6.0] - 2026-12-14
+
+**Trace the services a command receives.** The plan can now explain a
+command's dependency graph. This release also catches unsafe storage
+renames and missing extension API dependencies before activation.
+The VS Code and Node.js requirements are unchanged.
+
 ### Added
 
 - `vscode-ext-kit plan <entry> --explain <command-id>` shows which services
@@ -1884,7 +1891,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.1...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.6.0...HEAD
+[7.6.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.1...v7.6.0
 [7.5.1]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.0...v7.5.1
 [7.5.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.4.0...v7.5.0
 [7.4.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.3.0...v7.4.0
