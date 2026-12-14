@@ -311,11 +311,33 @@ inside an extension host. That works because nothing in this package touches
 VS Code before `activate` — and it means module-scope code in the extension
 must not either, which the framework already asks for. Export the
 `defineExtension` result as `app` (or name the export with `--export`); the
-JSON is what `describePlan` returns.
+JSON is what `describePlan` returns. If the extension exposes an API, its
+`exportDependencies` list the service tokens that `exports.create` receives.
+Missing tokens fail preflight before any service starts. An asynchronous
+factory keeps activation pending until it resolves. Rejection rolls back the
+services that started.
+
+When a command needs a standard service such as notifications, use
+`context.notify` in its handler. Put dependencies shared by the commands
+of one feature in that module's `uses` and use `inject` for dependencies
+specific to a single handler. The plan shows the combined dependencies
+for each command.
+
+To find out why a command receives a service, run
+`vscode-ext-kit plan dist/extension.js --explain sample.refresh`, replacing
+the entry path and command ID with your own. The first level shows the
+bindings on the handler. Indented lines follow service factories, expanding
+each token once. Older bundles omit the `uses` and `inject` labels. The
+trace covers declared dependencies only. It does not call factories or
+record which services the handler actually reads.
 
 ---
 
 ## What Is Guaranteed
+
+- A storage key, including a legacy name, belongs to one store per scope.
+  A rename cannot claim another declared store's key. Global and workspace
+  storage can still use the same names.
 
 - `stop()` runs exactly once, and only after `start()` completed or failed
 - Framework-owned resources unwind in reverse order, synchronous registrations first

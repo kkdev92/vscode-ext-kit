@@ -46,6 +46,28 @@ function run(...args: readonly string[]): Run {
 
 // Each case starts a Node process, which a busy machine can hold up for seconds.
 describe.skipIf(!built)('vscode-ext-kit plan', { timeout: 30_000 }, () => {
+  it('explains command dependencies and follows service factories without running them', () => {
+    const result = run('plan', fixture('explain-plan.mjs'), '--explain', 'sample.format');
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('sample.format (text editor, formatting)');
+    expect(result.stdout).toContain('uses log -> framework.log');
+    expect(result.stdout).toContain('inject formatter -> sample.formatter (singleton, formatting)');
+    expect(result.stdout).toContain('  locale -> framework.localization');
+    expect(result.stdout).not.toContain('create was called');
+  });
+
+  it('reports unknown command IDs without emitting a partial plan', () => {
+    const result = run('plan', fixture('sample-plan.mjs'), '--explain', 'sample.missing');
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('sample.missing');
+  });
+
+  it.each([['--check'], ['--format', 'json']])('rejects --explain with %s', (...args) => {
+    const result = run('plan', fixture('sample-plan.mjs'), '--explain', 'sample.refresh', ...args);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('Use --explain with plan');
+  });
   it('describes a plan as JSON, attributing each entry to its module', () => {
     const result = run('plan', fixture('sample-plan.mjs'), '--kit', kit);
 

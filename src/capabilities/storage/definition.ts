@@ -86,6 +86,10 @@ export function defineStorage<T>(options: DefineStorageOptions<T>): StorageDefin
   // untouched: they are opaque callables.
   return Object.freeze({
     ...frozenCopy(options),
+    ...(options.legacyKeys === undefined
+      ? {}
+      : { legacyKeys: Object.freeze([...options.legacyKeys]) }),
+    ...(options.migrations === undefined ? {} : { migrations: frozenCopy(options.migrations) }),
     scope,
     token: serviceToken<TypedStorage<T>>(`storage:${scope}:${options.key}`),
   });

@@ -97,6 +97,9 @@ export interface StorageOptions<T> {
    * `delete()` clears the legacy keys too. Deleting only the primary key would
    * let the next read resurrect the value from a legacy key that had not been
    * migrated yet.
+   *
+   * A declared legacy key belongs to this store. It cannot also be a primary
+   * key or belong to another store in the same scope.
    */
   readonly legacyKeys?: readonly string[];
   /**

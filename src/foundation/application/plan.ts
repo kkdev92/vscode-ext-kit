@@ -78,6 +78,8 @@ interface ShutdownPolicy {
  */
 export interface ApplicationPlan {
   /** @internal */
+  readonly exportDependencies?: ServiceMap;
+  /** @internal */
   readonly name: string;
   /** @internal */
   readonly modules: readonly ModuleDefinition[];
@@ -126,6 +128,8 @@ export interface CompileApplicationOptions {
   readonly modules: readonly ModuleDefinition[];
   /** Shutdown policy. Defaults to a 3000 ms budget. */
   readonly shutdown?: { readonly timeoutMs?: number } | undefined;
+  /** Services needed by the extension API factory, if declared. */
+  readonly exportDependencies?: ServiceMap;
 }
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
@@ -226,7 +230,7 @@ function reportRepeated<T>(
 /** What every declaration that takes services records about itself. */
 interface Injecting {
   readonly dependencies: ServiceMap;
-  readonly moduleId: string;
+  readonly moduleId?: string;
 }
 
 /**
@@ -244,12 +248,13 @@ function reportUnregistered<T extends Injecting>(
   for (const item of items) {
     for (const [injectedAs, token] of Object.entries(item.dependencies)) {
       if (!registered.has(token)) {
+        const owner = item.moduleId === undefined ? '' : ` in module "${item.moduleId}"`;
         problems.push({
           code: 'DEPENDENCY_UNREGISTERED',
           subject: token.id,
-          moduleId: item.moduleId,
+          ...(item.moduleId === undefined ? {} : { moduleId: item.moduleId }),
           message:
-            `${name(item)} in module "${item.moduleId}" depends on "${token.id}" as ` +
+            `${name(item)}${owner} depends on "${token.id}" as ` +
             `"${injectedAs}", but nothing registers that token.`,
         });
       }
@@ -385,6 +390,25 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
           }
         : undefined,
   });
+  // A read may move a legacy key and delete it. Reserve every such name
+  // in the same scope as its owner, regardless of declaration order.
+  const reserved = new Map(storage.map((entry) => [`${entry.scope}:${entry.key}`, entry.key]));
+  for (const entry of storage) {
+    if (entry.options.legacyKeys === undefined) continue;
+    for (const key of new Set(entry.options.legacyKeys)) {
+      const id = `${entry.scope}:${key}`;
+      const owner = reserved.get(id);
+      if (owner !== undefined) {
+        problems.push({
+          code: 'STORAGE_LEGACY_KEY_CONFLICT',
+          subject: key,
+          message: `Legacy key "${key}" of "${entry.key}" is already used by "${owner}" in ${entry.scope} storage.`,
+        });
+      } else {
+        reserved.set(id, entry.key);
+      }
+    }
+  }
   reportRepeated(problems, secrets, {
     code: 'SECRET_KEY_DUPLICATE',
     name: (registration) => `Secret key "${registration.key}"`,
@@ -475,12 +499,20 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
   injects(webviewViews, (view) => `Webview view "${view.id}"`);
   injects(webviewSerializers, (serializer) => `Webview panel restorer "${serializer.viewType}"`);
 
+  const exportDependencies =
+    options.exportDependencies === undefined
+      ? undefined
+      : Object.freeze({ ...options.exportDependencies });
+  if (exportDependencies !== undefined) {
+    injects([{ dependencies: exportDependencies }], () => 'The extension API');
+  }
   if (problems.length > 0) {
     throw new PreflightError(problems);
   }
 
   return Object.freeze({
     name: options.name,
+    ...(exportDependencies === undefined ? {} : { exportDependencies }),
     modules: Object.freeze([...options.modules]),
     services: Object.freeze(services),
     commands: Object.freeze(commands),

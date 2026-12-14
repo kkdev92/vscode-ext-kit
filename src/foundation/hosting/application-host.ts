@@ -1,4 +1,5 @@
 import { InvalidHostStateError } from '../internal/errors.js';
+import { onceAsync } from '../internal/single-flight.js';
 import { startTimer } from '../internal/timer.js';
 import type { TimerHandle } from '../internal/timer.js';
 import { CancellationReason, OperationCancelledError } from '../operations/cancellation.js';
@@ -440,8 +441,9 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
       if (startPromise !== undefined) {
         return startPromise;
       }
-      startPromise = runStart();
-      return startPromise;
+      return onceAsync(runStart, (pending) => {
+        startPromise = pending;
+      });
     },
 
     beginStop(reason: StopReason): void {
@@ -465,10 +467,15 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
       if (stopPromise !== undefined) {
         return stopPromise;
       }
-      stopPromise = runStop(reason).catch((error: unknown) => {
-        emit('application.cleanupFailed', { phase: 'stop', error });
-      });
-      return stopPromise;
+      return onceAsync(
+        () =>
+          runStop(reason).catch((error: unknown) => {
+            emit('application.cleanupFailed', { phase: 'stop', error });
+          }),
+        (pending) => {
+          stopPromise = pending;
+        }
+      );
     },
   };
 }

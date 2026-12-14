@@ -165,6 +165,8 @@ interface ApplicationCapabilities {
 
 /** Options for composing an {@link Application} from a validated plan. */
 export interface CreateApplicationOptions {
+  /** Composition root overrides, applied after synthesizing framework services. */
+  readonly overrides?: ReadonlyMap<ServiceToken<unknown>, ServiceDescriptor>;
   /** Immutable output of `compileApplication`; this function does not recompile it. */
   readonly plan: ApplicationPlan;
   /** Real adapters in production, or contract-compatible fakes under test. */
@@ -264,6 +266,7 @@ export interface Application {
 export function createApplication(options: CreateApplicationOptions): Application {
   /** Filled by the start phase when `options.exports` is declared. */
   let resolvedExports: unknown;
+  let failsafeRegistered = false;
   const plan = options.plan;
   const rootLogger: Logger =
     options.logSink === undefined
@@ -827,6 +830,8 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           operationsDescriptor,
           ...statusBarDescriptors,
           ...languageStatusDescriptors,
+          // The container keeps the last descriptor for each token.
+          ...(options.overrides?.values() ?? []),
         ],
         resources,
       });
@@ -1131,9 +1136,27 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
 
         // Last, so everything it is built from has started.
         if (options.exports !== undefined) {
-          resolvedExports = options.exports.create(
+          const api = options.exports.create(
             resolveInjected(options.exports.inject, activeContainer)
           );
+          if (isThenable(api)) {
+            // Do not let an unfinished API keep activation pending on shutdown.
+            // Racing also observes a rejection that arrives after cancellation.
+            let cancel!: () => void;
+            const stopped = new Promise<never>((_resolve, reject) => {
+              cancel = () => reject(stopRequested());
+            });
+            signal.addEventListener('abort', cancel, { once: true });
+            try {
+              if (signal.aborted) cancel();
+              resolvedExports = await Promise.race([api, stopped]);
+            } finally {
+              signal.removeEventListener('abort', cancel);
+            }
+          } else {
+            resolvedExports = api;
+          }
+          if (signal.aborted) throw stopRequested();
         }
       } catch (error) {
         activationController.abort(stopRequested());
@@ -1163,11 +1186,14 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
       // while deactivate() is still pending, so this must remain safe in the
       // middle of the stop pipeline. Safety comes from beginStop() being
       // state-guarded and idempotent, not from an assumed callback order.
-      context.subscriptions.push({
-        dispose: () => {
-          host.beginStop(StopReason.ContextDisposed);
-        },
-      });
+      if (!failsafeRegistered) {
+        context.subscriptions.push({
+          dispose: () => {
+            host.beginStop(StopReason.ContextDisposed);
+          },
+        });
+        failsafeRegistered = true;
+      }
       await host.start();
       return resolvedExports;
     },

@@ -7,6 +7,7 @@ import type { ServiceToken } from '../services/token.js';
 import { OperationKind } from './context.js';
 import type { OperationContext } from './context.js';
 import { runOperation } from './executor.js';
+import { CancellationReason, OperationCancelledError } from './cancellation.js';
 
 /** Options for {@link OperationsService.run}. */
 export interface RunTaskOptions {
@@ -104,6 +105,9 @@ export function createOperationsService(options: OperationsServiceOptions): Oper
       work: (context: OperationContext) => T | Promise<T>,
       runOptions?: RunTaskOptions
     ): Promise<T> {
+      if (options.applicationSignal.aborted || options.parentResources.disposed) {
+        return Promise.reject(new OperationCancelledError(CancellationReason.ApplicationStopping));
+      }
       return runOperation<T>(
         {
           kind: OperationKind.Task,

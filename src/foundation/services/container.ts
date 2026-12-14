@@ -4,6 +4,7 @@ import {
   ServiceResolutionError,
 } from '../internal/errors.js';
 import { defineOwn } from '../internal/record.js';
+import { onceAsync } from '../internal/single-flight.js';
 import { claimRejection, isDisposable, isThenable } from '../internal/thenable.js';
 import type { ResourceScope } from '../resources/resource-scope.js';
 import type { ServiceDescriptor } from './descriptors.js';
@@ -111,7 +112,8 @@ export interface ServiceContainerOptions {
 export function createServiceContainer(options: ServiceContainerOptions): ServiceContainer {
   const byToken = new Map<ServiceToken<unknown>, ServiceDescriptor>();
   for (const descriptor of options.descriptors) {
-    // Preflight rejects duplicates; last-one-wins here only matters if it was skipped.
+    // Preflight rejects duplicate declarations. The Test Host appends its
+    // per-host replacements after all declared and built-in descriptors.
     byToken.set(descriptor.token, descriptor);
   }
 
@@ -232,8 +234,12 @@ export function createServiceContainer(options: ServiceContainerOptions): Servic
 
     dispose(): Promise<void> {
       disposeStarted = true;
-      disposePromise ??= runDispose();
-      return disposePromise;
+      return (
+        disposePromise ??
+        onceAsync(runDispose, (pending) => {
+          disposePromise = pending;
+        })
+      );
     },
   };
 }

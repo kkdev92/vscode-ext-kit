@@ -4,7 +4,7 @@ The published test surface (`./testing`) has three deliberately different
 levels:
 
 1. `createTestHost` runs the production-compiled `ApplicationPlan` against port
-   fakes, with optional singleton overrides on an isolated plan copy. Prefer
+   fakes, with optional singleton overrides local to the host's container. Prefer
    this for modules built on the framework: it preserves runtime preflight,
    dependency injection, operations, rollback and shutdown. Static preflight
    already ran when the plan was compiled and is not rerun by the Test Host.
