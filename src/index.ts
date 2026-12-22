@@ -230,6 +230,7 @@ export type {
   NotifyAction,
   NotifyOptions,
 } from './capabilities/ui/notifications.js';
+export { plainText } from './capabilities/ui/plain-text.js';
 export { QuickInput } from './capabilities/ui/quick-input-service.js';
 export type { QuickInputService } from './capabilities/ui/quick-input-service.js';
 export { toPickButton, toPickItem, toPickSeparator } from './capabilities/ui/quick-input.js';
