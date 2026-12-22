@@ -673,6 +673,7 @@ import {
   Workspace,
   defineCommandContract,
   defineModule,
+  plainText,
   type WatchedUri,
 } from '@kkdev92/vscode-ext-kit';
 
@@ -684,12 +685,17 @@ export const foldersModule = defineModule('folders', (module): undefined => {
     execute: async (context, [target], { workspace }) => {
       // In no folder: say so, rather than show a path the user cannot place.
       if (workspace.folderOf(target) === undefined) {
-        await context.notify.warn(context.l10n.t('{0} is outside the workspace.', target.fsPath));
+        // A path can hold what VS Code draws as a link in a message.
+        await context.notify.warn(
+          plainText(context.l10n.t('{0} is outside the workspace.', target.fsPath))
+        );
         return;
       }
       // The text the Explorer shows: relative to the folder, and starting with
       // the folder's name when more than one is open.
-      await context.notify.info(context.l10n.t('Revealed {0}', workspace.relativePath(target)));
+      await context.notify.info(
+        plainText(context.l10n.t('Revealed {0}', workspace.relativePath(target)))
+      );
     },
   });
 
@@ -1145,6 +1151,14 @@ export const uiModule = defineModule('ui', (module): undefined => {
 Declared UI (status bar, language status, tree views) is created eagerly at
 activation, so it is visible without anything having to inject it first, and the
 view is disposed before the provider it renders.
+
+VS Code draws `[label](target)` in some texts as a link, and a click on one to
+`command:` runs that command. It does so in a notification, a progress
+notification, the prompt of a pick or an input, the validation message of an
+input and the detail of a language status item. A text that holds a file name, a
+setting of the workspace or an error from another program can turn into a link
+that way. Pass it through `plainText`, as [Workspace folders](#workspace-folders)
+does, and it stays text.
 
 A `when` clause in `package.json` decides whether a menu entry, a keybinding or
 a view shows. It can read a setting directly, as `config.` followed by the

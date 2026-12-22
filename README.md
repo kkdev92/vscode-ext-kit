@@ -272,7 +272,8 @@ Values you pass around: `ok` `err` `unwrap` `mapResult` and the `s.*` schema
 builders; `FrameworkError` with `userError` / `validationError` / `classifyError`
 / `isCancellation`; `DisposableCollection` and `createScope`; `filterLogger`, for
 a log-level setting of the extension's own; `checkRelativePath`, for a setting
-that names a folder inside the workspace.
+that names a folder inside the workspace; `plainText`, for a message that holds
+a file name or another program's error, which VS Code could draw as a link.
 
 Full signatures live in the `.d.ts` files and the JSDoc on each export, and are
 published at <https://vscode-ext-kit.kkdev92.dev/> alongside the guide and the

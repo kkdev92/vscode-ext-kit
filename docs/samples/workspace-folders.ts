@@ -2,6 +2,7 @@ import {
   Workspace,
   defineCommandContract,
   defineModule,
+  plainText,
   type WatchedUri,
 } from '@kkdev92/vscode-ext-kit';
 
@@ -13,12 +14,17 @@ export const foldersModule = defineModule('folders', (module): undefined => {
     execute: async (context, [target], { workspace }) => {
       // In no folder: say so, rather than show a path the user cannot place.
       if (workspace.folderOf(target) === undefined) {
-        await context.notify.warn(context.l10n.t('{0} is outside the workspace.', target.fsPath));
+        // A path can hold what VS Code draws as a link in a message.
+        await context.notify.warn(
+          plainText(context.l10n.t('{0} is outside the workspace.', target.fsPath))
+        );
         return;
       }
       // The text the Explorer shows: relative to the folder, and starting with
       // the folder's name when more than one is open.
-      await context.notify.info(context.l10n.t('Revealed {0}', workspace.relativePath(target)));
+      await context.notify.info(
+        plainText(context.l10n.t('Revealed {0}', workspace.relativePath(target)))
+      );
     },
   });
 

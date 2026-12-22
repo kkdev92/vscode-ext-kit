@@ -122,7 +122,9 @@ jobs:
           node-version: 26.x
           check-latest: true
           registry-url: 'https://registry.npmjs.org'
-          cache: 'npm'
+          # No package cache. The other workflows write to it, and what this
+          # job installs should come from the registry alone.
+          package-manager-cache: false
 
       # `--ignore-scripts`, because this is the job holding the publishing
       # credential and it should execute none of the tree's install hooks. The

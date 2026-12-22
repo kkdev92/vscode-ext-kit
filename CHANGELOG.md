@@ -17,6 +17,15 @@ case.
 
 ## [Unreleased]
 
+### Added
+
+- `plainText` keeps a message from turning into a link. VS Code draws
+  `[label](target)` as a link in a notification, a progress notification, the
+  prompt of a pick or an input, the validation message of an input and the detail
+  of a language status item, and a click on one to `command:` runs that command.
+  A file name, a setting of the workspace or another program's error can hold
+  that form.
+
 ## [7.6.0] - 2026-12-14
 
 **Trace the services a command receives.** The plan can now explain a
