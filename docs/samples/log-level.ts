@@ -26,7 +26,7 @@ interface Indexer {
 }
 const Indexer = serviceToken<Indexer>('sample.indexer');
 
-export const indexingModule = defineModule('indexing', (module): undefined => {
+export const indexingModule = defineModule('indexing', (module) => {
   module.settings.add(LogSettings);
 
   module.services.singleton(Indexer, {
@@ -42,6 +42,4 @@ export const indexingModule = defineModule('indexing', (module): undefined => {
       };
     },
   });
-
-  return undefined;
 });

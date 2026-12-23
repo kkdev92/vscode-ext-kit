@@ -30,7 +30,6 @@ const projects = defineModule('projects', (module) => {
     // A provider of your own goes here; this one shows an empty view.
     resolveProvider: () => ({ getTreeItem: (row: TreeItemLike) => row, getChildren: () => [] }),
   });
-  return undefined;
 });
 
 // The export of the extension's entry module, which a test can import: nothing

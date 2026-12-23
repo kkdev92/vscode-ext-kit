@@ -12,7 +12,7 @@ const Projects = serviceToken<Projects>('sample.projects');
 // `setContext` command. `Commands` runs it: as `context.commands` in a handler,
 // or injected, as here, into a hosted service that keeps a key in step with the
 // application's state.
-export const contextModule = defineModule('context', (module): undefined => {
+export const contextModule = defineModule('context', (module) => {
   module.services.singleton(Projects, () => ({
     count: () => 0,
     onDidChange: () => ({ dispose: () => undefined }),
@@ -35,8 +35,6 @@ export const contextModule = defineModule('context', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });
 
 export const app = defineExtension({ name: 'Sample', modules: [contextModule] });

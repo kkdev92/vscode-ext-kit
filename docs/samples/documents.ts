@@ -7,7 +7,7 @@ export const UnsavedReport = defineCommandContract<readonly [], void>({
   id: 'sample.unsavedReport',
 });
 
-export const documentsModule = defineModule('documents', (module): undefined => {
+export const documentsModule = defineModule('documents', (module) => {
   // Jump to a word in a file. `openDocument` loads the file without showing
   // it, and resolves to the document already open when there is one, so the
   // search sees what the user has typed and not yet saved.
@@ -37,6 +37,4 @@ export const documentsModule = defineModule('documents', (module): undefined => 
       { column: 'beside', preview: false }
     );
   });
-
-  return undefined;
 });

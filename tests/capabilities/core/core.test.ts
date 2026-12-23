@@ -5,7 +5,7 @@
  * failure should be localized to schema composition, spec adaptation, or
  * command validation before investigating VS Code adapters.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 // Node globals the repo's tsconfig deliberately omits, declared locally.
 declare const process: {
@@ -265,6 +265,61 @@ describe('s.* schemas', () => {
     });
   });
 
+  describe('s.tuple', () => {
+    const place = s.tuple([s.string(), s.object({ line: s.number() }), s.optional(s.boolean())]);
+
+    it('checks each position with its own schema', () => {
+      expect(validateSchema(place, ['a.ts', { line: 3 }, true])).toEqual({
+        value: ['a.ts', { line: 3 }, true],
+      });
+      expect(validateSchema(place, ['a.ts', { line: '3' }])).toEqual({
+        issues: [{ message: 'must be a number', path: [1, 'line'] }],
+      });
+      expect(issues(validateSchema(place, 'a.ts'))).toEqual(['must be an array']);
+    });
+
+    it('asks for a position that is missing, unless its schema accepts undefined', () => {
+      expect(validateSchema(place, ['a.ts'])).toEqual({
+        issues: [{ message: 'must be an object', path: [1] }],
+      });
+      expect(validateSchema(place, ['a.ts', { line: 3 }])).toEqual({
+        value: ['a.ts', { line: 3 }],
+      });
+      expect(validateSchema(s.tuple([]), [])).toEqual({ value: [] });
+    });
+
+    it('leaves out what follows the last position', () => {
+      // A menu passes a command more than it declared, the selection for one.
+      expect(validateSchema(s.tuple([s.string()]), ['a.ts', ['a.ts', 'b.ts']])).toEqual({
+        value: ['a.ts'],
+      });
+    });
+
+    it('keeps what a schema puts in the place of a missing position', () => {
+      const withDefault: StandardSchemaV1<unknown, number> = {
+        '~standard': {
+          version: 1,
+          vendor: 'defaults',
+          validate: (value: unknown) => ({ value: typeof value === 'number' ? value : 1 }),
+        },
+      };
+
+      expect(
+        validateSchema(s.tuple([s.string(), withDefault, s.optional(s.string())]), ['x'])
+      ).toEqual({ value: ['x', 1] });
+    });
+
+    it('lets a caller leave out the positions at the end that accept undefined', () => {
+      expectTypeOf<Infer<typeof place>>().toEqualTypeOf<
+        readonly [string, { line: number }, (boolean | undefined)?]
+      >();
+      const middle = s.tuple([s.optional(s.string()), s.number()]);
+      expectTypeOf<Infer<typeof middle>>().toEqualTypeOf<readonly [string | undefined, number]>();
+      expect(validateSchema(middle, [undefined, 2])).toEqual({ value: [undefined, 2] });
+      expectTypeOf<Infer<ReturnType<typeof s.tuple<[]>>>>().toEqualTypeOf<readonly []>();
+    });
+  });
+
   it('infers the output type of a composed schema', () => {
     const schema = s.object({
       name: s.string(),
@@ -293,6 +348,40 @@ describe('s.* schemas as command argument validators', () => {
     if (!failure.ok) {
       expect(failure.issues[0]?.message).toBe('must be a string');
     }
+  });
+
+  it('gives a contract the argument types of its tuple', async () => {
+    const Open = defineCommandContract(
+      { id: 'sample.open' },
+      { args: s.tuple([s.string(), s.optional(s.object({ line: s.number({ min: 1 }) }))]) }
+    );
+    const opened: string[] = [];
+    const module = defineModule('projects', (builder): undefined => {
+      builder.commands.handle(Open, (_context, [path, place]) => {
+        opened.push(`${path}:${String(place?.line ?? 1)}`);
+      });
+      return undefined;
+    });
+
+    const commands = createFakeCommands();
+    const app = createApplication({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+      capabilities: { commands, environment: createFakeEnvironment({}) },
+    });
+    await app.activate({ subscriptions: [] });
+
+    await app.commands.execute(Open, 'a.ts');
+    await app.commands.execute(Open, 'b.ts', { line: 2 });
+    // From a menu, with an argument the contract does not have.
+    await commands.execute('sample.open', 'c.ts', { line: 3 }, ['c.ts', 'd.ts']);
+    await expect(commands.execute('sample.open', 'e.ts', { line: 0 })).rejects.toThrow(
+      'Invalid arguments for "sample.open" (args[1].line: must be >= 1).'
+    );
+    // @ts-expect-error -- the first argument is a string.
+    await expect(app.commands.execute(Open, 1)).rejects.toThrow('args[0]: must be a string');
+
+    expect(opened).toEqual(['a.ts:1', 'b.ts:2', 'c.ts:3']);
+    await app.deactivate();
   });
 
   it('rejects invalid command arguments end to end', async () => {

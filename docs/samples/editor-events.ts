@@ -15,7 +15,7 @@ interface Outline {
 }
 const Outline = serviceToken<Outline>('sample.outline');
 
-export const outlineModule = defineModule('outline', (module): undefined => {
+export const outlineModule = defineModule('outline', (module) => {
   module.services.singleton(Outline, () => ({
     rebuild: () => undefined,
     shift: () => undefined,
@@ -66,6 +66,4 @@ export const outlineModule = defineModule('outline', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });

@@ -155,6 +155,41 @@ describe('legacy-key migration atomicity', () => {
     expect(state.entries.size).toBe(0);
   });
 
+  describe('an update that starts from a legacy value', () => {
+    const counter = (state: MementoLike) =>
+      createTypedStorage<number>(state, 'new', { defaultValue: 0, legacyKeys: ['old'] });
+
+    it('moves it: the new key first, then the legacy one goes', async () => {
+      const state = faultyMemento();
+      state.entries.set('old', { v: 1, value: 1 });
+
+      await counter(state).update((current) => current + 1);
+      await flushWrites();
+
+      expect(state.writes).toEqual(['new', 'old']);
+      expect([...state.entries]).toEqual([['new', { v: 1, value: 2 }]]);
+    });
+
+    it('keeps the legacy value when the new key cannot be written', async () => {
+      const state = faultyMemento({ failWritesTo: ['new'] });
+      state.entries.set('old', { v: 1, value: 1 });
+
+      await expect(counter(state).update((current) => current + 1)).rejects.toThrow(/disk error/);
+
+      expect(state.writes).toEqual(['new']);
+      expect(state.entries.get('old')).toEqual({ v: 1, value: 1 });
+    });
+
+    it('has succeeded once the new key is written, whatever becomes of the legacy one', async () => {
+      const state = faultyMemento({ failWritesTo: ['old'] });
+      state.entries.set('old', { v: 1, value: 1 });
+      const storage = counter(state);
+
+      await expect(storage.update((current) => current + 1)).resolves.toBe(2);
+      expect(storage.get()).toBe(2);
+    });
+  });
+
   it('does not leak a rejection when a migration write fails', async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => {

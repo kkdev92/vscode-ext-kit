@@ -32,15 +32,19 @@ export const Remember = defineCommandContract<readonly [path: string], number>({
   id: 'sample.remember',
 });
 
-export const storageModule = defineModule('storage', (module): undefined => {
+export const storageModule = defineModule('storage', (module) => {
   module.storage.add(RecentProjects);
   module.secrets.add(ApiToken);
 
   module.commands.handle(Remember, {
     inject: { recent: RecentProjects.token, token: ApiToken.token },
     execute: async (_context: OperationContext, [path], { recent, token }) => {
-      const next = [path, ...recent.get().filter((entry) => entry !== path)].slice(0, 10);
-      await recent.set(next);
+      // Runs once the writes before it are done, on the value they left. With a
+      // `get` and a `set`, two commands at the same time would start from the
+      // same list, and the second would drop what the first had added.
+      const next = await recent.update((current) =>
+        [path, ...current.filter((entry) => entry !== path)].slice(0, 10)
+      );
 
       // `read()` resolves to undefined when unset, so an absent secret is not an
       // error to handle at every call site.
@@ -48,6 +52,4 @@ export const storageModule = defineModule('storage', (module): undefined => {
       return secret === undefined ? next.length : next.length + 1;
     },
   });
-
-  return undefined;
 });

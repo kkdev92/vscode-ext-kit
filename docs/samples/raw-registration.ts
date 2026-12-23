@@ -11,11 +11,14 @@ import { Localization, defineModule } from '@kkdev92/vscode-ext-kit';
 // registration stays owned -- it goes into the module's scope, unwinds through
 // the same `deactivate`, rolls back if activation fails later, and shows up in
 // the compiled plan instead of hiding in a feature file.
-export const hoverModule = defineModule('hover', (module): undefined => {
+export const hoverModule = defineModule('hover', (module) => {
   module.raw.register({
     id: 'sample.wordCountHover',
     inject: { l10n: Localization },
-    bind: ({ registrations, logger }, { l10n }): undefined => {
+    // Synchronous by contract: activation binds modules transactionally, so a
+    // bind that returned a promise could still be mutating a scope after that
+    // transaction committed. A thenable return is rejected at runtime too.
+    bind: ({ registrations, logger }, { l10n }) => {
       // `own` takes the platform's disposable. Nothing else has to remember it.
       registrations.own(
         vscode.languages.registerHoverProvider(
@@ -33,12 +36,6 @@ export const hoverModule = defineModule('hover', (module): undefined => {
           }
         )
       );
-      // Synchronous by contract: activation binds modules transactionally, so a
-      // bind that returned a promise could still be mutating a scope after that
-      // transaction committed. A thenable return is rejected at runtime too.
-      return undefined;
     },
   });
-
-  return undefined;
 });

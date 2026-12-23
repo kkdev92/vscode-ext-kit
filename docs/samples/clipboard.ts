@@ -12,7 +12,7 @@ export const UpperCaseClipboard = defineCommandContract<readonly [], void>({
   id: 'sample.upperCaseClipboard',
 });
 
-export const clipboardModule = defineModule('clipboard', (module): undefined => {
+export const clipboardModule = defineModule('clipboard', (module) => {
   module.commands.handle(CopyPath, {
     inject: { clipboard: Clipboard },
     execute: async (context, [target], { clipboard }) => {
@@ -34,6 +34,4 @@ export const clipboardModule = defineModule('clipboard', (module): undefined => 
       await clipboard.writeText(text.toUpperCase());
     },
   });
-
-  return undefined;
 });

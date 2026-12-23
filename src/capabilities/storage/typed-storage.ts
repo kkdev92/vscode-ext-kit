@@ -27,6 +27,7 @@ import type { Result } from '../core/result.js';
 import { validateSchema } from '../core/schema.js';
 import type { SchemaPathSegment, StandardSchemaV1 } from '../core/schema.js';
 import { createEmitter } from '../../foundation/internal/emitter.js';
+import { claimRejection, isThenable } from '../../foundation/internal/thenable.js';
 import type { MementoLike } from '../../foundation/platform/ports.js';
 
 /**
@@ -147,6 +148,37 @@ export interface TypedStorage<T> {
    */
   set(value: T): Promise<void>;
   /**
+   * Changes the value, starting from the one stored, and resolves to the result.
+   *
+   * `change` runs once every earlier write has finished. Two calls at the same
+   * time therefore build on each other, where `get()` followed by `set()` would
+   * start both from the same value and lose one of the changes. Other windows
+   * and other accessors of the key are not held off.
+   *
+   * VS Code sets a limit to this in global scope. It hands a change back to the
+   * window that made it a moment later, and what it hands back replaces all of the
+   * extension's global state. A value stored in between reads as the older one
+   * until it is handed back as well, and is lost if anything else is stored before
+   * that. An update in that moment starts from the older value, so a counter that
+   * goes up several times a second can lose a step. Workspace scope is not handed
+   * back.
+   *
+   * It is given what `get()` returns, and returns the value to store, or
+   * `undefined` to leave what is there. It has to be synchronous, and to build a
+   * new value rather than change the one it was given, which can be the declared
+   * default itself. The result is checked against the schema as in {@link set}.
+   *
+   * What `get()` returns for a stored value that cannot be read is the default,
+   * and the update then replaces it. Look at {@link tryGet} first where that
+   * would lose something.
+   *
+   * @example
+   * ```ts
+   * await recent.update((current) => [path, ...current.filter((entry) => entry !== path)]);
+   * ```
+   */
+  update(change: (current: T) => T | undefined): Promise<T>;
+  /**
    * Resets to the default value (written as an entry — {@link delete} removes
    * it). Like {@link set}, it rejects if the value fails the schema, which for
    * this method means the declared default and the declared schema disagree.
@@ -157,8 +189,9 @@ export interface TypedStorage<T> {
   /** Deletes the primary and every configured legacy key in queue order. */
   delete(): Promise<void>;
   /**
-   * Fires with the new effective value on `set`/`reset`/`delete` through *this*
-   * instance. Migration/legacy-move writes are silent. Mementos have no native
+   * Fires with the new effective value on `set`/`update`/`reset`/`delete`
+   * through *this* instance. Migration/legacy-move writes are silent, and so is
+   * an `update` that left the value alone. Mementos have no native
    * change event, so writes from another window, process or accessor instance
    * are not observable.
    */
@@ -304,7 +337,8 @@ export function createTypedStorage<T>(
     return undefined;
   }
 
-  function resolve(): { value: T; issues?: readonly StorageIssue[] } {
+  /** `legacyKey` is where the value was found, when that was not the key itself. */
+  function resolve(): { value: T; issues?: readonly StorageIssue[]; legacyKey?: string } {
     const stored = readRaw();
     if (stored === undefined) {
       return { value: defaultValue };
@@ -390,10 +424,11 @@ export function createTypedStorage<T>(
       );
     }
 
-    return { value: value as T };
+    return { value: value as T, ...(movedFromLegacy ? { legacyKey: stored.from } : {}) };
   }
 
-  async function write(value: T): Promise<void> {
+  /** Checks a value on its way in, and returns what the schema made of it. */
+  function checked(value: T): T {
     // Checked here as well as on read. The read side is lenient by design — an
     // invalid stored value falls back to the default and records a diagnostic —
     // so a write that skipped validation would not fail anywhere at all: the
@@ -418,17 +453,62 @@ export function createTypedStorage<T>(
       }
       // The schema's output, not the input: a schema may coerce, and storing
       // the raw input would make the next read disagree with this write.
-      value = result.value;
+      return result.value;
     }
+    return value;
+  }
 
+  function envelopeOf(value: T): StorageEnvelope<T> {
     const envelope: StorageEnvelope<T> = { v: version, value };
     if (ttlMs !== undefined) {
       envelope.expiresAt = clock() + ttlMs;
     }
+    return envelope;
+  }
+
+  async function write(value: T): Promise<void> {
+    const accepted = checked(value);
+    const envelope = envelopeOf(accepted);
     // Queued behind any in-flight migration write, so an explicit set always
     // wins over a migration that started earlier.
     await enqueue(() => memento.update(key, envelope)); // single write — see StorageEnvelope
-    changeEmitter.fire(value);
+    changeEmitter.fire(accepted);
+  }
+
+  async function update(change: (current: T) => T | undefined): Promise<T> {
+    // Read, decided and written in one turn of the queue: nothing that was
+    // asked for before this can land in between.
+    const outcome = await enqueue(async () => {
+      const { value: current, legacyKey } = resolve();
+      const next = change(current);
+      if (isThenable(next)) {
+        claimRejection(next);
+        throw new TypeError(
+          `Storage key "${key}" could not be updated: the function returned a promise. ` +
+            'Wait for what it needs first, and return the new value from it.'
+        );
+      }
+      if (next === undefined) {
+        return { value: current, stored: false };
+      }
+      const accepted = checked(next);
+      await memento.update(key, envelopeOf(accepted));
+      if (legacyKey !== undefined) {
+        // The move that a read would have made, in the same order. It is only
+        // tidying by now, since the primary key is the one that is read, so
+        // failing at it does not make this update one that failed.
+        try {
+          await memento.update(legacyKey, undefined);
+        } catch {
+          // Left where it is. `delete` takes it along.
+        }
+      }
+      return { value: accepted, stored: true };
+    });
+    if (outcome.stored) {
+      changeEmitter.fire(outcome.value);
+    }
+    return outcome.value;
   }
 
   return {
@@ -444,6 +524,8 @@ export function createTypedStorage<T>(
     set(value: T): Promise<void> {
       return write(value);
     },
+
+    update,
 
     reset(): Promise<void> {
       return write(defaultValue);

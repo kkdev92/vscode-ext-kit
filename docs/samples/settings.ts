@@ -38,7 +38,7 @@ export const DescribeSettings = defineCommandContract<readonly [], string>({
   id: 'sample.describeSettings',
 });
 
-export const settingsModule = defineModule('settings', (module): undefined => {
+export const settingsModule = defineModule('settings', (module) => {
   module.settings.add(ProjectSettings);
 
   module.commands.handle(DescribeSettings, {
@@ -80,6 +80,4 @@ export const settingsModule = defineModule('settings', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });

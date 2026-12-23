@@ -56,6 +56,7 @@ import type {
   WebviewPanelSerializerDefinition,
   WebviewViewDefinition,
 } from '../../capabilities/views/webview/definition.js';
+import type { ManagedWebview, ManagedWebviewPanel } from '../../capabilities/views/webview/host.js';
 import type { TreeViewOptionsLike, WebviewViewRequest } from '../platform/ports.js';
 import type {
   FileWatcherEvent,
@@ -406,19 +407,23 @@ export interface TreeViewCollection<TUses extends ServiceMap = Record<never, nev
  * transient dependency is therefore Application-owned, not per-view; create
  * per-view state inside `resolve`.
  *
+ * The view and the panel arrive as {@link ManagedWebview} and
+ * {@link ManagedWebviewPanel}. To have `rpc` checked against a schema, give the
+ * parameter its type: `resolve: (view: ManagedWebview<SidebarSchema>) => …`.
+ *
  * The dependency-declaring overload is listed first: overload resolution takes
  * the first match, and the no-dependency shape would otherwise absorb the call.
  */
 export interface WebviewCollection<TUses extends ServiceMap = Record<never, never>> {
   /** Adds a view filled in from declared dependencies. */
-  addView<TMap extends ServiceMap, TView = unknown>(definition: {
+  addView<TMap extends ServiceMap, TView = ManagedWebview>(definition: {
     readonly id: string;
     readonly inject: TMap;
     readonly resolve: (view: TView, injected: Injected<TUses & TMap>) => void | Promise<void>;
     readonly options?: WebviewViewRequest;
   }): void;
   /** Adds a view that needs only the module's ambient set. */
-  addView<TView = unknown>(definition: {
+  addView<TView = ManagedWebview>(definition: {
     readonly id: string;
     readonly resolve: (view: TView, injected: Injected<TUses>) => void | Promise<void>;
     readonly options?: WebviewViewRequest;
@@ -430,7 +435,11 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
    * resolved once through the Application container during Module binding and
    * reused for each restoration.
    */
-  restorePanel<TMap extends ServiceMap, TPanel = unknown, TState = unknown>(definition: {
+  restorePanel<
+    TMap extends ServiceMap,
+    TPanel = ManagedWebviewPanel,
+    TState = unknown,
+  >(definition: {
     readonly viewType: string;
     readonly inject: TMap;
     readonly restore: (
@@ -440,7 +449,7 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
     ) => void | Promise<void>;
   }): void;
   /** Restores a panel needing only the module's ambient set. */
-  restorePanel<TPanel = unknown, TState = unknown>(definition: {
+  restorePanel<TPanel = ManagedWebviewPanel, TState = unknown>(definition: {
     readonly viewType: string;
     readonly restore: (
       panel: TPanel,
@@ -538,11 +547,10 @@ export interface DefineModuleOptions<TUses extends ServiceMap = Record<never, ne
    * const projects = defineModule(
    *   'projects',
    *   { uses: { notify: Notifications, l10n: Localization } },
-   *   (module): undefined => {
+   *   (module) => {
    *     module.commands.handle(Refresh, (context, _args, { notify, l10n }) => {
    *       notify.info(l10n.t('Refreshing'), { wait: false });
    *     });
-   *     return undefined;
    *   }
    * );
    * ```
@@ -702,7 +710,7 @@ function withAmbient(
  *
  * @example
  * ```ts
- * export const projectsModule = defineModule('projects', (module): undefined => {
+ * export const projectsModule = defineModule('projects', (module) => {
  *   module.services.singleton(ProjectRepository, {
  *     inject: { clock: Clock },
  *     create: ({ clock }) => new DefaultProjectRepository(clock),
@@ -713,8 +721,6 @@ function withAmbient(
  *     execute: (context, [options], { repository }) =>
  *       repository.refresh(options, context.signal),
  *   });
- *
- *   return undefined;
  * });
  * ```
  *

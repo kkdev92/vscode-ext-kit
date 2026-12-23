@@ -35,6 +35,7 @@ same code runs in a test and in the editor.
 - [Hosted services and file watchers](#hosted-services-and-file-watchers)
 - [Workspace folders](#workspace-folders)
 - [Clipboard](#clipboard)
+- [Command arguments](#command-arguments)
 - [Text editor commands](#text-editor-commands)
 - [Documents](#documents)
 - [Editor and document events](#editor-and-document-events)
@@ -65,8 +66,10 @@ package exports.
 | the `setContext` command             | `Commands.execute`                                                                 |
 
 The [quick start](https://github.com/kkdev92/vscode-ext-kit#quick-start)
-declares a contract and handles it. [Text editor commands](#text-editor-commands)
-has the second row, and [UI](#ui) sets a context key with the last.
+declares a contract and handles it, and [Command arguments](#command-arguments)
+checks what a keybinding or a menu passes to one.
+[Text editor commands](#text-editor-commands) has the second row, and [UI](#ui)
+sets a context key with the last.
 
 ### Messages, input and progress
 
@@ -238,12 +241,10 @@ export const Rename = defineCommandContract<readonly [], void>({ id: 'sample.ren
 
 // Options second, so the module body does not gain a level of indentation.
 // `defineModule(id, callback, options)` also works when you prefer it trailing.
-export const editingModule = defineModule('editing', { uses }, (module): undefined => {
+export const editingModule = defineModule('editing', { uses }, (module) => {
   // No `inject` here: the ambient set is already merged in, and naming one of
   // its members again is a definition-time error rather than a shadowing rule.
   module.commands.handle(Rename, (_context, _args, services) => renameSymbol(services));
-
-  return undefined;
 });
 ```
 
@@ -300,7 +301,7 @@ class SaveReporter {
 
 const Reporter = serviceToken<SaveReporter>('sample.saveReporter');
 
-export const reportingModule = defineModule('reporting', (module): undefined => {
+export const reportingModule = defineModule('reporting', (module) => {
   // Built by the container, so every callback that asks for the token gets the
   // one instance. A service is the one declaration a module's ambient set does
   // not reach, so it names the map as its own `inject`.
@@ -321,8 +322,6 @@ export const reportingModule = defineModule('reporting', (module): undefined => 
       }
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -376,7 +375,7 @@ export const DescribeSettings = defineCommandContract<readonly [], string>({
   id: 'sample.describeSettings',
 });
 
-export const settingsModule = defineModule('settings', (module): undefined => {
+export const settingsModule = defineModule('settings', (module) => {
   module.settings.add(ProjectSettings);
 
   module.commands.handle(DescribeSettings, {
@@ -418,8 +417,6 @@ export const settingsModule = defineModule('settings', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -486,7 +483,7 @@ interface Indexer {
 }
 const Indexer = serviceToken<Indexer>('sample.indexer');
 
-export const indexingModule = defineModule('indexing', (module): undefined => {
+export const indexingModule = defineModule('indexing', (module) => {
   module.settings.add(LogSettings);
 
   module.services.singleton(Indexer, {
@@ -502,8 +499,6 @@ export const indexingModule = defineModule('indexing', (module): undefined => {
       };
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -546,15 +541,19 @@ export const Remember = defineCommandContract<readonly [path: string], number>({
   id: 'sample.remember',
 });
 
-export const storageModule = defineModule('storage', (module): undefined => {
+export const storageModule = defineModule('storage', (module) => {
   module.storage.add(RecentProjects);
   module.secrets.add(ApiToken);
 
   module.commands.handle(Remember, {
     inject: { recent: RecentProjects.token, token: ApiToken.token },
     execute: async (_context: OperationContext, [path], { recent, token }) => {
-      const next = [path, ...recent.get().filter((entry) => entry !== path)].slice(0, 10);
-      await recent.set(next);
+      // Runs once the writes before it are done, on the value they left. With a
+      // `get` and a `set`, two commands at the same time would start from the
+      // same list, and the second would drop what the first had added.
+      const next = await recent.update((current) =>
+        [path, ...current.filter((entry) => entry !== path)].slice(0, 10)
+      );
 
       // `read()` resolves to undefined when unset, so an absent secret is not an
       // error to handle at every call site.
@@ -562,8 +561,6 @@ export const storageModule = defineModule('storage', (module): undefined => {
       return secret === undefined ? next.length : next.length + 1;
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -571,6 +568,17 @@ Storage writes for one key are serialised, and a legacy key is deleted only afte
 the new one is committed, so an interrupted migration cannot destroy the only copy
 of a value. Values are validated before they are stored as well as after they are
 read — the read side falls back, so an unchecked write would fail nowhere at all.
+
+`update` takes its turn among those writes, and its function returns the value to
+store, or `undefined` to leave what is there. Use `set` for a value that does not
+depend on the one it replaces.
+
+In global scope, VS Code hands a change back to the window that made it a moment
+later, and what it hands back replaces all of the extension's global state. A value
+stored in between reads as the older one until it is handed back as well, and is
+lost if anything else is stored before that. An `update` in that moment starts from
+the older value too. Keep what changes several times a second in memory, and store
+it once it has settled. Workspace scope has no such gap.
 
 Secrets are strict about disclosure: a schema failure reports the key, the vendor
 and an issue count — never a message, a path or a value.
@@ -588,7 +596,7 @@ interface Cache {
 }
 const Cache = serviceToken<Cache>('sample.cache');
 
-export const backgroundModule = defineModule('background', (module): undefined => {
+export const backgroundModule = defineModule('background', (module) => {
   module.services.singleton(Cache, () => ({
     warm: () => Promise.resolve(),
     invalidate: () => undefined,
@@ -636,8 +644,6 @@ export const backgroundModule = defineModule('background', (module): undefined =
       cache.invalidate(events.map((event) => event.uri.fsPath));
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -691,7 +697,7 @@ import {
 
 export const Reveal = defineCommandContract<readonly [WatchedUri], void>({ id: 'sample.reveal' });
 
-export const foldersModule = defineModule('folders', (module): undefined => {
+export const foldersModule = defineModule('folders', (module) => {
   module.commands.handle(Reveal, {
     inject: { workspace: Workspace },
     execute: (context, [target], { workspace }) => {
@@ -726,8 +732,6 @@ export const foldersModule = defineModule('folders', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -754,7 +758,7 @@ function loadPresets(logger: Logger): void {
   logger.info('presets loaded');
 }
 
-export const presetsModule = defineModule('presets', (module): undefined => {
+export const presetsModule = defineModule('presets', (module) => {
   module.hostedServices.add({
     id: 'presets.loader',
     inject: { workspace: Workspace },
@@ -774,8 +778,6 @@ export const presetsModule = defineModule('presets', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -807,7 +809,7 @@ export const UpperCaseClipboard = defineCommandContract<readonly [], void>({
   id: 'sample.upperCaseClipboard',
 });
 
-export const clipboardModule = defineModule('clipboard', (module): undefined => {
+export const clipboardModule = defineModule('clipboard', (module) => {
   module.commands.handle(CopyPath, {
     inject: { clipboard: Clipboard },
     execute: async (context, [target], { clipboard }) => {
@@ -829,8 +831,6 @@ export const clipboardModule = defineModule('clipboard', (module): undefined => 
       await clipboard.writeText(text.toUpperCase());
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -839,6 +839,50 @@ with it unless the handler catches it. In a test, `host.clipboard.writes` lists
 what the application wrote, `host.clipboard._set(text)` puts text there the way
 another application would, and `host.clipboard._failNext(error)` fails the next
 read or write.
+
+## Command arguments
+
+TypeScript checks the arguments when your own code invokes a contract. A
+keybinding, a menu and another extension pass whatever they have, and it reaches
+the handler as it is. A contract with `args` has it checked first.
+
+<!-- sample: docs/samples/command-arguments.ts -->
+
+```ts
+import { defineCommandContract, defineModule, s } from '@kkdev92/vscode-ext-kit';
+
+// The palette passes nothing. A keybinding passes what the user wrote as its
+// `args` in keybindings.json, which can be anything. The contract takes its
+// argument types from the schema, so there is nothing to write twice.
+export const InsertText = defineCommandContract(
+  { id: 'sample.insertText' },
+  { args: s.tuple([s.optional(s.object({ text: s.string({ minLength: 1 }) }))]) }
+);
+
+export const insertModule = defineModule('insert', (module) => {
+  module.commands.handle(InsertText, async (context, [options]) => {
+    // Checked before this runs: `options` is absent, or has a text in it.
+    const text =
+      options?.text ?? (await context.ask.text({ prompt: context.l10n.t('Text to insert') }));
+    if (text !== undefined) {
+      await context.editors.active?.insertAtCursor(text);
+    }
+  });
+});
+```
+
+`s.tuple` takes one schema per argument. An argument at the end whose schema
+accepts `undefined` may be left out, by a typed caller as well. What follows the
+last one is dropped, because a menu can pass more than a command declares: the
+Explorer's passes the resource that was clicked and then everything that is
+selected.
+
+When the check fails the handler does not run, and the caller gets a
+`ValidationError`. Its message is all that a keybinding shows, so it says which
+argument and why: `Invalid arguments for "sample.insertText" (args[0].text: must
+be a string).` Any library that implements
+[Standard Schema](https://standardschema.dev/) can take the place of `s` there,
+as long as it validates synchronously.
 
 ## Text editor commands
 
@@ -855,7 +899,7 @@ import {
 export const UpperCase = defineCommandContract<readonly [], void>({ id: 'sample.upperCase' });
 export const Normalize = defineCommandContract<readonly [], void>({ id: 'sample.normalize' });
 
-export const editorModule = defineModule('editor', (module): undefined => {
+export const editorModule = defineModule('editor', (module) => {
   // `handleTextEditor` hands the handler an `ActiveEditor` -- the same object
   // `Editors.active` returns -- so VS Code has already answered "is there an
   // editor?" before the body runs.
@@ -881,8 +925,6 @@ export const editorModule = defineModule('editor', (module): undefined => {
       context.logger.info('normalized', { applied });
     }
   );
-
-  return undefined;
 });
 ```
 
@@ -913,7 +955,7 @@ export const UnsavedReport = defineCommandContract<readonly [], void>({
   id: 'sample.unsavedReport',
 });
 
-export const documentsModule = defineModule('documents', (module): undefined => {
+export const documentsModule = defineModule('documents', (module) => {
   // Jump to a word in a file. `openDocument` loads the file without showing
   // it, and resolves to the document already open when there is one, so the
   // search sees what the user has typed and not yet saved.
@@ -943,8 +985,6 @@ export const documentsModule = defineModule('documents', (module): undefined => 
       { column: 'beside', preview: false }
     );
   });
-
-  return undefined;
 });
 ```
 
@@ -992,7 +1032,7 @@ interface Outline {
 }
 const Outline = serviceToken<Outline>('sample.outline');
 
-export const outlineModule = defineModule('outline', (module): undefined => {
+export const outlineModule = defineModule('outline', (module) => {
   module.services.singleton(Outline, () => ({
     rebuild: () => undefined,
     shift: () => undefined,
@@ -1043,8 +1083,6 @@ export const outlineModule = defineModule('outline', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -1122,7 +1160,7 @@ const SyncStatus = defineStatusBarItem({
 
 export const Sync = defineCommandContract<readonly [], boolean>({ id: 'sample.sync' });
 
-export const uiModule = defineModule('ui', (module): undefined => {
+export const uiModule = defineModule('ui', (module) => {
   module.statusBar.add(SyncStatus);
 
   module.commands.handle(Sync, {
@@ -1156,8 +1194,6 @@ export const uiModule = defineModule('ui', (module): undefined => {
       return true;
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -1205,7 +1241,7 @@ const Projects = serviceToken<Projects>('sample.projects');
 // `setContext` command. `Commands` runs it: as `context.commands` in a handler,
 // or injected, as here, into a hosted service that keeps a key in step with the
 // application's state.
-export const contextModule = defineModule('context', (module): undefined => {
+export const contextModule = defineModule('context', (module) => {
   module.services.singleton(Projects, () => ({
     count: () => 0,
     onDidChange: () => ({ dispose: () => undefined }),
@@ -1228,8 +1264,6 @@ export const contextModule = defineModule('context', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });
 
 export const app = defineExtension({ name: 'Sample', modules: [contextModule] });
@@ -1261,7 +1295,6 @@ import {
   serviceToken,
   TreeItemCollapsible,
   Webviews,
-  type ManagedWebview,
   type TreeItemData,
 } from '@kkdev92/vscode-ext-kit';
 
@@ -1301,7 +1334,7 @@ const Tree = serviceToken<FileTree>('sample.fileTree');
 
 export const OpenPreview = defineCommandContract<readonly [], void>({ id: 'sample.openPreview' });
 
-export const viewsModule = defineModule('views', (module): undefined => {
+export const viewsModule = defineModule('views', (module) => {
   module.services.singleton(Tree, () => new FileTree());
 
   // Created at activation and disposed with the application. The view is
@@ -1316,7 +1349,7 @@ export const viewsModule = defineModule('views', (module): undefined => {
 
   // A webview view is registered now and filled in when the user first opens
   // it — which is when VS Code asks for its content.
-  module.webviews.addView<ManagedWebview>({
+  module.webviews.addView({
     id: 'sample.sidebar',
     options: { enableScripts: true },
     resolve: async (view) => {
@@ -1336,8 +1369,6 @@ export const viewsModule = defineModule('views', (module): undefined => {
       await panel.setHtmlFromTemplate('media/preview.html', { title: 'Preview' });
     },
   });
-
-  return undefined;
 });
 ```
 
@@ -1658,7 +1689,6 @@ const projects = defineModule('projects', (module) => {
     // A provider of your own goes here; this one shows an empty view.
     resolveProvider: () => ({ getTreeItem: (row: TreeItemLike) => row, getChildren: () => [] }),
   });
-  return undefined;
 });
 
 // The export of the extension's entry module, which a test can import: nothing
@@ -1748,11 +1778,14 @@ import { Localization, defineModule } from '@kkdev92/vscode-ext-kit';
 // registration stays owned -- it goes into the module's scope, unwinds through
 // the same `deactivate`, rolls back if activation fails later, and shows up in
 // the compiled plan instead of hiding in a feature file.
-export const hoverModule = defineModule('hover', (module): undefined => {
+export const hoverModule = defineModule('hover', (module) => {
   module.raw.register({
     id: 'sample.wordCountHover',
     inject: { l10n: Localization },
-    bind: ({ registrations, logger }, { l10n }): undefined => {
+    // Synchronous by contract: activation binds modules transactionally, so a
+    // bind that returned a promise could still be mutating a scope after that
+    // transaction committed. A thenable return is rejected at runtime too.
+    bind: ({ registrations, logger }, { l10n }) => {
       // `own` takes the platform's disposable. Nothing else has to remember it.
       registrations.own(
         vscode.languages.registerHoverProvider(
@@ -1770,14 +1803,8 @@ export const hoverModule = defineModule('hover', (module): undefined => {
           }
         )
       );
-      // Synchronous by contract: activation binds modules transactionally, so a
-      // bind that returned a promise could still be mutating a scope after that
-      // transaction committed. A thenable return is rejected at runtime too.
-      return undefined;
     },
   });
-
-  return undefined;
 });
 ```
 

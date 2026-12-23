@@ -5,7 +5,6 @@ import {
   serviceToken,
   TreeItemCollapsible,
   Webviews,
-  type ManagedWebview,
   type TreeItemData,
 } from '@kkdev92/vscode-ext-kit';
 
@@ -45,7 +44,7 @@ const Tree = serviceToken<FileTree>('sample.fileTree');
 
 export const OpenPreview = defineCommandContract<readonly [], void>({ id: 'sample.openPreview' });
 
-export const viewsModule = defineModule('views', (module): undefined => {
+export const viewsModule = defineModule('views', (module) => {
   module.services.singleton(Tree, () => new FileTree());
 
   // Created at activation and disposed with the application. The view is
@@ -60,7 +59,7 @@ export const viewsModule = defineModule('views', (module): undefined => {
 
   // A webview view is registered now and filled in when the user first opens
   // it — which is when VS Code asks for its content.
-  module.webviews.addView<ManagedWebview>({
+  module.webviews.addView({
     id: 'sample.sidebar',
     options: { enableScripts: true },
     resolve: async (view) => {
@@ -80,6 +79,4 @@ export const viewsModule = defineModule('views', (module): undefined => {
       await panel.setHtmlFromTemplate('media/preview.html', { title: 'Preview' });
     },
   });
-
-  return undefined;
 });

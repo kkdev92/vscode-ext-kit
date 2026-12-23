@@ -8,7 +8,7 @@ import {
 export const UpperCase = defineCommandContract<readonly [], void>({ id: 'sample.upperCase' });
 export const Normalize = defineCommandContract<readonly [], void>({ id: 'sample.normalize' });
 
-export const editorModule = defineModule('editor', (module): undefined => {
+export const editorModule = defineModule('editor', (module) => {
   // `handleTextEditor` hands the handler an `ActiveEditor` -- the same object
   // `Editors.active` returns -- so VS Code has already answered "is there an
   // editor?" before the body runs.
@@ -34,6 +34,4 @@ export const editorModule = defineModule('editor', (module): undefined => {
       context.logger.info('normalized', { applied });
     }
   );
-
-  return undefined;
 });
