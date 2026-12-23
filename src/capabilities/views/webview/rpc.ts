@@ -20,7 +20,13 @@
  * its webview incarnation ends. `ManagedWebviewPanel` wires this to native
  * panel disposal; lower-level callers must do so themselves.
  */
-import { combineRequestSignals, isRpcEnvelope, reviveError, serializeError } from './protocol.js';
+import {
+  combineRequestSignals,
+  deliverEvent,
+  isRpcEnvelope,
+  reviveError,
+  serializeError,
+} from './protocol.js';
 import type { RpcEnvelope, WebviewRpcRequestOptions, WebviewRpcSchema } from './protocol.js';
 
 export type { WebviewRpcSchema, WebviewRpcRequestOptions } from './protocol.js';
@@ -79,9 +85,9 @@ export interface WebviewRpc<S extends WebviewRpcSchema = WebviewRpcSchema> {
 
   /**
    * Subscribes to a one-way event sent by the webview. Payloads are untrusted
-   * at runtime. Handlers run synchronously; an exception propagates through the
-   * platform message callback and prevents later handlers for that event from
-   * running, so handle expected failures inside the callback.
+   * at runtime. Handlers run synchronously, in the order they subscribed. One
+   * that throws does not keep the event from the others: VS Code logs the
+   * exception once they have run.
    */
   onEvent<K extends keyof NonNullable<S['webviewEvents']>>(
     event: K,
@@ -228,9 +234,7 @@ export function createWebviewRpc<S extends WebviewRpcSchema = WebviewRpcSchema>(
     }
 
     if (raw.k === 'ev') {
-      for (const fn of eventHandlers.get(raw.event) ?? []) {
-        fn(raw.payload);
-      }
+      deliverEvent(raw.event, eventHandlers.get(raw.event), raw.payload);
       return;
     }
 

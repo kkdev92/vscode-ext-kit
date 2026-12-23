@@ -88,6 +88,11 @@ function createLoopback() {
         listener(message);
       }
     },
+    injectToClient: (message: unknown) => {
+      for (const listener of [...clientListeners]) {
+        listener({ data: message });
+      }
+    },
   };
 }
 
@@ -385,6 +390,90 @@ describe('webview RPC end to end', () => {
       expect(second).toHaveBeenCalledWith(1);
     });
   });
+
+  // Injected rather than emitted, so that what a delivery throws reaches the
+  // test: on the wire it goes to the platform, which logs it.
+  describe.each(['host', 'client'] as const)(
+    'one event with several handlers on the %s',
+    (side) => {
+      function createReceiver() {
+        const pair = createPair();
+        const inject = side === 'host' ? pair.injectToHost : pair.injectToClient;
+        return {
+          on: (handler: (payload: unknown) => void) =>
+            side === 'host'
+              ? pair.host.onEvent('tick', handler)
+              : pair.client.onEvent('tick', handler),
+          deliver: () => {
+            inject({ k: 'ev', event: 'tick', payload: 1 });
+          },
+        };
+      }
+
+      it('reaches the handlers after one that throws, and then reports the failure', () => {
+        const { on, deliver } = createReceiver();
+        const failure = new Error('first handler failed');
+        const second = vi.fn();
+        on(() => {
+          throw failure;
+        });
+        on(second);
+
+        expect(deliver).toThrow(failure);
+        expect(second).toHaveBeenCalledExactlyOnceWith(1);
+      });
+
+      it('reports every failure when several handlers throw', () => {
+        const { on, deliver } = createReceiver();
+        const failures = [new Error('disk full'), new Error('no such row')];
+        for (const failure of failures) {
+          on(() => {
+            throw failure;
+          });
+        }
+
+        expect(deliver).toThrow(
+          expect.objectContaining({
+            name: 'AggregateError',
+            message: 'Handlers of the event "tick" threw: disk full; no such row',
+            errors: failures,
+          })
+        );
+      });
+
+      it('does not call a handler that an earlier one disposed', () => {
+        const { on, deliver } = createReceiver();
+        const second = vi.fn();
+        on(() => {
+          subscription.dispose();
+        });
+        const subscription = on(second);
+
+        deliver();
+
+        expect(second).not.toHaveBeenCalled();
+      });
+
+      it('calls a handler that subscribes again once per event', () => {
+        const { on, deliver } = createReceiver();
+        let calls = 0;
+        const handler = (): void => {
+          calls += 1;
+          // The bound keeps a delivery that never ends from hanging the suite.
+          if (calls < 5) {
+            subscription.dispose();
+            subscription = on(handler);
+          }
+        };
+        let subscription = on(handler);
+
+        deliver();
+        expect(calls).toBe(1);
+        deliver();
+        expect(calls).toBe(2);
+      });
+    }
+  );
 
   it('ignores non-envelope messages without breaking the channel', async () => {
     const { host, client, injectToHost } = createPair();
