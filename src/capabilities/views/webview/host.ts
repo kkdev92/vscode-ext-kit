@@ -23,9 +23,12 @@
  */
 import type {
   PlatformRegistration,
+  ViewShowOptions,
   WebviewCapability,
+  WebviewPanelFields,
   WebviewPanelRequest,
   WebviewPanelSurface,
+  WebviewPanelViewState,
   WebviewSurface,
 } from '../../../foundation/platform/ports.js';
 import { serviceToken } from '../../../foundation/services/token.js';
@@ -94,14 +97,55 @@ export interface ManagedWebview<S extends WebviewRpcSchema = WebviewRpcSchema> {
   readonly rpc: WebviewRpc<S>;
 }
 
-/** A managed webview living in its own editor tab. */
+/**
+ * A managed webview living in its own editor tab, opened by the extension or
+ * brought back by VS Code when a window reopens.
+ *
+ * The user can close it at any moment. After that `patch` does nothing,
+ * `active` and `visible` are `false` and `column` is `undefined`, so work that
+ * finishes late has nothing to check first. `reveal` and `setHtml` throw:
+ * there is no panel to show anything in, and another has to be opened.
+ */
 export interface ManagedWebviewPanel<
   S extends WebviewRpcSchema = WebviewRpcSchema,
 > extends ManagedWebview<S> {
-  /** Brings the panel to the front. */
-  reveal(column?: number): void;
+  /**
+   * Whether the panel is the active editor. A panel that has just been opened
+   * says `true`, also with `preserveFocus`, until VS Code has reported.
+   */
+  readonly active: boolean;
+
+  /** Whether the panel is in front in its column. */
+  readonly visible: boolean;
+
+  /**
+   * The editor column the panel is in, or `undefined` until VS Code has said
+   * which that is: for a moment after a panel is opened in the active column or
+   * beside it, and after one is brought back.
+   */
+  readonly column: number | undefined;
+
+  /**
+   * Changes the title and the icon of the tab. A field left out stays as it
+   * is, and `null` takes the icon away.
+   *
+   * @example
+   * ```ts
+   * panel.patch({ title: 'Report (2 failed)', icon: 'error' });
+   * panel.patch({ icon: { light: 'media/light.svg', dark: 'media/dark.svg' } });
+   * ```
+   */
+  patch(fields: WebviewPanelFields): void;
+
+  /** Brings the panel to the front, in the column it is in or in another. */
+  reveal(column?: number, options?: ViewShowOptions): void;
   /** Fires when the panel is shown or hidden. */
   onDidChangeVisibility(listener: (visible: boolean) => void): PlatformRegistration;
+  /**
+   * Fires when the panel is shown, hidden, moved to another column, or gains or
+   * loses the focus. The caller owns the subscription.
+   */
+  onDidChangeViewState(listener: (state: WebviewPanelViewState) => void): PlatformRegistration;
   /** Fires when the panel goes away, including when the user closes the tab. */
   onDidDispose(listener: () => void): PlatformRegistration;
   /** Closes the panel. */
@@ -218,22 +262,40 @@ function manage<S extends WebviewRpcSchema>(
 }
 
 /**
- * The panel-only half of a managed panel.
+ * Makes a managed panel of managed content and the panel it is in.
  *
- * Split out because a *restored* panel arrives from the platform's serializer
- * rather than from `openPanel`, and has to end up with the same shape.
+ * One function for both ways a panel comes about, because a *restored* panel
+ * arrives from the platform's serializer rather than from `openPanel`, and has
+ * to end up with the same shape. What changes while the panel is open is read
+ * from the surface each time: spreading an object that has a getter copies the
+ * value it had at that moment.
  */
-export function panelControls(surface: WebviewPanelSurface): {
-  reveal(column?: number): void;
-  onDidChangeVisibility(listener: (visible: boolean) => void): PlatformRegistration;
-  onDidDispose(listener: () => void): PlatformRegistration;
-  dispose(): void;
-} {
+export function managedPanel<S extends WebviewRpcSchema>(
+  content: ManagedWebview<S>,
+  surface: WebviewPanelSurface
+): ManagedWebviewPanel<S> {
   return {
-    reveal: (column) => {
-      surface.reveal(column);
+    ...content,
+    get cspSource(): string {
+      return content.cspSource;
+    },
+    get active(): boolean {
+      return surface.active;
+    },
+    get visible(): boolean {
+      return surface.visible;
+    },
+    get column(): number | undefined {
+      return surface.column;
+    },
+    patch: (fields) => {
+      surface.patch(fields);
+    },
+    reveal: (column, options) => {
+      surface.reveal(column, options);
     },
     onDidChangeVisibility: (listener) => surface.onDidChangeVisibility(listener),
+    onDidChangeViewState: (listener) => surface.onDidChangeViewState(listener),
     onDidDispose: (listener) => surface.onDidDispose(listener),
     dispose: () => {
       surface.dispose();
@@ -316,14 +378,7 @@ export function createWebviewService(
     ): ManagedWebviewPanel<S> {
       const surface: WebviewPanelSurface = capability.createPanel(request);
       const core = manage<S>(capability, surface);
-
-      const panel: ManagedWebviewPanel<S> = {
-        ...core,
-        get cspSource(): string {
-          return core.cspSource;
-        },
-        ...panelControls(surface),
-      };
+      const panel = managedPanel(core, surface);
 
       const tracked = {
         dispose(): void {

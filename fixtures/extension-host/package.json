@@ -38,6 +38,11 @@
         "category": "Ext Kit Fixture"
       },
       {
+        "command": "extKitFixture.panelReport",
+        "title": "Panel Report",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.probe",
         "title": "Probe",
         "category": "Ext Kit Fixture"

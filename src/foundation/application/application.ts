@@ -90,7 +90,7 @@ import type { TreeViewController } from '../../capabilities/views/tree-view.js';
 import {
   Webviews,
   createWebviewService,
-  panelControls,
+  managedPanel,
   trackWebviewSurfaces,
 } from '../../capabilities/views/webview/host.js';
 import { Localization, createLocalization } from '../../capabilities/l10n/localization.js';
@@ -998,14 +998,14 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // the platform, which brought it back, and is left open.
             const surfaces = trackWebviewSurfaces(capability);
             moduleRegistrations.own(
-              capability.registerPanelSerializer(serializer.viewType, async (surface, state) => {
-                const managed = surfaces.manage(surface);
-                await serializer.restore(
-                  { ...managed, ...panelControls(surface) },
-                  state,
-                  injected
-                );
-              })
+              capability.registerPanelSerializer(
+                serializer.viewType,
+                async (surface, state) => {
+                  const panel = managedPanel(surfaces.manage(surface), surface);
+                  await serializer.restore(panel, state, injected);
+                },
+                serializer.options
+              )
             );
             moduleRegistrations.defer(() => {
               surfaces.disposeAll();

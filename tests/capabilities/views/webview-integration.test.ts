@@ -289,6 +289,58 @@ describe('panel restoration', () => {
     expect(host.webviews.serializers[0]?.registered).toBe(false);
   });
 
+  it('hands the restorer a panel that goes on saying where it is', async () => {
+    const panels: ManagedWebviewPanel[] = [];
+    const module = defineModule('preview', (builder): undefined => {
+      builder.webviews.restorePanel({
+        viewType: 'sample.preview',
+        restore: (panel) => {
+          panels.push(panel);
+          panel.patch({ title: 'Brought back' });
+        },
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+    await host.start();
+    const native = await host.webviews.serializers[0]?._restore(undefined);
+    const [panel] = panels;
+    expect([native?.title, panel?.visible, panel?.column]).toEqual([
+      'Brought back',
+      true,
+      undefined,
+    ]);
+
+    native?._setViewState({ active: false, visible: false, column: 2 });
+
+    expect([panel?.active, panel?.visible, panel?.column]).toEqual([false, false, 2]);
+    await host.stop();
+  });
+
+  it('hands over what replaces the saved content options, and nothing when they stay', async () => {
+    const module = defineModule('preview', (builder): undefined => {
+      builder.webviews.restorePanel({
+        viewType: 'sample.preview',
+        restore: () => undefined,
+        options: { enableScripts: true, localResourceRoots: ['media'] },
+      });
+      builder.webviews.restorePanel({ viewType: 'sample.other', restore: () => undefined });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+    await host.start();
+
+    expect(host.webviews.serializers.map((serializer) => serializer.options)).toEqual([
+      { enableScripts: true, localResourceRoots: ['media'] },
+      undefined,
+    ]);
+    await host.stop();
+  });
+
   it('closes a restored panel channel when the user closes the tab', async () => {
     const channels: ManagedWebviewPanel['rpc'][] = [];
     const module = defineModule('preview', (builder): undefined => {

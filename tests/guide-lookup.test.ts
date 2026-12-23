@@ -126,10 +126,17 @@ async function unresolved(entries: readonly string[]): Promise<string[]> {
         host.settings._fireChange(['lookup.enabled']);
         subscription.dispose();
 
+        const panel = context.services.get(kit.Webviews).openPanel({
+          viewType: 'lookup.panel',
+          title: 'Lookup',
+        });
+
         const roots = new Map<string, unknown>([
           ...Object.entries(services),
           ['context', context],
           ['SettingsChangeEvent', settingsChange],
+          // What `Webviews.openPanel` returns.
+          ['ManagedWebviewPanel', panel],
           // The type `Editors.active` returns, which is how the page names an
           // editor's own members.
           ['ActiveEditor', member(member(services, 'Editors'), 'active')],

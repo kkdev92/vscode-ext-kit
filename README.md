@@ -272,7 +272,7 @@ from a `vscode` call instead, the guide has
 | `Editors`                   | the active editor, the open documents, their events, and cross-file edits |
 | `Localization`              | `t` `plural` `number` `date` `relativeTime`, in the host's language       |
 | `Commands`                  | invoking a command, this extension's or the platform's                    |
-| `Webviews`                  | `openPanel`                                                               |
+| `Webviews`                  | `openPanel`, which returns the panel to rename, reveal and watch          |
 | `Secrets`                   | secrets the _user_ names: `get` `set` `delete` `keys`                     |
 | `StatusBar`                 | `flash` — a short-lived message with no item of its own                   |
 | `FileWatchers`              | `watch`, for a glob known only at runtime                                 |

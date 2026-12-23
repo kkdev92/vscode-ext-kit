@@ -123,6 +123,26 @@ export async function run(): Promise<void> {
   });
   mark('tree:driven');
 
+  // A panel after it is open. VS Code does not know at once in which column one
+  // opened beside an editor ended up, the title the extension gives it later is
+  // the one on the tab, and once it is closed only bringing it back fails.
+  await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+  assert.deepEqual(
+    JSON.parse((await vscode.commands.executeCommand<string>('extKitFixture.panelReport')) ?? '{}'),
+    {
+      columnAtOnce: null,
+      opened: true,
+      beside: true,
+      renamed: true,
+      moved: true,
+      gone: true,
+      closed: [false, false, null],
+      reveal: 'Webview is disposed',
+      reported: true,
+    }
+  );
+  mark('panel:driven');
+
   // The Workspace service forwards to VS Code, so in a real host its answers
   // have to be VS Code's own: the folder list, which folder a resource is in,
   // and the relative path with and without the folder's name.

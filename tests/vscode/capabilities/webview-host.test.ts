@@ -378,6 +378,43 @@ describe('panel restoration', () => {
     expect(webview.html).toBe('<p>restored</p>');
   });
 
+  // VS Code hands back the options the panel was opened with, which an earlier
+  // version of the extension may have done.
+  it('replaces the saved content options before the restorer runs, when it is told to', async () => {
+    const restore = async (
+      options?: Parameters<ReturnType<typeof capability>['registerPanelSerializer']>[2]
+    ): Promise<unknown> => {
+      const webview = vscodeMock.makeWebview();
+      webview.options = 'as saved';
+      let seen: unknown;
+      capability().registerPanelSerializer(
+        'sample.preview',
+        () => {
+          seen = webview.options;
+        },
+        options
+      );
+      await vscodeMock.serializers.get('sample.preview')?.deserializeWebviewPanel(
+        {
+          webview,
+          onDidDispose: new vscodeMock.Emitter<void>().event,
+          onDidChangeViewState: new vscodeMock.Emitter<unknown>().event,
+        },
+        undefined
+      );
+      return seen;
+    };
+
+    expect(await restore()).toBe('as saved');
+    expect(
+      await restore({ enableScripts: true, enableForms: false, localResourceRoots: ['media'] })
+    ).toEqual({
+      enableScripts: true,
+      enableForms: false,
+      localResourceRoots: [new vscodeMock.Uri('/ext/media')],
+    });
+  });
+
   it('unregisters on dispose', () => {
     const registration = capability().registerPanelSerializer('sample.preview', () => undefined);
 

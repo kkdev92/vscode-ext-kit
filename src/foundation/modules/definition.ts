@@ -55,12 +55,18 @@ import type {
   TreeViewDefinition,
   TreeViewRegistration,
 } from '../../capabilities/views/definition.js';
+import { sealedContentOptions } from '../../capabilities/views/webview/definition.js';
 import type {
   WebviewPanelSerializerDefinition,
   WebviewViewDefinition,
 } from '../../capabilities/views/webview/definition.js';
 import type { ManagedWebview, ManagedWebviewPanel } from '../../capabilities/views/webview/host.js';
-import type { TreeDataSource, TreeViewOptionsLike, WebviewViewRequest } from '../platform/ports.js';
+import type {
+  TreeDataSource,
+  TreeViewOptionsLike,
+  WebviewContentOptions,
+  WebviewViewRequest,
+} from '../platform/ports.js';
 import type {
   FileWatcherEvent,
   FileWatcherOptions,
@@ -480,6 +486,11 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
    * tab layout. Without this the tab is discarded on reload. Dependencies are
    * resolved once through the Application container during Module binding and
    * reused for each restoration.
+   *
+   * VS Code saves what the content was allowed to do and load, and gives it back
+   * with the panel. An earlier version of the extension may have opened that one,
+   * with what it needed then. `options` replaces what was saved: hand it what
+   * `openPanel` is given.
    */
   restorePanel<
     TMap extends ServiceMap,
@@ -493,6 +504,7 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
       state: TState,
       injected: Injected<TUses & TMap>
     ) => void | Promise<void>;
+    readonly options?: WebviewContentOptions;
   }): void;
   /** Restores a panel needing only the module's ambient set. */
   restorePanel<TPanel = ManagedWebviewPanel, TState = unknown>(definition: {
@@ -502,6 +514,7 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
       state: TState,
       injected: Injected<TUses>
     ) => void | Promise<void>;
+    readonly options?: WebviewContentOptions;
   }): void;
 }
 
@@ -1156,7 +1169,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
             id
           ),
           resolve: definition.resolve as WebviewViewDefinition['resolve'],
-          options: frozenCopy(definition.options ?? {}),
+          options: sealedContentOptions(definition.options ?? {}),
           moduleId: id,
         });
       },
@@ -1169,6 +1182,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
           state: never,
           injected: Readonly<Record<string, unknown>>
         ) => unknown;
+        options?: WebviewContentOptions;
       }): void {
         webviewSerializers.push({
           viewType: definition.viewType,
@@ -1179,6 +1193,9 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
             id
           ),
           restore: definition.restore as WebviewPanelSerializerDefinition['restore'],
+          ...(definition.options === undefined
+            ? {}
+            : { options: sealedContentOptions(definition.options) }),
           moduleId: id,
         });
       },

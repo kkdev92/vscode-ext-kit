@@ -11,6 +11,8 @@ import * as vscode from 'vscode';
 import type {
   PlatformRegistration,
   WebviewCapability,
+  WebviewContentOptions,
+  WebviewPanelIcon,
   WebviewPanelRequest,
   WebviewPanelSurface,
   WebviewSurface,
@@ -34,7 +36,7 @@ function resolve(extensionUri: vscode.Uri, path: string): vscode.Uri {
 
 function toContentOptions(
   extensionUri: vscode.Uri,
-  request: WebviewPanelRequest | WebviewViewRequest
+  request: WebviewContentOptions | WebviewViewRequest
 ): vscode.WebviewOptions {
   // Defaults are extension-relative allow-list roots, never the workspace or
   // filesystem root. Supplying [] deliberately denies all local resources.
@@ -70,24 +72,76 @@ function toSurface(extensionUri: vscode.Uri, webview: vscode.Webview): WebviewSu
   };
 }
 
+/** Turns a tab icon into the platform's own: a theme icon, or two files of the extension. */
+function toIconPath(extensionUri: vscode.Uri, icon: WebviewPanelIcon): vscode.IconPath {
+  return typeof icon === 'string'
+    ? new vscode.ThemeIcon(icon)
+    : { light: resolve(extensionUri, icon.light), dark: resolve(extensionUri, icon.dark) };
+}
+
 /**
- * Adds panel-only reveal/visibility/disposal operations to the shared surface.
+ * Adds the panel-only operations to the shared surface.
  * Native disposal is forwarded rather than inferred from a failed postMessage.
  * Managed callers can use that event for RPC and listener cleanup; this adapter
  * itself does not own either policy.
  */
-function toPanelSurface(extensionUri: vscode.Uri, panel: vscode.WebviewPanel): WebviewPanelSurface {
+function toPanelSurface(
+  extensionUri: vscode.Uri,
+  panel: vscode.WebviewPanel,
+  restored = false
+): WebviewPanelSurface {
+  // A closed panel throws at whatever is read from it or assigned to it, and
+  // the user can close one at any moment. So this remembers that it is closed,
+  // and what a caller finds then is what the port says.
+  let closed = false;
+  panel.onDidDispose(() => {
+    closed = true;
+  });
+
+  // VS Code hands over a panel it brings back with its column counted from 0
+  // instead of 1, and with the right one as soon as it reports the panel's
+  // state. Until then the column is not known.
+  let placed = !restored;
+  if (restored) {
+    panel.onDidChangeViewState(() => {
+      placed = true;
+    });
+  }
+
   return {
     ...toSurface(extensionUri, panel.webview),
-    reveal(column?: number): void {
-      panel.reveal(column);
+    get active(): boolean {
+      return !closed && panel.active;
+    },
+    get visible(): boolean {
+      return !closed && panel.visible;
+    },
+    get column(): number | undefined {
+      return closed || !placed ? undefined : panel.viewColumn;
+    },
+    patch(fields): void {
+      if (closed) {
+        return;
+      }
+      if (fields.title !== undefined) {
+        panel.title = fields.title;
+      }
+      if (fields.icon !== undefined) {
+        // Assigning `undefined` is how the platform takes an icon away, which
+        // the typings leave out for an optional property.
+        (panel as { iconPath: vscode.IconPath | undefined }).iconPath =
+          fields.icon === null ? undefined : toIconPath(extensionUri, fields.icon);
+      }
+    },
+    reveal(column, options): void {
+      panel.reveal(column, options?.preserveFocus);
     },
     // The native event carries no visibility flag, so it is read off the panel
     // at the moment it fires. It also fires when only focus or the column
     // changed, so the last value is remembered per subscription: a panel that
     // stays on screen while focus moves around it has not been shown or hidden.
     onDidChangeVisibility: (listener) => {
-      let visible = panel.visible;
+      let visible = !closed && panel.visible;
       return panel.onDidChangeViewState(() => {
         if (panel.visible === visible) {
           return;
@@ -96,6 +150,10 @@ function toPanelSurface(extensionUri: vscode.Uri, panel: vscode.WebviewPanel): W
         listener(visible);
       });
     },
+    onDidChangeViewState: (listener) =>
+      panel.onDidChangeViewState(() => {
+        listener({ active: panel.active, visible: panel.visible, column: panel.viewColumn });
+      }),
     onDidDispose: (listener) => panel.onDidDispose(listener),
     dispose(): void {
       panel.dispose();
@@ -125,10 +183,13 @@ function toPanelSurface(extensionUri: vscode.Uri, panel: vscode.WebviewPanel): W
 export function createVSCodeWebviewCapability(extensionUri: vscode.Uri): WebviewCapability {
   return {
     createPanel(request: WebviewPanelRequest): WebviewPanelSurface {
+      const viewColumn = request.column ?? vscode.ViewColumn.One;
       const panel = vscode.window.createWebviewPanel(
         request.viewType,
         request.title,
-        request.column ?? vscode.ViewColumn.One,
+        request.preserveFocus === undefined
+          ? viewColumn
+          : { viewColumn, preserveFocus: request.preserveFocus },
         {
           ...toContentOptions(extensionUri, request),
           ...(request.retainContextWhenHidden === undefined
@@ -140,7 +201,9 @@ export function createVSCodeWebviewCapability(extensionUri: vscode.Uri): Webview
         }
       );
 
-      return toPanelSurface(extensionUri, panel);
+      const surface = toPanelSurface(extensionUri, panel);
+      surface.patch({ icon: request.icon });
+      return surface;
     },
 
     registerViewProvider(
@@ -172,14 +235,20 @@ export function createVSCodeWebviewCapability(extensionUri: vscode.Uri): Webview
 
     registerPanelSerializer(
       viewType: string,
-      restore: (surface: WebviewPanelSurface, state: unknown) => void | Promise<void>
+      restore: (surface: WebviewPanelSurface, state: unknown) => void | Promise<void>,
+      options?: WebviewContentOptions
     ): PlatformRegistration {
       return vscode.window.registerWebviewPanelSerializer(viewType, {
         async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: unknown): Promise<void> {
+          // What was saved is what the panel was opened with, and an earlier
+          // version of the extension may have opened it.
+          if (options !== undefined) {
+            panel.webview.options = toContentOptions(extensionUri, options);
+          }
           // Saved webview state enters the framework as `unknown`. The restore
           // callback is responsible for validating it before use; the adapter
           // must not cast it for convenience.
-          await restore(toPanelSurface(extensionUri, panel), state);
+          await restore(toPanelSurface(extensionUri, panel, true), state);
         },
       });
     },

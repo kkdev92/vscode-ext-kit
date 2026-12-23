@@ -155,10 +155,14 @@ which a raw registration keeps until the application stops.
 | `TreeView.title`, `TreeView.description`, `TreeView.message`, `TreeView.badge` | `ManagedTreeView.patch`                                                                                                           |
 | `window.registerWebviewViewProvider`                                           | `module.webviews.addView`                                                                                                         |
 | `window.createWebviewPanel`                                                    | `Webviews.openPanel`                                                                                                              |
+| `WebviewPanel.title`, `WebviewPanel.iconPath`                                  | `ManagedWebviewPanel.patch`                                                                                                       |
+| `WebviewPanel.active`, `WebviewPanel.visible`, `WebviewPanel.viewColumn`       | `ManagedWebviewPanel.active`, `ManagedWebviewPanel.visible`, `ManagedWebviewPanel.column`                                         |
+| `WebviewPanel.onDidChangeViewState`                                            | `ManagedWebviewPanel.onDidChangeViewState`                                                                                        |
 | `window.registerWebviewPanelSerializer`                                        | `module.webviews.restorePanel`                                                                                                    |
 
-See [Views: trees and webviews](#views-trees-and-webviews), and
-[Using a tree view](#using-a-tree-view) for the second and third rows.
+See [Views: trees and webviews](#views-trees-and-webviews),
+[Using a tree view](#using-a-tree-view) for the rows about `TreeView`, and
+[Using a panel](#using-a-panel) for the ones about `WebviewPanel`.
 
 ### Language, lifecycle and the rest
 
@@ -1485,6 +1489,120 @@ nothing to check.
 
 In a test, `host.treeViews.views` holds what each view was told, and its
 `_select` and `_setVisible` act as the user.
+
+### Using a panel
+
+`Webviews.openPanel` returns a `ManagedWebviewPanel`, and a restorer is handed one
+for a panel that came back with the window. Both go on being useful after the
+content is set:
+
+<!-- sample: docs/samples/webview-panel.ts -->
+
+```ts
+import {
+  defineCommandContract,
+  defineModule,
+  serviceToken,
+  Webviews,
+  type ManagedWebviewPanel,
+  type WebviewContentOptions,
+  type WebviewService,
+} from '@kkdev92/vscode-ext-kit';
+
+const VIEW_TYPE = 'sample.report';
+
+// Needed where the panel is opened and where VS Code brings it back, so it is
+// written down once.
+const CONTENT: WebviewContentOptions = { enableScripts: true, localResourceRoots: ['media'] };
+
+/** The one report panel, whether it was opened here or came back with the window. */
+class ReportPanel {
+  readonly #webviews: WebviewService;
+  #panel: ManagedWebviewPanel | undefined;
+
+  constructor(webviews: WebviewService) {
+    this.#webviews = webviews;
+  }
+
+  async open(): Promise<void> {
+    if (this.#panel !== undefined) {
+      // To the front of the column it is in, and the user goes on typing.
+      this.#panel.reveal(undefined, { preserveFocus: true });
+      return;
+    }
+    await this.fill(
+      this.#webviews.openPanel({
+        ...CONTENT,
+        viewType: VIEW_TYPE,
+        title: 'Report',
+        icon: 'graph',
+        preserveFocus: true,
+      })
+    );
+  }
+
+  async fill(panel: ManagedWebviewPanel): Promise<void> {
+    this.#panel = panel;
+    panel.onDidDispose(() => {
+      this.#panel = undefined;
+    });
+    await panel.setHtmlFromTemplate('media/report.html', { cspSource: panel.cspSource });
+  }
+
+  finished(failures: number): void {
+    this.#panel?.patch(
+      failures === 0
+        ? { title: 'Report', icon: 'pass' }
+        : { title: `Report (${String(failures)} failed)`, icon: 'error' }
+    );
+  }
+}
+
+const Report = serviceToken<ReportPanel>('sample.report');
+
+export const OpenReport = defineCommandContract<readonly [], void>({ id: 'sample.openReport' });
+
+export const reportModule = defineModule('report', (module) => {
+  module.services.singleton(Report, {
+    inject: { webviews: Webviews },
+    create: ({ webviews }) => new ReportPanel(webviews),
+  });
+
+  module.commands.handle(OpenReport, {
+    inject: { report: Report },
+    execute: (_context, _args, { report }) => report.open(),
+  });
+
+  // Runs when a window reopens with the panel in it.
+  module.webviews.restorePanel({
+    viewType: VIEW_TYPE,
+    inject: { report: Report },
+    options: CONTENT,
+    restore: (panel, _state, { report }) => report.fill(panel),
+  });
+});
+```
+
+- `patch` changes the title and the icon of the tab. An icon is the id of a theme
+  icon, or `{ light, dark }` with two files of the extension, and `null` takes it
+  away
+- `active`, `visible` and `column` say where the panel is, and
+  `onDidChangeViewState` tells when that changes. `onDidChangeVisibility` tells
+  only when the panel is shown or hidden
+- `reveal` brings it to the front, in the column it is in or in another one.
+  With `preserveFocus` the focus stays where it is, and `openPanel` takes that too
+
+The user can close a panel at any moment. From then on `patch` does nothing and
+`visible` is `false`, so work that finishes late has nothing to check. `reveal`
+throws, because a closed panel cannot be brought back: use `onDidDispose`, as
+above, to know that another has to be opened.
+
+VS Code saves with a panel what its content was allowed to do and load, and gives
+that back when the window reopens. An earlier version of the extension may have
+opened the panel, with what it needed then. `options` on `restorePanel` replaces
+what was saved, so hand it what `openPanel` is given. The files of an icon are
+saved too, and after an update they are still those of the earlier version: a
+restorer that uses them sets the icon again with `patch`.
 
 ## Testing
 

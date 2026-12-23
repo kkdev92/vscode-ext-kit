@@ -59,6 +59,41 @@ describe('opening a panel', () => {
 
     expect(seen).toEqual([false, true]);
   });
+
+  it('says where the panel is now, not where it was when it opened', () => {
+    const capability = createFakeWebviews();
+    const panel = createWebviewService(capability).openPanel({
+      viewType: 'sample.preview',
+      title: 'Preview',
+      column: 2,
+    });
+    expect([panel.active, panel.visible, panel.column]).toEqual([true, true, 2]);
+
+    capability.panels[0]?._setViewState({ active: false, visible: false, column: 3 });
+
+    expect([panel.active, panel.visible, panel.column]).toEqual([false, false, 3]);
+  });
+
+  it('changes its tab and comes to the front', () => {
+    const capability = createFakeWebviews();
+    const panel = createWebviewService(capability).openPanel({
+      viewType: 'sample.preview',
+      title: 'Preview',
+    });
+    const states: unknown[] = [];
+    panel.onDidChangeViewState((state) => states.push(state));
+
+    panel.patch({ title: 'Preview (2)', icon: 'eye' });
+    panel.reveal(2, { preserveFocus: true });
+    capability.panels[0]?._setViewState({ column: 2 });
+
+    expect(capability.panels[0]).toMatchObject({
+      title: 'Preview (2)',
+      icon: 'eye',
+      revealed: [{ column: 2, options: { preserveFocus: true } }],
+    });
+    expect(states).toEqual([{ active: true, visible: true, column: 2 }]);
+  });
 });
 
 describe('rendering a template', () => {

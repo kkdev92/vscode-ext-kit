@@ -1121,40 +1121,85 @@ export interface WebviewViewSurface extends WebviewSurface {
   onDidDispose(listener: () => void): PlatformRegistration;
 }
 
-/** A webview in its own editor tab. */
-export interface WebviewPanelSurface extends WebviewSurface {
+/**
+ * The icon on a panel's tab: the id of a theme icon, or two files shipped with
+ * the extension, one for light themes and one for dark ones.
+ */
+export type WebviewPanelIcon = string | { readonly light: string; readonly dark: string };
+
+/** What a panel's tab says. `undefined` leaves a field as it is. */
+export interface WebviewPanelFields {
+  /** The tab's title. */
+  readonly title?: string | undefined;
+  /** The icon on the tab. `null` takes it away. */
+  readonly icon?: WebviewPanelIcon | null | undefined;
+}
+
+/** Where a panel is. */
+export interface WebviewPanelViewState {
+  /** Whether the panel is the active editor. */
+  readonly active: boolean;
+  /** Whether the panel is in front in its column. */
+  readonly visible: boolean;
+  /** The editor column the panel is in, or `undefined` while that is not known. */
+  readonly column: number | undefined;
+}
+
+/**
+ * A webview in its own editor tab.
+ *
+ * Once it is closed, `patch` does nothing, `active` and `visible` are `false`
+ * and `column` is `undefined`. `reveal` throws, as there is nothing to bring to
+ * the front.
+ */
+export interface WebviewPanelSurface extends WebviewSurface, WebviewPanelViewState {
+  /** Changes what the panel's tab says. */
+  patch(fields: WebviewPanelFields): void;
   /** Brings the panel to the front, optionally in a specific column. */
-  reveal(column?: number): void;
+  reveal(column?: number, options?: ViewShowOptions): void;
   /** Fires when the panel is shown or hidden. */
   onDidChangeVisibility(listener: (visible: boolean) => void): PlatformRegistration;
+  /** Fires when the panel is shown, hidden, moved, or gains or loses the focus. */
+  onDidChangeViewState(listener: (state: WebviewPanelViewState) => void): PlatformRegistration;
   /** Fires when the panel goes away, including when the user closes the tab. */
   onDidDispose(listener: () => void): PlatformRegistration;
   /** Closes the panel. */
   dispose(): void;
 }
 
+/** What the content of a webview may do and load. */
+export interface WebviewContentOptions {
+  /** Whether the content may run scripts. */
+  readonly enableScripts?: boolean | undefined;
+  /** Whether the content may submit forms. */
+  readonly enableForms?: boolean | undefined;
+  /**
+   * Extension-relative folders the content may load resources from. The default
+   * is `media` and `dist`; an empty list allows none.
+   */
+  readonly localResourceRoots?: readonly string[] | undefined;
+}
+
 /** What to open a webview panel with. */
-export interface WebviewPanelRequest {
+export interface WebviewPanelRequest extends WebviewContentOptions {
   /** Identifies the kind of panel, matching a serializer contribution. */
   readonly viewType: string;
   /** The tab's title. */
   readonly title: string;
+  /** The icon on the tab (default: none). */
+  readonly icon?: WebviewPanelIcon | undefined;
   /** Editor column to open in. */
   readonly column?: number | undefined;
+  /** Leaves the focus where it is (default: `false`). */
+  readonly preserveFocus?: boolean | undefined;
   /**
    * Keeps the hidden panel's scripts running instead of tearing the iframe
    * down. It has a real memory cost; saving state from inside the content is
    * usually better.
    */
   readonly retainContextWhenHidden?: boolean | undefined;
-  /** Whether the content may run scripts. */
-  readonly enableScripts?: boolean | undefined;
-  /** Whether the content may submit forms. */
-  readonly enableForms?: boolean | undefined;
   /** Whether the find widget is available. */
   readonly enableFindWidget?: boolean | undefined;
-  /** Extension-relative folders the content may load resources from. */
-  readonly localResourceRoots?: readonly string[] | undefined;
 }
 
 /** Options for a webview registered into a view container. */
@@ -1190,10 +1235,15 @@ export interface WebviewCapability {
    * layout. Without one, the tab is discarded on reload -- so this is what
    * makes a panel survive a window restart, not an optimisation. The returned
    * registration is Application-owned and must be disposed on shutdown.
+   *
+   * The platform saves the content options with the panel and gives them back.
+   * `options` replaces them before the restorer runs; without it they stay as
+   * they were saved.
    */
   registerPanelSerializer(
     viewType: string,
-    restore: (surface: WebviewPanelSurface, state: unknown) => void | Promise<void>
+    restore: (surface: WebviewPanelSurface, state: unknown) => void | Promise<void>,
+    options?: WebviewContentOptions
   ): PlatformRegistration;
   /**
    * Reads a file shipped with the extension, as text.
