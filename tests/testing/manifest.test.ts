@@ -252,6 +252,38 @@ describe('assertManifestMatches', () => {
     }).not.toThrow();
   });
 
+  it('reads the settings of every section when the manifest groups them', () => {
+    const { contributes } = agreeingManifest() as {
+      contributes: { configuration: { properties: Record<string, Record<string, unknown>> } };
+    };
+    const { 'sample.limit': limit, 'sample.mode': mode } = contributes.configuration.properties;
+    // One entry per category of the Settings editor, and a list of entries is
+    // how a manifest writes more than one.
+    const grouped = (second: Record<string, unknown>): unknown => ({
+      ...(agreeingManifest() as object),
+      contributes: {
+        ...contributes,
+        configuration: [
+          { title: 'General', properties: { 'sample.limit': limit } },
+          { title: 'Advanced', properties: second },
+          { title: 'No settings yet' },
+        ],
+      },
+    });
+
+    expect(diffManifest(grouped({ 'sample.mode': mode }), declared)).toEqual([]);
+
+    // Both directions still work across the sections.
+    const mismatches = diffManifest(
+      grouped({ 'sample.mode': { ...mode, default: 'fast' }, 'sample.ghost': { type: 'boolean' } }),
+      declared
+    );
+    expect(mismatches.map((m) => [m.direction, m.id])).toEqual([
+      ['drift', 'sample.mode'],
+      ['missing-in-src', 'sample.ghost'],
+    ]);
+  });
+
   it('catches a view in one place and not the other', () => {
     expect(() => {
       assertManifestMatches(agreeingManifest(), { ...declared, views: ['sample.other'] });
