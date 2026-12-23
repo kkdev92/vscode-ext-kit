@@ -20,8 +20,9 @@ export interface HostedServiceContext {
    * subscription or a connection.
    *
    * Everything in it is then released in reverse order, after the service's
-   * `stop` or once its background loop has ended. A `start` that throws gets no
-   * `stop`, and what it had opened is released as well.
+   * `stop`. What a background loop opened goes last, once every service has
+   * stopped and the loop has ended. A `start` that throws gets no `stop`, and
+   * what it had opened is released as well.
    *
    * @example
    * ```ts

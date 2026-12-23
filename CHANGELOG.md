@@ -27,9 +27,10 @@ case.
   that form.
 - `context.resources` in a hosted service owns what the service opens, as it does
   in a command handler: `context.resources.own(workspace.onDidChangeFolders(…))`.
-  It is released after the service's `stop`, or once its background loop has
-  ended, and also when `start` throws. Releasing a subscription through
-  `context.signal` missed one case: a listener added after an `await` is not
+  It is released after the service's `stop`, and also when `start` throws. What
+  a background loop opened is released last, once every service has stopped and
+  the loop has ended. Releasing a subscription through `context.signal` missed
+  one case: a listener added after an `await` is not
   called when the signal aborted during the wait.
 
 ### Fixed

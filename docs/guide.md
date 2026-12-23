@@ -660,9 +660,9 @@ in the module's scope through `registrations.own` — see
 When a hosted service does open something, hand it to `context.resources`, as the
 settings watcher above does. It is kept until the application stops, also when a
 background loop returns before that. Then it is released in reverse order: after
-the service's `stop` and before an earlier service stops, or once the loop has
-ended. A `start` that throws gets no `stop`, and what it had opened is released
-as well.
+the service's `stop` and before an earlier service stops. What a background loop
+opened goes last, once every service has stopped and the loop has ended. A `start`
+that throws gets no `stop`, and what it had opened is released as well.
 
 `context.signal` is for cancelling the work itself. A listener on it is not the
 place to release something: added after an `await`, it is never called when the

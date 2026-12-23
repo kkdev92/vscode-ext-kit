@@ -181,6 +181,34 @@ describe('the resources of a hosted service', () => {
     expect(host.leaks()).toEqual(NO_LEAKS);
   });
 
+  it('of a background loop are released last, once the services have stopped', async () => {
+    const timeline: string[] = [];
+    const host = createTestHost({
+      plan: planOf((module) => {
+        module.hostedServices.add({
+          id: 'connection',
+          start: ({ resources }) => {
+            resources.defer(() => void timeline.push('connection released'));
+          },
+          stop: () => void timeline.push('connection stopped'),
+        });
+        module.hostedServices.background({
+          id: 'loop',
+          run: async ({ delay, resources }) => {
+            resources.defer(() => void timeline.push('loop released'));
+            await delay(Infinity);
+          },
+        });
+      }),
+    });
+
+    await host.start();
+    await host.stop();
+
+    expect(timeline).toEqual(['connection stopped', 'connection released', 'loop released']);
+    expect(host.leaks()).toEqual(NO_LEAKS);
+  });
+
   // Work too slow for activation to wait for, which subscribes once it is done.
   // Released when the task returns, the subscription would be gone at once.
   it('are kept until the application stops when a background task returns early', async () => {
