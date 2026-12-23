@@ -59,6 +59,10 @@ What it settles, and nothing else can:
   pane, not for hide/show — and this lane reports which of the two a given
   version does, failing only if a second incarnation appears while the first
   one's channel is still open.
+- **What a tree view does when the extension drives it.** Going to a row the
+  view has not shown yet needs the row's parent, and fails without it. Going to a
+  row selects it, and a view that was hidden opens again without a row being
+  named.
 - **The order VS Code reports editor and document events in**, which is what
   the editor fake fires. Edits applied together are one change with its spans
   last in the document first; a document turning unsaved, or saved, is a change

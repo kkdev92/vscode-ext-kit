@@ -1,15 +1,20 @@
 import * as vscode from 'vscode';
 
 import {
+  BaseTreeDataProvider,
   Clipboard,
+  Commands,
   Editors,
   SettingsTarget,
+  TreeItemCollapsible,
   Workspace,
   defineCommandContract,
   defineExtension,
   defineModule,
   defineSettings,
   defineStorage,
+  defineTreeView,
+  serviceToken,
   setting,
 } from '../../../dist/index.js';
 import type {
@@ -18,6 +23,7 @@ import type {
   OpenDocument,
   SettingsScope,
   TextRange,
+  TreeItemData,
   WatchedUri,
 } from '../../../dist/index.js';
 import { mark } from './markers.js';
@@ -44,6 +50,11 @@ const EditReport = defineCommandContract<readonly [], string>({
 const ViewReport = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.viewReport',
   title: 'View Report',
+});
+
+const TreeReport = defineCommandContract<readonly [], string>({
+  id: 'extKitFixture.treeReport',
+  title: 'Tree Report',
 });
 
 const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
@@ -146,6 +157,44 @@ const treeSource = {
     };
   },
 };
+
+const PARENT: TreeItemData = {
+  id: 'parent',
+  label: 'parent',
+  collapsibleState: TreeItemCollapsible.Collapsed,
+};
+const CHILD: TreeItemData = { id: 'parent/child', label: 'child' };
+
+/** Rows two deep. Whether it can name a row's parent is the driver's to say. */
+class NestedRows extends BaseTreeDataProvider<TreeItemData> {
+  knowsParents = false;
+
+  getRoots(): TreeItemData[] {
+    return [PARENT];
+  }
+
+  getChildrenOf(row: TreeItemData): TreeItemData[] {
+    return row.id === PARENT.id ? [CHILD] : [];
+  }
+
+  override getParentOf(row: TreeItemData): TreeItemData | undefined {
+    return this.knowsParents && row.id === CHILD.id ? PARENT : undefined;
+  }
+}
+
+const Nested = defineTreeView({ id: 'extKitFixture.nested' });
+const Rows = serviceToken<NestedRows>('extKitFixture.nestedRows');
+
+/** Waits for something the workbench reports in its own time. */
+async function within(ms: number, happened: () => boolean): Promise<boolean> {
+  for (const until = Date.now() + ms; Date.now() < until;) {
+    if (happened()) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return happened();
+}
 
 /**
  * The id the timeline provider is registered under. VS Code refuses a second
@@ -267,6 +316,43 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
   module.treeViews.add({
     id: 'extKitFixture.tree',
     resolveProvider: () => treeSource,
+  });
+
+  // A tree view the extension drives. Which rows can be gone to, and what the
+  // view reports back, are VS Code's to decide.
+  module.services.singleton(Rows, () => new NestedRows());
+  module.treeViews.add(Nested, { inject: { rows: Rows }, provider: ({ rows }) => rows });
+  module.commands.handle(TreeReport, {
+    inject: { rows: Rows, list: Nested.token, commands: Commands },
+    execute: async (_context, _args, { rows, list, commands }) => {
+      // A row the view has not shown, from a provider that cannot place it.
+      const refused = await list.reveal(CHILD).then(
+        () => 'resolved',
+        (error: unknown) => (error instanceof Error ? error.message : String(error))
+      );
+      rows.knowsParents = true;
+      await list.reveal(CHILD, { focus: true });
+      const selected = await within(5000, () => list.selection.length > 0);
+      const selection = list.selection.map((row) => row.id);
+      const visible = await within(5000, () => list.visible);
+
+      const reported: boolean[] = [];
+      const subscription = list.onDidChangeVisibility((now) => reported.push(now));
+      await commands.execute('workbench.action.closeSidebar');
+      const hidden = await within(5000, () => !list.visible);
+      await list.show({ preserveFocus: true });
+      const shownAgain = await within(5000, () => list.visible);
+      subscription.dispose();
+      return JSON.stringify({
+        refused,
+        selected,
+        selection,
+        visible,
+        hidden,
+        shownAgain,
+        reported,
+      });
+    },
   });
 
   // The framework gives each resolve its own RPC channel and closes it when

@@ -51,12 +51,17 @@ function graphOf(plan) {
       ['raw', 'raw', module.rawRegistrations],
     ]) {
       for (const entry of entries ?? []) {
-        add(
+        const id = add(
           prefix,
           entry.contract?.descriptor.id ?? entry.id ?? entry.viewType,
           kind,
           entry.dependencies
         );
+        // A view declared with a token is injected as a service is, so what
+        // injects it points at the view.
+        if (entry.token !== undefined) {
+          services.set(entry.token, id);
+        }
       }
     }
   }

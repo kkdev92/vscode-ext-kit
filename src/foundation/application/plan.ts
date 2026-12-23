@@ -52,7 +52,7 @@ import { Workspace } from '../../capabilities/workspace/workspace.js';
 import { Clipboard } from '../../capabilities/clipboard/clipboard.js';
 import { Operations } from '../operations/service.js';
 import { Log } from '../logging/token.js';
-import type { TreeViewDefinition } from '../../capabilities/views/definition.js';
+import type { TreeViewRegistration } from '../../capabilities/views/definition.js';
 import type {
   WebviewPanelSerializerDefinition,
   WebviewViewDefinition,
@@ -108,7 +108,7 @@ export interface ApplicationPlan {
   /** @internal */
   readonly languageStatusItems: readonly LanguageStatusItemDefinition[];
   /** @internal */
-  readonly treeViews: readonly TreeViewDefinition[];
+  readonly treeViews: readonly TreeViewRegistration[];
   /** @internal */
   readonly webviewViews: readonly WebviewViewDefinition[];
   /** @internal */
@@ -172,7 +172,13 @@ export const FRAMEWORK_SERVICES: readonly ServiceToken<unknown>[] = Object.freez
 export function resolvableTokens(
   plan: Pick<
     ApplicationPlan,
-    'services' | 'settings' | 'storage' | 'secrets' | 'statusBarItems' | 'languageStatusItems'
+    | 'services'
+    | 'settings'
+    | 'storage'
+    | 'secrets'
+    | 'statusBarItems'
+    | 'languageStatusItems'
+    | 'treeViews'
   >
 ): ReadonlySet<ServiceToken<unknown>> {
   return new Set<ServiceToken<unknown>>([
@@ -182,6 +188,7 @@ export function resolvableTokens(
     ...plan.secrets.map((registration) => registration.token),
     ...plan.statusBarItems.map((item) => item.token),
     ...plan.languageStatusItems.map((item) => item.token),
+    ...plan.treeViews.flatMap((view) => view.token ?? []),
     ...FRAMEWORK_SERVICES,
   ]);
 }
@@ -493,6 +500,7 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
     secrets,
     statusBarItems,
     languageStatusItems,
+    treeViews,
   });
 
   // The graph is checked against the same set. A service that injects a

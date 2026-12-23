@@ -17,6 +17,20 @@ case.
 
 ## [Unreleased]
 
+### Added
+
+- `defineTreeView` declares a tree view that the extension goes on using. Added
+  with `module.treeViews.add(TaskList, { inject, provider })`, its token injects a
+  `ManagedTreeView`. `reveal` goes to a row, `patch` sets the title, the
+  description, the message and the badge, and `show` opens the view. `selection`
+  and `visible` say what is selected and whether the view is on screen, and four
+  events tell when either changes and which row was expanded or collapsed. The type
+  of a row is given once, and the provider, the drop handler and `reveal` are held
+  to it. A view added by its `id` works as before. The guide has a section on it,
+  Using a tree view.
+- `host.treeViews.views` in a test records what each view was told, and has
+  `_select`, `_setVisible`, `_expand` and `_collapse` to act as the user.
+
 ## [7.7.0] - 2026-12-23
 
 **A starter project to copy, answers that a test queues for a picker or an input

@@ -309,6 +309,19 @@ export type {
 } from './foundation/platform/ports.js';
 
 // --- Tree views -----------------------------------------------------------
+// A tree view the extension goes on using: its declaration, and what its token
+// injects.
+export { defineTreeView } from './capabilities/views/definition.js';
+export type { DefineTreeViewOptions, TreeViewDefinition } from './capabilities/views/definition.js';
+export type { ManagedTreeView } from './capabilities/views/tree-view.js';
+export type { InjectedTreeDragAndDrop } from './foundation/modules/definition.js';
+export type {
+  TreeRevealOptions,
+  TreeViewFields,
+  ViewBadge,
+  ViewFields,
+  ViewShowOptions,
+} from './foundation/platform/ports.js';
 export {
   BaseTreeDataProvider,
   LOAD_MORE_ID,

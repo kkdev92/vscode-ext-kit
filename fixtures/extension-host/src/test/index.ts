@@ -106,6 +106,23 @@ export async function run(): Promise<void> {
 
   mark(`view:report:${await vscode.commands.executeCommand<string>('extKitFixture.viewReport')}`);
 
+  // A declared tree view, driven through its token. A nested row the view has
+  // not shown yet is found only through its parent, going to a row selects it,
+  // and a view that was hidden opens again without naming a row.
+  const { refused, ...tree } = JSON.parse(
+    (await vscode.commands.executeCommand<string>('extKitFixture.treeReport')) ?? '{}'
+  ) as { refused?: string };
+  assert.match(refused ?? '', /cannot resolve tree item/iu);
+  assert.deepEqual(tree, {
+    selected: true,
+    selection: ['parent/child'],
+    visible: true,
+    hidden: true,
+    shownAgain: true,
+    reported: [false, true],
+  });
+  mark('tree:driven');
+
   // The Workspace service forwards to VS Code, so in a real host its answers
   // have to be VS Code's own: the folder list, which folder a resource is in,
   // and the relative path with and without the folder's name.

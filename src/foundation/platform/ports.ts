@@ -1007,6 +1007,81 @@ export interface TreeViewOptionsLike {
   readonly dragAndDrop?: TreeDragAndDrop<never> | undefined;
 }
 
+/** A count shown on a view's icon. Structurally `vscode.ViewBadge`. */
+export interface ViewBadge {
+  /** The number shown. */
+  readonly value: number;
+  /** What the number counts, for the tooltip and for a screen reader. */
+  readonly tooltip: string;
+}
+
+/**
+ * What a view says about itself while the extension runs.
+ *
+ * `undefined` leaves a field as it is and `null` takes it away. A title taken
+ * away goes back to the name in `package.json`.
+ */
+export interface ViewFields {
+  /** The view's name. */
+  readonly title?: string | null | undefined;
+  /** Dimmed text after the name. */
+  readonly description?: string | null | undefined;
+  /** The number on the icon of the container the view is in. */
+  readonly badge?: ViewBadge | null | undefined;
+}
+
+/** How a view is brought up. */
+export interface ViewShowOptions {
+  /** Leaves the focus where it is (default: `false`). */
+  readonly preserveFocus?: boolean | undefined;
+}
+
+/** What a tree view says about itself while the extension runs. */
+export interface TreeViewFields extends ViewFields {
+  /** A line of text above the rows. */
+  readonly message?: string | null | undefined;
+}
+
+/** What happens to a row once it has been brought into sight. */
+export interface TreeRevealOptions {
+  /** Selects the row (default: `true`). */
+  readonly select?: boolean | undefined;
+  /** Moves the focus to the row (default: `false`). */
+  readonly focus?: boolean | undefined;
+  /** Expands the row, or that many levels under it, up to three (default: `false`). */
+  readonly expand?: boolean | number | undefined;
+}
+
+/**
+ * One native tree view, which its registration also releases.
+ *
+ * Once it has been disposed of, `patch`, `reveal` and `show` do nothing,
+ * `visible` is `false` and `selection` is empty.
+ */
+export interface TreeViewHandle<T = unknown> extends PlatformRegistration {
+  /** Whether the view is on screen and expanded. */
+  readonly visible: boolean;
+  /** The selected rows. */
+  readonly selection: readonly T[];
+  /** Changes what the view says about itself. */
+  patch(fields: TreeViewFields): void;
+  /**
+   * Opens the view and brings a row into sight. Rejects when the row cannot be
+   * found, which is what becomes of a nested row the source gives no parent for.
+   */
+  reveal(element: T, options?: TreeRevealOptions): Promise<void>;
+  /** Opens the view. */
+  show(options?: ViewShowOptions): Promise<void>;
+  /** Fires when the view appears or disappears. */
+  onDidChangeVisibility(listener: (visible: boolean) => void): PlatformRegistration;
+  /** Fires with the rows now selected. */
+  onDidChangeSelection(listener: (selection: readonly T[]) => void): PlatformRegistration;
+  /** Fires with the row that was expanded. */
+  onDidExpandElement(listener: (element: T) => void): PlatformRegistration;
+  /** Fires with the row that was collapsed. */
+  onDidCollapseElement(listener: (element: T) => void): PlatformRegistration;
+}
+
 /**
  * One rendered webview, whatever is hosting it.
  *
@@ -1132,16 +1207,16 @@ export interface WebviewCapability {
 /** The tree view surface the framework needs. */
 export interface TreeViewCapability {
   /**
-   * Creates and registers a tree view. The returned registration owns the
-   * native view/controller and every bridge the adapter built to connect the
-   * source to it (the change-event emitter, the checkbox listener); disposing
-   * the source itself remains the caller's responsibility.
+   * Creates and registers a tree view. The returned handle owns the native
+   * view/controller and every bridge the adapter built to connect the source to
+   * it (the change-event emitter, the checkbox listener); disposing the source
+   * itself remains the caller's responsibility.
    */
   create(
     viewId: string,
     source: TreeDataSource<never>,
     options: TreeViewOptionsLike
-  ): PlatformRegistration;
+  ): TreeViewHandle;
 }
 
 /**
