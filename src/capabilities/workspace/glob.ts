@@ -25,8 +25,12 @@ const MAX_PATTERNS = 1000;
 /** The two characters no file name holds, so an entry with one is a glob. */
 const WILDCARD = /[*?]/;
 
-/** A group that offers a choice. `{id}` is a name until something else is a glob. */
-const CHOICE = /\{[^{}]*,[^{}]*\}/;
+/**
+ * A group that offers a choice. `{id}` is a name until something else is a glob.
+ * The part before the first comma holds none, so there is one way to read a long
+ * entry and not one for each comma.
+ */
+const CHOICE = /\{[^{},]*,[^{}]*\}/;
 
 /** Both separators as `/`, so a pattern reads the same on every platform. */
 function toSlashes(path: string): string {
@@ -65,7 +69,7 @@ function nameToRegex(name: string): string {
     /\*+|\?|\[([!^]?)(\][^[\]]*|[^[\]]+)\]|[$()+.[\]^{|}]/g,
     (token: string, negation: string | undefined, members: string | undefined) => {
       if (members !== undefined) {
-        const set = members.replace(/[\]^]/g, '\\$&');
+        const set = members.replace(/[\\\]^]/g, '\\$&');
         // Neither kind of class reaches into the next folder.
         return negation === '' ? `[${set}]` : `(?!/)[^${set}]`;
       }

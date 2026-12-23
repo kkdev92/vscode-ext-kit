@@ -78,6 +78,14 @@ describe('compileGlobMatcher (tail-anchored: ignore semantics)', () => {
   it('refuses a pattern whose groups multiply without a useful limit', () => {
     expect(() => compileGlobMatcher('*{a,b}'.repeat(30))).toThrow(/more than 1000 patterns/u);
   });
+
+  it('reads an entry with a group that never closes in one pass', () => {
+    // An entry can come from a setting. Looking for a group again at every comma
+    // would take this one longer than a test may run.
+    const entry = `{{${','.repeat(100_000)}`;
+
+    expect(compileGlobMatcher(entry)(`/repo/${entry}`)).toBe(true);
+  });
 });
 
 describe('compileFullPathGlobMatcher (whole path: watch semantics)', () => {
