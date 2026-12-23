@@ -101,6 +101,9 @@ What it settles, and nothing else can:
   on 1.150.0, a new document that starts with text gets a tab that stays even
   when a preview is asked for, and one that is loaded and never shown has an
   editor about half a second later; a new document that starts empty has none.
+- **That the log an extension opens is the one it writes to.** The framework
+  creates the channel, so the lane writes a line, opens the log through the
+  `LogChannel` service and looks for that line on screen.
 
 It also prints a runtime probe — Node version, `AbortSignal.any`,
 `Symbol.dispose`, `DisposableStack` — which is where the `lib` settings are

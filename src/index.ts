@@ -146,6 +146,9 @@ export type {
 export { Log } from './foundation/logging/token.js';
 // For an extension's own log-level setting, which can only quiet the channel.
 export { filterLogger } from './foundation/logging/logger.js';
+// For a command that shows the log, or a message that offers it.
+export { LogChannel } from './capabilities/ui/log-channel.js';
+export type { LogChannelService } from './capabilities/ui/log-channel.js';
 export type { ResourceScope } from './foundation/resources/resource-scope.js';
 export type {
   Registration,

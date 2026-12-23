@@ -50,6 +50,7 @@ import { Commands } from '../../capabilities/commands/commands.js';
 import { FileWatchers } from '../../capabilities/workspace/watch-service.js';
 import { Workspace } from '../../capabilities/workspace/workspace.js';
 import { Clipboard } from '../../capabilities/clipboard/clipboard.js';
+import { LogChannel } from '../../capabilities/ui/log-channel.js';
 import { Operations } from '../operations/service.js';
 import { Log } from '../logging/token.js';
 import type { TreeViewRegistration } from '../../capabilities/views/definition.js';
@@ -158,6 +159,7 @@ export const FRAMEWORK_SERVICES: readonly ServiceToken<unknown>[] = Object.freez
   Clipboard,
   Operations,
   Log,
+  LogChannel,
 ]);
 
 /**

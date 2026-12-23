@@ -166,6 +166,14 @@ export async function run(): Promise<void> {
   );
   mark('panel:driven');
 
+  // The extension's log, opened through the service. The channel is one that the
+  // framework created, so what is on screen has to be the lines written to it.
+  assert.deepEqual(
+    JSON.parse((await vscode.commands.executeCommand<string>('extKitFixture.logReport')) ?? '{}'),
+    { before: false, opened: true, closed: true, again: true }
+  );
+  mark('log:opened');
+
   // The Workspace service forwards to VS Code, so in a real host its answers
   // have to be VS Code's own: the folder list, which folder a resource is in,
   // and the relative path with and without the folder's name.

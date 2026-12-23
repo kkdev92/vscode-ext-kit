@@ -58,6 +58,11 @@ case.
   `accessibilityInformation` too.
 - A status bar item takes a `name`, which is what it is called in the menu where
   users hide and show items. Two items of one extension had the same name there.
+- The `LogChannel` service opens the extension's log in the Output panel. The
+  framework creates that channel and kept it to itself, so a command that shows
+  the log had to run a command of VS Code by an id put together from the names of
+  the extension and the channel. In a test, `host.logChannel.shown` says when it
+  was opened.
 - `host.webviews.panels` in a test has the `title`, the `icon` and the place of each
   panel now, its `revealed`, and `_setViewState` to move it.
 - `host.webviews.views` in a test has the `title`, the `description` and the `badge`

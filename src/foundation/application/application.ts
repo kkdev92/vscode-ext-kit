@@ -51,6 +51,7 @@ import { Log } from '../logging/token.js';
 import type { LogSink, Logger } from '../logging/logger.js';
 import type {
   ClipboardCapability,
+  LogChannelCapability,
   CommandCapability,
   EnvironmentCapability,
   FileWatcherCapability,
@@ -107,6 +108,7 @@ import {
 } from '../../capabilities/workspace/watch-service.js';
 import { Workspace, createWorkspaceService } from '../../capabilities/workspace/workspace.js';
 import { Clipboard, createClipboardService } from '../../capabilities/clipboard/clipboard.js';
+import { LogChannel, createLogChannelService } from '../../capabilities/ui/log-channel.js';
 import { PreflightSeverity, runtimePreflight } from './runtime-preflight.js';
 import type { ApplicationPlan } from './plan.js';
 
@@ -169,6 +171,8 @@ interface ApplicationCapabilities {
   readonly workspace?: WorkspaceCapability | undefined;
   /** Required only when something injects the {@link Clipboard} service. */
   readonly clipboard?: ClipboardCapability | undefined;
+  /** Required only when something injects the {@link LogChannel} service. */
+  readonly logChannel?: LogChannelCapability | undefined;
 }
 
 /** Options for composing an {@link Application} from a validated plan. */
@@ -781,6 +785,13 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         createClipboardService
       );
 
+      const logChannelDescriptor = capabilityService(
+        LogChannel,
+        'The LogChannel service',
+        'logChannel',
+        createLogChannelService
+      );
+
       const logDescriptor: ServiceDescriptor = {
         token: Log,
         lifetime: ServiceLifetime.Singleton,
@@ -911,6 +922,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           fileWatchersDescriptor,
           workspaceDescriptor,
           clipboardDescriptor,
+          logChannelDescriptor,
           logDescriptor,
           operationsDescriptor,
           ...statusBarDescriptors,

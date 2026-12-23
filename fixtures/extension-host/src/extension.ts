@@ -5,6 +5,7 @@ import {
   Clipboard,
   Commands,
   Editors,
+  LogChannel,
   SettingsTarget,
   TreeItemCollapsible,
   Webviews,
@@ -70,6 +71,11 @@ const TasksReport = defineCommandContract<readonly [], string>({
 const PanelReport = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.panelReport',
   title: 'Panel Report',
+});
+
+const LogReport = defineCommandContract<readonly [], string>({
+  id: 'extKitFixture.logReport',
+  title: 'Log Report',
 });
 
 const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
@@ -491,6 +497,33 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         reveal,
         reported: states.length > 0,
       });
+    },
+  });
+
+  // The extension's own log, opened in the Output panel. A channel showing there
+  // is an editor to VS Code, so the window says whether it is, and a line
+  // written beforehand says that it is this channel.
+  module.commands.handle(LogReport, {
+    inject: { channel: LogChannel },
+    execute: async (context, _args, { channel }) => {
+      const line = 'a line to know the log by';
+      const showing = (): boolean =>
+        vscode.window.visibleTextEditors.some(
+          ({ document }) => document.uri.scheme === 'output' && document.getText().includes(line)
+        );
+      const closePanel = (): Thenable<unknown> =>
+        vscode.commands.executeCommand('workbench.action.closePanel');
+
+      context.logger.info(line);
+      const before = showing();
+      channel.show({ preserveFocus: true });
+      const opened = await within(5000, showing);
+      await closePanel();
+      const closed = await within(5000, () => !showing());
+      channel.show();
+      const again = await within(5000, showing);
+      await closePanel();
+      return JSON.stringify({ before, opened, closed, again });
     },
   });
 

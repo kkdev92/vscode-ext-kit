@@ -88,10 +88,12 @@ sets a context key with the last.
 | `languages.createLanguageStatusItem`                                                    | `module.languageStatus.add`, for a `defineLanguageStatusItem`                                                |
 | `LanguageStatusItem.text`, `LanguageStatusItem.detail`, `LanguageStatusItem.severity`   | `ManagedLanguageStatusItem.update`, likewise                                                                 |
 | `window.createOutputChannel`, for the extension's log                                   | `context.logger` in a handler, `Log` in a service                                                            |
+| `OutputChannel.show`, for that log                                                      | `LogChannel.show`                                                                                            |
 
-See [UI](#ui). The options of `QuickInput.one` and `QuickInput.many` carry what
-`createQuickPick` is usually reached for: a callback as the highlighted row
-changes, buttons, and a signal that closes the picker.
+See [UI](#ui) and [Opening the log](#opening-the-log). The options of
+`QuickInput.one` and `QuickInput.many` carry what `createQuickPick` is usually
+reached for: a callback as the highlighted row changes, buttons, and a signal
+that closes the picker.
 
 ### The editor
 
@@ -1302,6 +1304,60 @@ export async function readsTheKey(): Promise<unknown> {
   return keys.get('sample.hasProjects');
 }
 ```
+
+### Opening the log
+
+The extension's log is a channel of the Output panel with the application's name.
+`context.logger` and `Log` write to it, and `LogChannel` opens it. The panel takes
+the focus, unless `show` is given `{ preserveFocus: true }`.
+
+<!-- sample: docs/samples/open-log.ts -->
+
+```ts
+import {
+  LogChannel,
+  defineCommandContract,
+  defineModule,
+  isCancellation,
+} from '@kkdev92/vscode-ext-kit';
+
+import { ProjectIndex } from './commands-and-services.js';
+
+export const ShowLog = defineCommandContract<readonly [], void>({ id: 'sample.showLog' });
+export const Reindex = defineCommandContract<readonly [], void>({ id: 'sample.reindex' });
+
+export const logModule = defineModule('log', { uses: { channel: LogChannel } }, (module) => {
+  // Something to ask of whoever reports a problem: run this, and copy what it shows.
+  module.commands.handle(ShowLog, (_context, _args, { channel }) => {
+    channel.show();
+  });
+
+  module.commands.handle(Reindex, {
+    inject: { index: ProjectIndex },
+    execute: async (context, _args, { channel, index }) => {
+      try {
+        await index.rebuild(context.signal);
+      } catch (error) {
+        if (isCancellation(error)) {
+          throw error;
+        }
+        // What went wrong is in the log. The message says that it did, and
+        // offers to go there.
+        context.logger.error('the index was not rebuilt', error);
+        const answer = await context.notify.error(context.l10n.t('The index was not rebuilt.'), {
+          actions: [{ title: context.l10n.t('Show Log'), value: 'log' as const }],
+        });
+        if (answer === 'log') {
+          channel.show();
+        }
+      }
+    },
+  });
+});
+```
+
+In a test, `host.logChannel.shown` has an entry for each time the log was opened,
+and `host.logs` has what was written to it.
 
 ## Views: trees and webviews
 
