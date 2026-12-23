@@ -272,7 +272,11 @@ export type {
   DefineLanguageStatusItemOptions,
   DefineStatusBarItemOptions,
 } from './capabilities/ui/definition.js';
-export type { ManagedStatusBarItem, StatusBarItemOptions } from './capabilities/ui/statusbar.js';
+export type {
+  ManagedStatusBarItem,
+  StatusBarItemOptions,
+  StatusBarItemUpdate,
+} from './capabilities/ui/statusbar.js';
 export { StatusBar } from './capabilities/ui/status-bar-service.js';
 export type { StatusBarService } from './capabilities/ui/status-bar-service.js';
 export type {

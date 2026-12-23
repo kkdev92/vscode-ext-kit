@@ -30,11 +30,22 @@ export interface LanguageStatusItemOptions {
 }
 
 /**
- * Additional fields accepted by {@link ManagedLanguageStatusItem.update}.
+ * Additional fields accepted by {@link ManagedLanguageStatusItem.update}. A
+ * field left out stays as it is; `null` takes it away.
+ *
  * The method's first argument is authoritative for displayed text; a `text`
  * property present through structural typing is ignored.
  */
-export type LanguageStatusItemUpdate = Partial<Omit<LanguageStatusItemOptions, 'name'>>;
+export interface LanguageStatusItemUpdate extends Partial<
+  Pick<LanguageStatusItemOptions, 'text' | 'severity' | 'busy'>
+> {
+  /** Human-readable detail, shown below the text in the hover. */
+  readonly detail?: string | null | undefined;
+  /** Command invoked when the item is clicked; `null` leaves nothing to click. */
+  readonly command?: CommandLinkLike | null | undefined;
+  /** Accessibility information; `null` goes back to the text. */
+  readonly accessibilityInformation?: AccessibilityInformationLike | null | undefined;
+}
 
 /**
  * A managed language status item with a single `update()` entry point,

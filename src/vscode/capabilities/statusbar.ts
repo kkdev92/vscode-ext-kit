@@ -12,31 +12,34 @@ import type {
 import { toNativeTooltip } from './markdown.js';
 
 function applyFields(item: vscode.StatusBarItem, fields: StatusBarItemFields): void {
-  // Patch semantics: omitted fields retain their native value. Do not replace
-  // these guards with unconditional assignments unless the port gains an
-  // explicit representation for clearing a field.
+  // Patch semantics: an omitted field retains its native value, so none of
+  // these guards may become an unconditional assignment. `null` is the port's
+  // way to take a field away, and `undefined` is VS Code's.
   if (fields.text !== undefined) {
     item.text = fields.text;
+  }
+  if (fields.name !== undefined) {
+    item.name = fields.name ?? undefined;
   }
   if (fields.tooltip !== undefined) {
     // A real MarkdownString reaches VS Code untouched. The port's plain
     // `{ value }` form is rebuilt as one, because VS Code shows an empty
     // tooltip for any other object.
-    item.tooltip = toNativeTooltip(fields.tooltip);
+    item.tooltip = fields.tooltip === null ? undefined : toNativeTooltip(fields.tooltip);
   }
   if (fields.command !== undefined) {
-    item.command = fields.command as string | vscode.Command;
+    item.command = (fields.command ?? undefined) as string | vscode.Command | undefined;
   }
   if (fields.backgroundColor !== undefined) {
     item.backgroundColor =
-      fields.backgroundColor === 'warning'
-        ? new vscode.ThemeColor('statusBarItem.warningBackground')
-        : new vscode.ThemeColor('statusBarItem.errorBackground');
+      fields.backgroundColor === null
+        ? undefined
+        : new vscode.ThemeColor(`statusBarItem.${fields.backgroundColor}Background`);
   }
   if (fields.accessibilityInformation !== undefined) {
     // Structurally identical; the cast only reconciles exactOptionalPropertyTypes.
-    item.accessibilityInformation =
-      fields.accessibilityInformation as vscode.AccessibilityInformation;
+    item.accessibilityInformation = (fields.accessibilityInformation ?? undefined) as
+      vscode.AccessibilityInformation | undefined;
   }
 }
 

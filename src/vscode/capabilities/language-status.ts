@@ -30,11 +30,17 @@ function toSeverity(
 /**
  * Applies only fields present in a patch.
  *
- * `undefined` means “leave the previous native value alone”, not “clear it”.
- * That patch invariant is shared with the status-bar adapter and its fakes; add
- * an explicit clear representation to the port if clearing becomes necessary.
+ * `undefined` means “leave the previous native value alone”, not “clear it”,
+ * which is what `null` means. That patch invariant is shared with the
+ * status-bar adapter and its fakes.
  */
 function applyFields(item: vscode.LanguageStatusItem, fields: LanguageStatusItemFields): void {
+  // Assigning `undefined` is how the platform takes these two back, which the
+  // typings leave out for an optional property.
+  const optional = item as {
+    detail: string | undefined;
+    accessibilityInformation: vscode.AccessibilityInformation | undefined;
+  };
   if (fields.name !== undefined) {
     item.name = fields.name;
   }
@@ -42,10 +48,10 @@ function applyFields(item: vscode.LanguageStatusItem, fields: LanguageStatusItem
     item.text = fields.text;
   }
   if (fields.detail !== undefined) {
-    item.detail = fields.detail;
+    optional.detail = fields.detail ?? undefined;
   }
   if (fields.command !== undefined) {
-    item.command = fields.command as vscode.Command;
+    item.command = (fields.command ?? undefined) as vscode.Command | undefined;
   }
   if (fields.severity !== undefined) {
     item.severity = toSeverity(fields.severity);
@@ -55,8 +61,8 @@ function applyFields(item: vscode.LanguageStatusItem, fields: LanguageStatusItem
   }
   if (fields.accessibilityInformation !== undefined) {
     // Structurally identical; the cast only reconciles exactOptionalPropertyTypes.
-    item.accessibilityInformation =
-      fields.accessibilityInformation as vscode.AccessibilityInformation;
+    optional.accessibilityInformation = (fields.accessibilityInformation ?? undefined) as
+      vscode.AccessibilityInformation | undefined;
   }
 }
 

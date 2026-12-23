@@ -59,6 +59,15 @@ describe('createManagedLanguageStatusItem', () => {
       // Untouched fields survive a partial update.
       name: 'Tool',
     });
+
+    managed.update('Ready', { detail: null, command: null, accessibilityInformation: null });
+    expect(item).toMatchObject({
+      text: 'Ready',
+      detail: undefined,
+      command: undefined,
+      accessibilityInformation: undefined,
+      severity: 'error',
+    });
   });
 
   it('is inert after dispose, and dispose is idempotent', () => {

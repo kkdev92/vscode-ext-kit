@@ -51,6 +51,13 @@ case.
   saved with the panel. Those are the ones it was opened with, so a panel opened
   by an earlier version of the extension came back with what that version asked
   for, even when the installed one needs something else.
+- `set` on a status bar item takes away what it is given as `null`: the background
+  color of an error that is over, a tooltip, a command. `undefined` still leaves a
+  field as it is, so until now a color could be changed and never removed. The
+  `update` of a language status item takes `null` for `detail`, `command` and
+  `accessibilityInformation` too.
+- A status bar item takes a `name`, which is what it is called in the menu where
+  users hide and show items. Two items of one extension had the same name there.
 - `host.webviews.panels` in a test has the `title`, the `icon` and the place of each
   panel now, its `revealed`, and `_setViewState` to move it.
 - `host.webviews.views` in a test has the `title`, the `description` and the `badge`

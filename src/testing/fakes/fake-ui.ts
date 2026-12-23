@@ -194,6 +194,8 @@ export interface FakeStatusBarItem {
   readonly alignment: 'left' | 'right';
   readonly priority: number | undefined;
   text: string | undefined;
+  /** `undefined` for the extension's name. */
+  name: string | undefined;
   tooltip: TooltipLike | undefined;
   command: string | CommandLinkLike | undefined;
   backgroundColor: 'warning' | 'error' | undefined;
@@ -204,7 +206,8 @@ export interface FakeStatusBarItem {
 
 /**
  * A fake status-bar capability that records every item it creates. Patch
- * semantics match the port: omitted fields retain their previous value.
+ * semantics match the port: omitted fields retain their previous value, and
+ * `null` makes one `undefined`.
  */
 export interface FakeStatusBar extends StatusBarCapability {
   /** Every item created, in order, including disposed ones. */
@@ -227,6 +230,7 @@ export function createFakeStatusBar(): FakeStatusBar {
         alignment,
         priority,
         text: undefined,
+        name: undefined,
         tooltip: undefined,
         command: undefined,
         backgroundColor: undefined,
@@ -240,17 +244,20 @@ export function createFakeStatusBar(): FakeStatusBar {
           if (fields.text !== undefined) {
             item.text = fields.text;
           }
+          if (fields.name !== undefined) {
+            item.name = fields.name ?? undefined;
+          }
           if (fields.tooltip !== undefined) {
-            item.tooltip = fields.tooltip;
+            item.tooltip = fields.tooltip ?? undefined;
           }
           if (fields.command !== undefined) {
-            item.command = fields.command;
+            item.command = fields.command ?? undefined;
           }
           if (fields.backgroundColor !== undefined) {
-            item.backgroundColor = fields.backgroundColor;
+            item.backgroundColor = fields.backgroundColor ?? undefined;
           }
           if (fields.accessibilityInformation !== undefined) {
-            item.accessibilityInformation = fields.accessibilityInformation;
+            item.accessibilityInformation = fields.accessibilityInformation ?? undefined;
           }
         },
         show(): void {
@@ -320,10 +327,10 @@ export function createFakeLanguageStatus(): FakeLanguageStatus {
             item.text = fields.text;
           }
           if (fields.detail !== undefined) {
-            item.detail = fields.detail;
+            item.detail = fields.detail ?? undefined;
           }
           if (fields.command !== undefined) {
-            item.command = fields.command;
+            item.command = fields.command ?? undefined;
           }
           if (fields.severity !== undefined) {
             item.severity = fields.severity;
@@ -332,7 +339,7 @@ export function createFakeLanguageStatus(): FakeLanguageStatus {
             item.busy = fields.busy;
           }
           if (fields.accessibilityInformation !== undefined) {
-            item.accessibilityInformation = fields.accessibilityInformation;
+            item.accessibilityInformation = fields.accessibilityInformation ?? undefined;
           }
         },
         dispose(): void {
