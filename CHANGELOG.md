@@ -47,6 +47,12 @@ case.
   there: `await recent.update((current) => [path, ...current])`. It takes its turn
   among the writes to that key, so two changes at the same time both count, where
   a `get` followed by a `set` could lose one of them.
+- `host.quickInput._respondWith` queues what the user does with the next picker or
+  input box, so that a test can say it before it runs the command that asks: the
+  label of a row, the text to type, a list of labels, a function over the rows,
+  or `undefined` for Escape. An answer that no row fits makes the command reject,
+  and the error names the rows. The guide has a section on it, Answering what a
+  command asks.
 
 ### Changed
 

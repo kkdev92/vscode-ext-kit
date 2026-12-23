@@ -82,7 +82,12 @@ export { createFakeTreeViews } from './fakes/fake-treeview.js';
 export type { FakeTreeView, FakeTreeViews } from './fakes/fake-treeview.js';
 
 export { createFakeQuickInput } from './fakes/fake-quick-input.js';
-export type { FakeInputBox, FakeQuickInput, FakeQuickPick } from './fakes/fake-quick-input.js';
+export type {
+  FakeInputBox,
+  FakeQuickInput,
+  FakeQuickInputAnswer,
+  FakeQuickPick,
+} from './fakes/fake-quick-input.js';
 
 export {
   createFakeLanguageStatus,
