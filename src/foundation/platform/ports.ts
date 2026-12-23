@@ -682,8 +682,14 @@ export interface NotificationCapability {
   ): Promise<number | undefined>;
 }
 
-/** Where progress UI is rendered. Mirrors `vscode.ProgressLocation`. */
+/** A part of the window that shows progress. Mirrors `vscode.ProgressLocation`. */
 export type ProgressArea = 'notification' | 'window' | 'source-control';
+
+/**
+ * Where progress is shown: in a part of the window, or in a view, by the id it
+ * has in `package.json`.
+ */
+export type ProgressLocationLike = ProgressArea | { readonly viewId: string };
 
 /** Reports progress updates. A real `vscode.Progress` satisfies it. */
 export interface ProgressReporterLike {
@@ -701,7 +707,7 @@ export interface ProgressCapability {
   run<T>(
     options: {
       readonly title: string;
-      readonly location: ProgressArea;
+      readonly location: ProgressLocationLike;
       readonly cancellable: boolean;
     },
     task: (reporter: ProgressReporterLike, token: CancellationTokenLike) => Promise<T>

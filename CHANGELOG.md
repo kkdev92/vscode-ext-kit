@@ -74,6 +74,10 @@ case.
 - `PickButtonLocation` has the places of a button of a picker, for the `location`
   of `toPickButton`: `Title`, `Inline` and `Input`. It took a bare number, or the
   enum of `vscode` in a module that needed nothing else from it.
+- `context.progress` can be shown in a view, with `location: { viewId }`: a bar at
+  the top of the list that is being loaded. The `location` that `host.progress.runs`
+  records in a test can be such an object now, so a `switch` over all of its values
+  needs the new case.
 - `host.webviews.panels` in a test has the `title`, the `icon` and the place of each
   panel now, its `revealed`, and `_setViewState` to move it.
 - `host.webviews.views` in a test has the `title`, the `description` and the `badge`

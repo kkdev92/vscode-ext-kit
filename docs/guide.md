@@ -1227,6 +1227,12 @@ they are. A part that no longer applies is taken away with `null`:
 second argument the same way. When an extension has more than one status bar item,
 give each a `name`; it is what tells them apart in the menu where users hide them.
 
+Progress is a notification unless its `location` says otherwise: `'window'` is
+the status bar and `'source-control'` the Source Control view. A list that is
+being loaded shows it best by itself, with `location: { viewId: TaskList.id }` for
+a view declared as `TaskList`. That draws a bar at the top of the view, which has
+room for neither the title nor a cancel button.
+
 VS Code answers a notification when it is closed. One that has left the corner of
 the window is still open in the notification center, so a command that awaits it
 is still running, and so is everything that waits for that command. Await one

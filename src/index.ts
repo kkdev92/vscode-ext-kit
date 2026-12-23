@@ -473,6 +473,7 @@ export type {
   NotificationSeverity,
   PlatformRegistration,
   ProgressArea,
+  ProgressLocationLike,
   ProgressReporterLike,
   QuickInputButtonLike,
   QuickInputCapability,

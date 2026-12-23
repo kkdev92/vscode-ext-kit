@@ -6,13 +6,16 @@ import * as vscode from 'vscode';
 
 import type {
   CancellationTokenLike,
-  ProgressArea,
   ProgressCapability,
+  ProgressLocationLike,
   ProgressReporterLike,
 } from '../../foundation/platform/ports.js';
 
-function toLocation(area: ProgressArea): vscode.ProgressLocation {
-  switch (area) {
+function toLocation(location: ProgressLocationLike): vscode.ProgressOptions['location'] {
+  if (typeof location === 'object') {
+    return { viewId: location.viewId };
+  }
+  switch (location) {
     case 'window':
       return vscode.ProgressLocation.Window;
     case 'source-control':
@@ -34,7 +37,7 @@ export function createVSCodeProgressCapability(): ProgressCapability {
     run<T>(
       options: {
         readonly title: string;
-        readonly location: ProgressArea;
+        readonly location: ProgressLocationLike;
         readonly cancellable: boolean;
       },
       task: (reporter: ProgressReporterLike, token: CancellationTokenLike) => Promise<T>
