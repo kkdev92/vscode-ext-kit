@@ -15,8 +15,8 @@ import type {
   NotificationCapability,
   NotificationSeverity,
   PlatformRegistration,
-  ProgressArea,
   ProgressCapability,
+  ProgressLocationLike,
   ProgressReporterLike,
   StatusBarCapability,
   StatusBarItemHandle,
@@ -106,7 +106,7 @@ export function createFakeNotifications(): FakeNotifications {
 /** One recorded progress session. */
 export interface FakeProgressRun {
   readonly title: string;
-  readonly location: ProgressArea;
+  readonly location: ProgressLocationLike;
   readonly cancellable: boolean;
   /** Every `report` call, in order. */
   readonly reports: readonly { message?: string | undefined; increment?: number | undefined }[];
@@ -138,7 +138,7 @@ export function createFakeProgress(): FakeProgress {
     run<T>(
       options: {
         readonly title: string;
-        readonly location: ProgressArea;
+        readonly location: ProgressLocationLike;
         readonly cancellable: boolean;
       },
       task: (reporter: ProgressReporterLike, token: CancellationTokenLike) => Promise<T>

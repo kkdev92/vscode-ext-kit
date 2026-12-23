@@ -1,13 +1,33 @@
-import type { ProgressArea, ProgressCapability, ProgressReporterLike } from '../platform/ports.js';
+import type {
+  ProgressCapability,
+  ProgressLocationLike,
+  ProgressReporterLike,
+} from '../platform/ports.js';
 import { combineAbortSignals, toAbortSignal } from './cancellation.js';
 
 /** Options for {@link OperationProgress.run}. */
 export interface OperationProgressOptions {
   /** Progress title displayed to the user. */
   readonly title: string;
-  /** Where the progress UI is rendered (default: `'notification'`). */
-  readonly location?: ProgressArea | undefined;
-  /** Whether the user can cancel from the progress UI (default: `false`). */
+  /**
+   * Where the progress UI is rendered (default: `'notification'`).
+   *
+   * `{ viewId }` draws a bar at the top of a view, which has room for neither
+   * the title nor a cancel button.
+   *
+   * @example
+   * ```ts
+   * await context.progress.run(
+   *   { title: 'Loading tasks', location: { viewId: TaskList.id } },
+   *   (progress, signal) => repository.refresh(signal)
+   * );
+   * ```
+   */
+  readonly location?: ProgressLocationLike | undefined;
+  /**
+   * Whether the user can cancel from the progress UI (default: `false`). Only a
+   * notification has a button for it.
+   */
   readonly cancellable?: boolean | undefined;
 }
 

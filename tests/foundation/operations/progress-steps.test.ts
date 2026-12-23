@@ -18,6 +18,26 @@ import { createFakeProgress } from '../../../src/testing/fakes/fake-ui.js';
  */
 const never = (): AbortSignal => new AbortController().signal;
 
+describe('where progress is shown', () => {
+  it('is a notification, or what the caller says', async () => {
+    const capability = createFakeProgress();
+    const progress = createOperationProgress(capability, never());
+
+    await progress.run({ title: 'Loading' }, () => undefined);
+    await progress.run({ title: 'Loading', location: 'window' }, () => undefined);
+    await progress.steps(
+      { title: 'Loading', location: { viewId: 'notes.list' } },
+      { label: 'Reading', run: () => undefined }
+    );
+
+    expect(capability.runs.map((run) => run.location)).toEqual([
+      'notification',
+      'window',
+      { viewId: 'notes.list' },
+    ]);
+  });
+});
+
 describe('progress.steps', () => {
   it('runs steps in order and returns a typed tuple', async () => {
     const capability = createFakeProgress();
