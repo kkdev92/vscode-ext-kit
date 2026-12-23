@@ -82,6 +82,7 @@ const vscodeMock = vi.hoisted(() => {
     declare resourceUri?: unknown;
     declare checkboxState?: unknown;
     declare command?: unknown;
+    declare accessibilityInformation?: unknown;
     declare contextValue?: string;
     label: unknown;
     collapsibleState?: number | undefined;
@@ -223,6 +224,7 @@ describe('rendering a row', () => {
         checkboxState: 1,
         resourceUri: uri,
         command: { command: 'ext.run', title: 'Run', arguments: [1] },
+        accessibilityInformation: { label: 'X, the first', role: 'treeitem' },
       }))
     );
 
@@ -238,7 +240,40 @@ describe('rendering a row', () => {
       checkboxState: 1,
       resourceUri: uri,
       command: { command: 'ext.run', title: 'Run', arguments: [1] },
+      accessibilityInformation: { label: 'X, the first', role: 'treeitem' },
     });
+  });
+
+  it('highlights the parts of the label it was given', () => {
+    const { provider } = create(
+      sourceOf(() => ({
+        id: 'x',
+        label: 'read the readme',
+        highlights: [
+          [0, 4],
+          [9, 13],
+        ],
+      }))
+    );
+
+    // VS Code takes the spans only as part of the label.
+    expect(provider.getTreeItem({ id: 'x' }).label).toEqual({
+      label: 'read the readme',
+      highlights: [
+        [0, 4],
+        [9, 13],
+      ],
+    });
+  });
+
+  it('says only what it was given to a screen reader', () => {
+    const { provider } = create(
+      sourceOf(() => ({ id: 'x', label: 'X', accessibilityInformation: { label: 'Read aloud' } }))
+    );
+
+    // A role of `undefined` is not the same as none: VS Code reads the key.
+    const item = provider.getTreeItem({ id: 'x' }) as { accessibilityInformation?: object };
+    expect(item.accessibilityInformation).toStrictEqual({ label: 'Read aloud' });
   });
 
   it('leaves an absent field absent rather than setting it to undefined', () => {
@@ -250,6 +285,9 @@ describe('rendering a row', () => {
     // cannot distinguish omission from an explicit assignment.
     expect('description' in item).toBe(false);
     expect('command' in item).toBe(false);
+    expect('accessibilityInformation' in item).toBe(false);
+    // A plain string, and not an object that highlights nothing.
+    expect(item.label).toBe('X');
   });
 
   it('turns a bare string icon into a ThemeIcon', () => {

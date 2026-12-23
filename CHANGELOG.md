@@ -63,6 +63,8 @@ case.
   the log had to run a command of VS Code by an id put together from the names of
   the extension and the channel. In a test, `host.logChannel.shown` says when it
   was opened.
+- A row of a tree takes `highlights`, the parts of its label to highlight, and
+  `accessibilityInformation`, what a screen reader says for it.
 - `host.webviews.panels` in a test has the `title`, the `icon` and the place of each
   panel now, its `revealed`, and `_setViewState` to move it.
 - `host.webviews.views` in a test has the `title`, the `description` and the `badge`
