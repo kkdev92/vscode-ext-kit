@@ -18,6 +18,7 @@ import type {
   TreeViewHandle,
   ViewShowOptions,
 } from '../../foundation/platform/ports.js';
+import { withFields } from './fields.js';
 import type { TreeItemData } from './tree.js';
 
 /**
@@ -114,7 +115,7 @@ export function createTreeViewController(): TreeViewController {
       },
       patch(fields): void {
         if (handle === undefined) {
-          remembered = { ...remembered, ...withoutUndefined(fields) };
+          remembered = withFields(remembered, fields);
           return;
         }
         handle.patch(fields);
@@ -168,9 +169,4 @@ export function createTreeViewController(): TreeViewController {
       settle();
     },
   };
-}
-
-/** Drops the fields that say "leave this as it is", so they cannot undo an earlier one. */
-function withoutUndefined(fields: TreeViewFields): TreeViewFields {
-  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }

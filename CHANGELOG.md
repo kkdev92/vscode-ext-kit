@@ -35,12 +35,27 @@ case.
   `onDidChangeViewState` tells when that changes. `openPanel` takes an `icon` and
   `preserveFocus`, and `reveal` takes `{ preserveFocus }`. A panel that VS Code
   brings back has the same members. The guide has a section on it, Using a panel.
+- `defineWebviewView` declares a webview view that the extension goes on using.
+  `module.webviews.addView(View, { inject, resolve })` adds it, and its token
+  injects a `ManagedWebviewView`: the content that is there now, if any, as
+  `current`, `patch` for the title, the description and the badge, `show`,
+  `visible` and `onDidChangeVisibility`. Until now a service that wanted to send
+  something to a view had to catch the content in `resolve` and keep it. A view
+  described in place by its `id` works as before. The guide has a section on it,
+  Using a webview view.
+- The `resolve` of a webview view is handed a third parameter: `state`, what the
+  content saved with `setState`, and `signal`, which aborts when that content is
+  taken apart. Neither could be reached before.
+- A webview view takes `enableForms`, as a panel did.
 - `restorePanel` takes `options`, which replace the content options that VS Code
   saved with the panel. Those are the ones it was opened with, so a panel opened
   by an earlier version of the extension came back with what that version asked
   for, even when the installed one needs something else.
 - `host.webviews.panels` in a test has the `title`, the `icon` and the place of each
   panel now, its `revealed`, and `_setViewState` to move it.
+- `host.webviews.views` in a test has the `title`, the `description` and the `badge`
+  of each view, and its `shown`. `_reveal` takes the state the content had saved,
+  and `_setVisible` hides a view and leaves its content.
 
 ### Fixed
 

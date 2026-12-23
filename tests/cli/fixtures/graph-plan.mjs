@@ -3,6 +3,7 @@ import {
   defineModule,
   defineSettings,
   defineTreeView,
+  defineWebviewView,
   serviceToken,
   setting,
 } from '../../../dist/index.js';
@@ -15,6 +16,7 @@ const Config = defineSettings({
 });
 
 const List = defineTreeView({ id: 'quick.list' });
+const Page = defineWebviewView({ id: 'quick.page' });
 
 const module = defineModule('quick', (m) => {
   m.settings.add(Config);
@@ -32,10 +34,11 @@ const module = defineModule('quick', (m) => {
     handle: () => undefined,
   });
   m.treeViews.add(List, { provider: () => ({}) });
+  m.webviews.addView(Page, { resolve: () => undefined });
   m.editorWatchers.add({
     id: 'quick.reveal',
     events: ['active'],
-    inject: { list: List.token },
+    inject: { list: List.token, page: Page.token },
     handle: () => undefined,
   });
   return undefined;

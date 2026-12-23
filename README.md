@@ -260,7 +260,7 @@ from a `vscode` call instead, the guide has
 | `module.editorWatchers.add`                          | the same for editors and documents: focus, selection, changes   |
 | `module.statusBar.add` / `module.languageStatus.add` | a declared UI item                                              |
 | `module.treeViews.add`                               | a tree view, or a `defineTreeView` whose token drives it        |
-| `module.webviews.addView` / `.restorePanel`          | a webview view, or a panel restorer                             |
+| `module.webviews.addView` / `.restorePanel`          | a webview view (or a `defineWebviewView`), or a panel restorer  |
 | `module.raw.register`                                | any VS Code API with no model here, still owned and rolled back |
 
 **A handler injects:**

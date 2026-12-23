@@ -1,9 +1,12 @@
 import { frozenCopy, frozenIfArray } from '../../../foundation/internal/immutable.js';
-import type { ServiceMap } from '../../../foundation/services/token.js';
+import { serviceToken } from '../../../foundation/services/token.js';
+import type { ServiceMap, ServiceToken } from '../../../foundation/services/token.js';
 import type {
   WebviewContentOptions,
   WebviewViewRequest,
 } from '../../../foundation/platform/ports.js';
+import type { WebviewRpcSchema } from './rpc.js';
+import type { ManagedWebviewView, WebviewViewResolveContext } from './view.js';
 
 /** Copies and freezes what a webview may do, the list of folders in it included. */
 export function sealedContentOptions<T extends WebviewContentOptions>(options: T): T {
@@ -15,15 +18,79 @@ export function sealedContentOptions<T extends WebviewContentOptions>(options: T
 }
 
 /**
+ * Options for {@link defineWebviewView}. `id` must be unique across the compiled
+ * application; duplicate declarations fail preflight.
+ */
+export interface DefineWebviewViewOptions extends WebviewViewRequest {
+  /** View id, matching the `views` contribution in package.json. */
+  readonly id: string;
+}
+
+/** A declared webview view, whose controller is injectable under `token`. */
+export interface WebviewViewDefinition<
+  S extends WebviewRpcSchema = WebviewRpcSchema,
+> extends DefineWebviewViewOptions {
+  /** Token the {@link ManagedWebviewView} controller is registered under. */
+  readonly token: ServiceToken<ManagedWebviewView<S>>;
+}
+
+/**
+ * Declares a webview view the extension goes on using after it has been filled
+ * in: to send to it while it is there, to put a number on its icon, to open it.
+ *
+ * Give it the schema of the messages. The content its `resolve` is handed and
+ * the controller's `current` are then both held to that schema.
+ *
+ * A view that is only filled in needs no declaration; hand
+ * `module.webviews.addView` its `id` and `resolve`.
+ *
+ * @example
+ * ```ts
+ * interface TaskSchema extends WebviewRpcSchema {
+ *   hostEvents: { tasks: readonly string[] };
+ * }
+ * export const TaskView = defineWebviewView<TaskSchema>({
+ *   id: 'sample.tasks',
+ *   enableScripts: true,
+ * });
+ *
+ * module.webviews.addView(TaskView, {
+ *   resolve: (content) => content.setHtmlFromTemplate('media/tasks.html'),
+ * });
+ *
+ * module.commands.handle(ShowTasks, {
+ *   inject: { view: TaskView.token },
+ *   execute: async (_context, [tasks], { view }) => {
+ *     view.patch({ badge: { value: tasks.length, tooltip: 'Open tasks' } });
+ *     await view.show({ preserveFocus: true });
+ *     view.current?.rpc.emit('tasks', tasks);
+ *   },
+ * });
+ * ```
+ *
+ * @group Declarations
+ */
+export function defineWebviewView<S extends WebviewRpcSchema = WebviewRpcSchema>(
+  options: DefineWebviewViewOptions
+): WebviewViewDefinition<S> {
+  return Object.freeze({
+    ...sealedContentOptions(options),
+    token: serviceToken<ManagedWebviewView<S>>(`webviewView:${options.id}`),
+  });
+}
+
+/**
  * A module-registered webview view.
  *
  * A view contributed in `package.json` is resolved lazily — VS Code calls the
  * provider the first time the user reveals it — so unlike a status bar item
  * there is nothing to create at activation beyond the registration itself.
  */
-export interface WebviewViewDefinition {
+export interface WebviewViewRegistration {
   /** View id, matching the `views` contribution in package.json. */
   readonly id: string;
+  /** Token of the controller, for a view declared with {@link defineWebviewView}. */
+  readonly token?: ServiceToken<ManagedWebviewView>;
   /** Declared dependencies, resolved once at bind time. */
   readonly dependencies: ServiceMap;
   /**
@@ -31,7 +98,11 @@ export interface WebviewViewDefinition {
    * webview; the return value is awaited, so setting HTML from a template is
    * straightforward.
    */
-  readonly resolve: (view: unknown, injected: Readonly<Record<string, unknown>>) => unknown;
+  readonly resolve: (
+    view: unknown,
+    injected: Readonly<Record<string, unknown>>,
+    context: WebviewViewResolveContext
+  ) => unknown;
   /** Content options for the view. */
   readonly options: WebviewViewRequest;
   /** Module that registered this view. */

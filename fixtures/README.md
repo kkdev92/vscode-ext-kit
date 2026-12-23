@@ -66,6 +66,10 @@ What it settles, and nothing else can:
 - **Where a panel is, and when VS Code knows.** A panel opened beside an editor
   has no column at first. A title given later is the one on the tab. Once the
   panel is closed, bringing it back is what fails.
+- **What is left of a webview view that is hidden.** Its content stays, but its
+  page is unloaded: a message sent meanwhile is not delivered, and the page is
+  loaded anew when the view is back. A view whose `when` clause turns false is
+  taken apart, and the next content is handed the state the page had saved.
 - **The order VS Code reports editor and document events in**, which is what
   the editor fake fires. Edits applied together are one change with its spans
   last in the document first; a document turning unsaved, or saved, is a change

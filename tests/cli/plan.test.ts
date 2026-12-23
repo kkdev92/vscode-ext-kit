@@ -136,6 +136,7 @@ describe.skipIf(!built)('vscode-ext-kit plan', { timeout: 30_000 }, () => {
     const result = run('plan', fixture('graph-plan.mjs'), '--format', format);
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(/watch_quick_reveal"? (?:-\.->|->) "?treeview_quick_list\b/u);
+    expect(result.stdout).toMatch(/watch_quick_reveal"? (?:-\.->|->) "?webview_quick_page\b/u);
     // It is the module's own, not something the framework supplied.
     expect(result.stdout).not.toContain('framework services');
   });

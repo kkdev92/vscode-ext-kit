@@ -15,6 +15,7 @@ import {
   defineSettings,
   defineStorage,
   defineTreeView,
+  defineWebviewView,
   serviceToken,
   setting,
 } from '../../../dist/index.js';
@@ -56,6 +57,14 @@ const ViewReport = defineCommandContract<readonly [], string>({
 const TreeReport = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.treeReport',
   title: 'Tree Report',
+});
+
+/** A webview view the extension drives, which is contributed only while a context key is set. */
+const Tasks = defineWebviewView({ id: 'extKitFixture.tasks', enableScripts: true });
+
+const TasksReport = defineCommandContract<readonly [], string>({
+  id: 'extKitFixture.tasksReport',
+  title: 'Tasks Report',
 });
 
 const PanelReport = defineCommandContract<readonly [], string>({
@@ -358,6 +367,79 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         shownAgain,
         reported,
       });
+    },
+  });
+
+  // A declared webview view, from before the user has opened it to after it was
+  // taken away and brought back. Its page counts how often it was loaded, in the
+  // state VS Code keeps for it, and says when it has.
+  const asked: { state: unknown; signal: AbortSignal; loads: number }[] = [];
+  module.webviews.addView(Tasks, {
+    resolve: (content, _injected, { state, signal }) => {
+      const request = { state: state ?? null, signal, loads: 0 };
+      asked.push(request);
+      content.onMessage(() => {
+        request.loads += 1;
+      });
+      content.setHtml(
+        `<!doctype html><html lang="en"><body><p>${String(asked.length)}</p><script>
+          const vscode = acquireVsCodeApi();
+          vscode.setState({ loads: (vscode.getState()?.loads ?? 0) + 1 });
+          vscode.postMessage('loaded');
+        </script></body></html>`
+      );
+    },
+  });
+  module.commands.handle(TasksReport, {
+    inject: { view: Tasks.token },
+    execute: async (_context, _args, { view }) => {
+      const contribute = (shown: boolean): Thenable<unknown> =>
+        vscode.commands.executeCommand('setContext', 'extKitFixture.showTasks', shown);
+      const reported: boolean[] = [];
+      const subscription = view.onDidChangeVisibility((visible) => reported.push(visible));
+      try {
+        const before = [view.current === undefined, view.visible];
+        view.patch({ title: 'Ext Kit Tasks (2)', badge: { value: 2, tooltip: '2 tasks' } });
+
+        await contribute(true);
+        await view.show({ preserveFocus: true });
+        const opened = await within(5000, () => view.visible && asked[0]?.loads === 1);
+        const first = view.current;
+
+        await vscode.commands.executeCommand('workbench.action.closeSidebar');
+        const hidden = await within(5000, () => !view.visible);
+        const keptItsContent = first !== undefined && view.current === first;
+        const arrived = await first?.post('while hidden');
+        await view.show();
+        const loadedAgain = await within(5000, () => view.visible && asked[0]?.loads === 2);
+
+        await contribute(false);
+        const takenAway = await within(5000, () => view.current === undefined && !view.visible);
+        const aborted = asked[0]?.signal.aborted;
+        // Nothing to check first, and kept for the next content.
+        view.patch({ description: 'back' });
+
+        await contribute(true);
+        await view.show();
+        const back = await within(5000, () => view.visible && asked[1]?.loads === 1);
+        return JSON.stringify({
+          before,
+          opened,
+          hidden,
+          keptItsContent,
+          arrived,
+          loadedAgain,
+          takenAway,
+          aborted,
+          back,
+          another: view.current !== first,
+          states: asked.map(({ state }) => state),
+          reported,
+        });
+      } finally {
+        subscription.dispose();
+        await contribute(false);
+      }
     },
   });
 

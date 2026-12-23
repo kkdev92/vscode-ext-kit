@@ -130,6 +130,8 @@ export type {
   TextSelectionChange,
   TreeViewHandle,
   WebviewPanelSurface,
+  WebviewViewHandle,
+  WebviewViewResolution,
   WebviewViewSurface,
 } from '../foundation/platform/ports.js';
 export type { Application, ExtensionHostContext } from '../foundation/application/application.js';

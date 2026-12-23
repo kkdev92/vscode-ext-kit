@@ -58,6 +58,11 @@
         "category": "Ext Kit Fixture"
       },
       {
+        "command": "extKitFixture.tasksReport",
+        "title": "Tasks Report",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.treeReport",
         "title": "Tree Report",
         "category": "Ext Kit Fixture"
@@ -106,6 +111,12 @@
         {
           "id": "extKitFixture.nested",
           "name": "Ext Kit Nested"
+        },
+        {
+          "id": "extKitFixture.tasks",
+          "name": "Ext Kit Tasks",
+          "type": "webview",
+          "when": "extKitFixture.showTasks"
         }
       ]
     }

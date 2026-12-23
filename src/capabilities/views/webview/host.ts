@@ -31,6 +31,10 @@ import type {
   WebviewPanelViewState,
   WebviewSurface,
 } from '../../../foundation/platform/ports.js';
+import {
+  CancellationReason,
+  OperationCancelledError,
+} from '../../../foundation/operations/cancellation.js';
 import { serviceToken } from '../../../foundation/services/token.js';
 import type { ServiceToken } from '../../../foundation/services/token.js';
 import { escapeHtml } from './html.js';
@@ -308,6 +312,13 @@ type PlatformOwnedSurface = WebviewSurface & {
   onDidDispose(listener: () => void): PlatformRegistration;
 };
 
+/** One surface the platform handed over, as its module is given it. */
+export interface TrackedWebview<S extends WebviewRpcSchema = WebviewRpcSchema> {
+  readonly content: ManagedWebview<S>;
+  /** Aborts when the platform retires the surface, or the module unbinds. */
+  readonly signal: AbortSignal;
+}
+
 /**
  * Manages the surfaces the platform hands a module: each incarnation of a
  * declared view, and each restored panel.
@@ -318,7 +329,7 @@ type PlatformOwnedSurface = WebviewSurface & {
  * for whatever is still on screen when the module unbinds, because nothing
  * fires a dispose event for a surface that outlives the application. Without
  * either, a request in flight stays pending for good and a running handler is
- * never told to stop.
+ * never told to stop. The surface's signal aborts at the same two moments.
  *
  * One tracker per declaration; the caller hands `disposeAll` to the scope that
  * owns the declaration's registration.
@@ -327,30 +338,34 @@ export function trackWebviewSurfaces(capability: WebviewCapability): {
   /** Wraps one surface and closes its channel when the platform retires it. */
   manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
     surface: PlatformOwnedSurface
-  ): ManagedWebview<S>;
+  ): TrackedWebview<S>;
   /** Closes the channel of every surface still live. Idempotent. */
   disposeAll(): void;
 } {
-  const live = new Set<{ disposeOnce(): void }>();
+  const live = new Set<(reason: CancellationReason) => void>();
 
   return {
     manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
       surface: PlatformOwnedSurface
-    ): ManagedWebview<S> {
-      const managed = manage<S>(capability, surface);
-      live.add(managed);
+    ): TrackedWebview<S> {
+      const content = manage<S>(capability, surface);
+      const ended = new AbortController();
+      const end = (reason: CancellationReason): void => {
+        live.delete(end);
+        content.disposeOnce();
+        ended.abort(new OperationCancelledError(reason));
+      };
+      live.add(end);
       surface.onDidDispose(() => {
-        live.delete(managed);
-        managed.disposeOnce();
+        end(CancellationReason.VSCodeRequest);
       });
-      return managed;
+      return { content, signal: ended.signal };
     },
 
     disposeAll(): void {
-      for (const managed of [...live]) {
-        managed.disposeOnce();
+      for (const end of [...live]) {
+        end(CancellationReason.ApplicationStopping);
       }
-      live.clear();
     },
   };
 }
