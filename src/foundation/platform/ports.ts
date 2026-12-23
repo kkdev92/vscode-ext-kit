@@ -1110,15 +1110,36 @@ export interface WebviewSurface {
 /**
  * One incarnation of a webview contributed to a view container.
  *
- * A view is not a single long-lived object: hiding it tears the webview down,
- * and showing it again builds a new one and asks the provider to fill it in
- * afresh. `onDidDispose` marks the end of *this* incarnation, which is what
- * makes per-incarnation state — an RPC channel, message subscriptions,
- * in-flight requests — releasable at the right moment rather than at shutdown.
+ * A view is not a single long-lived object. One that is merely hidden keeps its
+ * webview, but one that is taken away loses it, and when it comes back the
+ * platform builds a new one and asks the provider to fill it in afresh.
+ * `onDidDispose` marks the end of *this* incarnation, which is what makes
+ * per-incarnation state — an RPC channel, message subscriptions, in-flight
+ * requests — releasable at the right moment rather than at shutdown.
  */
 export interface WebviewViewSurface extends WebviewSurface {
-  /** Fires when this incarnation goes away, typically because the view was hidden. */
+  /** Whether the view is on screen and expanded. `false` once this incarnation has gone. */
+  readonly visible: boolean;
+  /** Changes what the view says about itself. Does nothing once this incarnation has gone. */
+  patch(fields: ViewFields): void;
+  /** Fires when the view appears or disappears while this incarnation lives. */
+  onDidChangeVisibility(listener: (visible: boolean) => void): PlatformRegistration;
+  /** Fires when this incarnation goes away, typically because the user took the view away. */
   onDidDispose(listener: () => void): PlatformRegistration;
+}
+
+/** What the platform says when it asks for a view to be filled in. */
+export interface WebviewViewResolution {
+  /** What the content last saved with `setState`, or `undefined`. */
+  readonly state: unknown;
+  /** Fires when the content that was asked for is no longer needed. */
+  readonly token: CancellationTokenLike;
+}
+
+/** A registered provider of a webview view, through which the view is also opened. */
+export interface WebviewViewHandle extends PlatformRegistration {
+  /** Opens the view, whether or not it has been filled in yet. */
+  show(options?: ViewShowOptions): Promise<void>;
 }
 
 /**
@@ -1203,13 +1224,9 @@ export interface WebviewPanelRequest extends WebviewContentOptions {
 }
 
 /** Options for a webview registered into a view container. */
-export interface WebviewViewRequest {
-  /** Whether the content may run scripts. */
-  readonly enableScripts?: boolean | undefined;
+export interface WebviewViewRequest extends WebviewContentOptions {
   /** Keeps the hidden view's scripts running. */
   readonly retainContextWhenHidden?: boolean | undefined;
-  /** Extension-relative folders the content may load resources from. */
-  readonly localResourceRoots?: readonly string[] | undefined;
 }
 
 /** Hosting webview content, in a panel or in a view container. */
@@ -1225,9 +1242,12 @@ export interface WebviewCapability {
    */
   registerViewProvider(
     viewId: string,
-    resolve: (surface: WebviewViewSurface) => void | Promise<void>,
+    resolve: (
+      surface: WebviewViewSurface,
+      resolution: WebviewViewResolution
+    ) => void | Promise<void>,
     options: WebviewViewRequest
-  ): PlatformRegistration;
+  ): WebviewViewHandle;
   /**
    * Registers the restorer for a panel of `viewType`.
    *

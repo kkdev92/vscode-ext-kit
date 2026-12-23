@@ -16,9 +16,12 @@ import type {
   WebviewPanelRequest,
   WebviewPanelSurface,
   WebviewSurface,
+  WebviewViewHandle,
   WebviewViewRequest,
+  WebviewViewResolution,
   WebviewViewSurface,
 } from '../../foundation/platform/ports.js';
+import { openView } from './view.js';
 
 /**
  * The real webview surface, backed by `vscode.window.createWebviewPanel` and
@@ -36,7 +39,7 @@ function resolve(extensionUri: vscode.Uri, path: string): vscode.Uri {
 
 function toContentOptions(
   extensionUri: vscode.Uri,
-  request: WebviewContentOptions | WebviewViewRequest
+  request: WebviewContentOptions
 ): vscode.WebviewOptions {
   // Defaults are extension-relative allow-list roots, never the workspace or
   // filesystem root. Supplying [] deliberately denies all local resources.
@@ -162,17 +165,61 @@ function toPanelSurface(
 }
 
 /**
+ * Adds the view-only operations to the shared surface.
+ *
+ * The fields and the events live on the view, not on the webview it holds,
+ * which is why they are attached here: above the port there is nothing left
+ * that knows one incarnation from the next.
+ */
+function toViewSurface(extensionUri: vscode.Uri, view: vscode.WebviewView): WebviewViewSurface {
+  // As with a panel: whatever is assigned to a view that has gone throws.
+  let gone = false;
+  view.onDidDispose(() => {
+    gone = true;
+  });
+  // Assigning `undefined` is how the platform takes a field back, which the
+  // typings leave out for an optional property.
+  const native = view as {
+    title: string | undefined;
+    description: string | undefined;
+    badge: vscode.ViewBadge | undefined;
+  };
+
+  return {
+    ...toSurface(extensionUri, view.webview),
+    get visible(): boolean {
+      return !gone && view.visible;
+    },
+    patch(fields): void {
+      if (gone) {
+        return;
+      }
+      if (fields.title !== undefined) {
+        native.title = fields.title ?? undefined;
+      }
+      if (fields.description !== undefined) {
+        native.description = fields.description ?? undefined;
+      }
+      if (fields.badge !== undefined) {
+        native.badge = fields.badge ?? undefined;
+      }
+    },
+    onDidChangeVisibility: (listener) =>
+      view.onDidChangeVisibility(() => {
+        listener(view.visible);
+      }),
+    onDidDispose: (listener) => view.onDidDispose(listener),
+  };
+}
+
+/**
  * Creates the real webview capability for one extension root.
  *
- * Provider resolution happens once per incarnation of a view — hiding one tears
- * it down, showing it again resolves a new one — and each callback receives a
- * fresh surface carrying that incarnation's `onDidDispose`.
- *
- * The port still exposes neither `WebviewViewResolveContext` nor the native
- * cancellation token, so this adapter cannot report restored view state or
- * signal that a pending resolve is no longer needed. Code requiring either must
- * use the managed raw escape hatch and cover the behavior in an Extension Host
- * test.
+ * Provider resolution happens once per incarnation of a view — one that is only
+ * hidden keeps its own, one that was taken away gets a new one — and each
+ * callback receives a fresh surface carrying that incarnation's `onDidDispose`,
+ * with the state the content saved and the token that says it is no longer
+ * needed.
  *
  * @example
  * ```ts
@@ -208,21 +255,22 @@ export function createVSCodeWebviewCapability(extensionUri: vscode.Uri): Webview
 
     registerViewProvider(
       viewId: string,
-      resolveView: (surface: WebviewViewSurface) => void | Promise<void>,
+      resolveView: (
+        surface: WebviewViewSurface,
+        resolution: WebviewViewResolution
+      ) => void | Promise<void>,
       options: WebviewViewRequest
-    ): PlatformRegistration {
-      return vscode.window.registerWebviewViewProvider(
+    ): WebviewViewHandle {
+      const registration = vscode.window.registerWebviewViewProvider(
         viewId,
         {
-          async resolveWebviewView(view: vscode.WebviewView): Promise<void> {
+          async resolveWebviewView(
+            view: vscode.WebviewView,
+            context: vscode.WebviewViewResolveContext,
+            token: vscode.CancellationToken
+          ): Promise<void> {
             view.webview.options = toContentOptions(extensionUri, options);
-            await resolveView({
-              ...toSurface(extensionUri, view.webview),
-              // The event lives on the view, not the webview it holds, which is
-              // why it has to be attached here: above the port there is nothing
-              // left that knows one incarnation from the next.
-              onDidDispose: (listener) => view.onDidDispose(listener),
-            });
+            await resolveView(toViewSurface(extensionUri, view), { state: context.state, token });
           },
         },
         options.retainContextWhenHidden === undefined
@@ -231,6 +279,12 @@ export function createVSCodeWebviewCapability(extensionUri: vscode.Uri): Webview
               webviewOptions: { retainContextWhenHidden: options.retainContextWhenHidden },
             }
       );
+      return {
+        show: (show) => openView(viewId, show),
+        dispose: () => {
+          registration.dispose();
+        },
+      };
     },
 
     registerPanelSerializer(

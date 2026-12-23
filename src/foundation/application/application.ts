@@ -41,6 +41,7 @@ import {
   CancellationReason,
   OperationCancelledError,
   combineAbortSignals,
+  toAbortSignal,
 } from '../operations/cancellation.js';
 import { OperationKind } from '../operations/context.js';
 import { runOperation } from '../operations/executor.js';
@@ -93,6 +94,8 @@ import {
   managedPanel,
   trackWebviewSurfaces,
 } from '../../capabilities/views/webview/host.js';
+import { createWebviewViewController } from '../../capabilities/views/webview/view.js';
+import type { WebviewViewController } from '../../capabilities/views/webview/view.js';
 import { Localization, createLocalization } from '../../capabilities/l10n/localization.js';
 import { QuickInput, createQuickInputService } from '../../capabilities/ui/quick-input-service.js';
 import { createManagedStatusBarItem } from '../../capabilities/ui/statusbar.js';
@@ -870,6 +873,27 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         };
       });
 
+      // And a declared webview view's, for the same reason and one more: there
+      // is no view to hand it until the user has opened it.
+      const webviewViewControllers = new Map<string, WebviewViewController>();
+      const webviewViewDescriptors: ServiceDescriptor[] = plan.webviewViews.flatMap((view) => {
+        if (view.token === undefined) {
+          return [];
+        }
+        const controller = createWebviewViewController();
+        webviewViewControllers.set(view.id, controller);
+        resources.defer(() => {
+          controller.close();
+        });
+        return {
+          token: view.token,
+          lifetime: ServiceLifetime.Singleton,
+          dependencies: {},
+          create: () => controller.view,
+          moduleId: 'framework.webviewViews',
+        };
+      });
+
       const activeContainer = createServiceContainer({
         descriptors: [
           ...plan.services,
@@ -892,6 +916,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           ...statusBarDescriptors,
           ...languageStatusDescriptors,
           ...treeViewDescriptors,
+          ...webviewViewDescriptors,
           // The container keeps the last descriptor for each token.
           ...(options.overrides?.values() ?? []),
         ],
@@ -966,19 +991,29 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // leak you can watch accumulate, and the fixture reports which of
             // the two a given version does.
             const surfaces = trackWebviewSurfaces(capability);
-            const handle = capability.registerViewProvider(
+            const controller = webviewViewControllers.get(view.id);
+            const native = capability.registerViewProvider(
               view.id,
-              async (surface) => {
-                await view.resolve(surfaces.manage(surface), injected);
+              async (surface, { state, token }) => {
+                const { content, signal: ended } = surfaces.manage(surface);
+                controller?.fill(surface, content);
+                // Neither source outlives the content, so there is nothing to
+                // detach from them afterwards.
+                const { signal } = combineAbortSignals([ended, toAbortSignal(token)]);
+                await view.resolve(content, injected, { state, signal });
               },
               view.options
             );
-            moduleRegistrations.own(handle);
+            moduleRegistrations.own(native);
             // Whatever is still on screen when the module unbinds: the platform
             // will not fire `onDidDispose` for a view that outlives us.
             moduleRegistrations.defer(() => {
               surfaces.disposeAll();
             });
+            if (controller !== undefined) {
+              // Owned last, so that it lets go of the view first.
+              moduleRegistrations.own(controller.attach(native));
+            }
           }
 
           for (const serializer of module.webviewSerializers) {
@@ -1001,7 +1036,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
               capability.registerPanelSerializer(
                 serializer.viewType,
                 async (surface, state) => {
-                  const panel = managedPanel(surfaces.manage(surface), surface);
+                  const panel = managedPanel(surfaces.manage(surface).content, surface);
                   await serializer.restore(panel, state, injected);
                 },
                 serializer.options

@@ -110,8 +110,8 @@ export interface WebviewRpc<S extends WebviewRpcSchema = WebviewRpcSchema> {
  * this fills that gap.
  *
  * Works with both `WebviewPanel.webview` and `WebviewView.webview` (they
- * share the same `Webview` shape), and `ManagedWebviewPanel`/
- * `ManagedWebviewView` both expose this automatically as `.rpc`.
+ * share the same `Webview` shape). A `ManagedWebview`, which is what a panel
+ * and the content of a view are, has one already, as `.rpc`.
  *
  * The webview-side counterpart ships as
  * `@kkdev92/vscode-ext-kit/webview-client` — vscode-free, so it bundles into

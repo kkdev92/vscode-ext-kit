@@ -59,8 +59,11 @@ import { sealedContentOptions } from '../../capabilities/views/webview/definitio
 import type {
   WebviewPanelSerializerDefinition,
   WebviewViewDefinition,
+  WebviewViewRegistration,
 } from '../../capabilities/views/webview/definition.js';
 import type { ManagedWebview, ManagedWebviewPanel } from '../../capabilities/views/webview/host.js';
+import type { WebviewRpcSchema } from '../../capabilities/views/webview/rpc.js';
+import type { WebviewViewResolveContext } from '../../capabilities/views/webview/view.js';
 import type {
   TreeDataSource,
   TreeViewOptionsLike,
@@ -459,25 +462,64 @@ export interface TreeViewCollection<TUses extends ServiceMap = Record<never, nev
  * transient dependency is therefore Application-owned, not per-view; create
  * per-view state inside `resolve`.
  *
+ * There are two ways to add a view. One that is only filled in is described in
+ * place, by its `id` and `resolve`. One the extension goes on using is declared
+ * with `defineWebviewView` first, and added with its `resolve`; the
+ * declaration's token then injects its controller.
+ *
  * The view and the panel arrive as {@link ManagedWebview} and
  * {@link ManagedWebviewPanel}. To have `rpc` checked against a schema, give the
- * parameter its type: `resolve: (view: ManagedWebview<SidebarSchema>) => …`.
+ * parameter its type: `resolve: (view: ManagedWebview<SidebarSchema>) => …`. A
+ * declared view has the schema of its declaration.
  *
  * The dependency-declaring overload is listed first: overload resolution takes
  * the first match, and the no-dependency shape would otherwise absorb the call.
  */
 export interface WebviewCollection<TUses extends ServiceMap = Record<never, never>> {
+  /** Adds a declared view filled in from declared dependencies. */
+  addView<S extends WebviewRpcSchema, TMap extends ServiceMap>(
+    view: WebviewViewDefinition<S>,
+    registration: {
+      readonly inject: TMap;
+      /** Fills the view in, each time VS Code asks for its content. */
+      readonly resolve: (
+        content: ManagedWebview<NoInfer<S>>,
+        injected: Injected<TUses & TMap>,
+        context: WebviewViewResolveContext
+      ) => void | Promise<void>;
+    }
+  ): void;
+  /** Adds a declared view that needs only the module's ambient set. */
+  addView<S extends WebviewRpcSchema>(
+    view: WebviewViewDefinition<S>,
+    registration: {
+      /** Fills the view in, each time VS Code asks for its content. */
+      readonly resolve: (
+        content: ManagedWebview<NoInfer<S>>,
+        injected: Injected<TUses>,
+        context: WebviewViewResolveContext
+      ) => void | Promise<void>;
+    }
+  ): void;
   /** Adds a view filled in from declared dependencies. */
   addView<TMap extends ServiceMap, TView = ManagedWebview>(definition: {
     readonly id: string;
     readonly inject: TMap;
-    readonly resolve: (view: TView, injected: Injected<TUses & TMap>) => void | Promise<void>;
+    readonly resolve: (
+      view: TView,
+      injected: Injected<TUses & TMap>,
+      context: WebviewViewResolveContext
+    ) => void | Promise<void>;
     readonly options?: WebviewViewRequest;
   }): void;
   /** Adds a view that needs only the module's ambient set. */
   addView<TView = ManagedWebview>(definition: {
     readonly id: string;
-    readonly resolve: (view: TView, injected: Injected<TUses>) => void | Promise<void>;
+    readonly resolve: (
+      view: TView,
+      injected: Injected<TUses>,
+      context: WebviewViewResolveContext
+    ) => void | Promise<void>;
     readonly options?: WebviewViewRequest;
   }): void;
 
@@ -674,7 +716,7 @@ export interface ModuleDefinition {
   /** @internal */
   readonly treeViews: readonly TreeViewRegistration[];
   /** @internal */
-  readonly webviewViews: readonly WebviewViewDefinition[];
+  readonly webviewViews: readonly WebviewViewRegistration[];
   /** @internal */
   readonly webviewSerializers: readonly WebviewPanelSerializerDefinition[];
   /** @internal */
@@ -837,7 +879,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
   const statusBarItems: StatusBarItemDefinition[] = [];
   const languageStatusItems: LanguageStatusItemDefinition[] = [];
   const treeViews: TreeViewRegistration[] = [];
-  const webviewViews: WebviewViewDefinition[] = [];
+  const webviewViews: WebviewViewRegistration[] = [];
   const webviewSerializers: WebviewPanelSerializerDefinition[] = [];
   const rawRegistrations: RawRegistrationDefinition[] = [];
 
@@ -1154,12 +1196,17 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
     },
 
     webviews: {
-      addView(definition: {
-        id: string;
-        inject?: ServiceMap;
-        resolve: (view: never, injected: Readonly<Record<string, unknown>>) => unknown;
-        options?: WebviewViewRequest;
-      }): void {
+      addView(
+        first: WebviewViewDefinition | InlineWebviewView,
+        registration?: DeclaredWebviewView
+      ): void {
+        declared(first, `A webview view added to module "${id}"`);
+        // Known by its token, as a declared tree view is.
+        if ('token' in first) {
+          webviewViews.push(declaredWebviewView(first, registration, ambient, id));
+          return;
+        }
+        const definition = first;
         webviewViews.push({
           id: definition.id,
           dependencies: withAmbient(
@@ -1168,7 +1215,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
             `Webview view "${definition.id}"`,
             id
           ),
-          resolve: definition.resolve as WebviewViewDefinition['resolve'],
+          resolve: definition.resolve as WebviewViewRegistration['resolve'],
           options: sealedContentOptions(definition.options ?? {}),
           moduleId: id,
         });
@@ -1295,6 +1342,43 @@ function declaredTreeView(
             },
           }),
         }),
+    moduleId,
+  };
+}
+
+/** A webview view described in place, before normalisation. */
+interface InlineWebviewView {
+  readonly id: string;
+  readonly inject?: ServiceMap;
+  readonly resolve: (
+    view: never,
+    injected: Readonly<Record<string, unknown>>,
+    context: WebviewViewResolveContext
+  ) => unknown;
+  readonly options?: WebviewViewRequest;
+}
+
+/** What a declared webview view is added with, before normalisation. */
+type DeclaredWebviewView = Partial<Pick<InlineWebviewView, 'inject' | 'resolve'>>;
+
+/** The registration of a view declared with `defineWebviewView`. */
+function declaredWebviewView(
+  view: WebviewViewDefinition,
+  registration: DeclaredWebviewView | undefined,
+  ambient: ServiceMap,
+  moduleId: string
+): WebviewViewRegistration {
+  const resolve = registration?.resolve;
+  if (resolve === undefined) {
+    throw new TypeError(`Webview view "${view.id}" in module "${moduleId}" has no resolve.`);
+  }
+  const { id, token, ...options } = view;
+  return {
+    id,
+    token,
+    dependencies: withAmbient(ambient, registration?.inject, `Webview view "${id}"`, moduleId),
+    resolve: resolve as WebviewViewRegistration['resolve'],
+    options: frozenCopy(options),
     moduleId,
   };
 }

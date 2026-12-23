@@ -55,7 +55,7 @@ import { Log } from '../logging/token.js';
 import type { TreeViewRegistration } from '../../capabilities/views/definition.js';
 import type {
   WebviewPanelSerializerDefinition,
-  WebviewViewDefinition,
+  WebviewViewRegistration,
 } from '../../capabilities/views/webview/definition.js';
 import type { FileWatcherDefinition } from '../../capabilities/workspace/watcher-definition.js';
 
@@ -110,7 +110,7 @@ export interface ApplicationPlan {
   /** @internal */
   readonly treeViews: readonly TreeViewRegistration[];
   /** @internal */
-  readonly webviewViews: readonly WebviewViewDefinition[];
+  readonly webviewViews: readonly WebviewViewRegistration[];
   /** @internal */
   readonly webviewSerializers: readonly WebviewPanelSerializerDefinition[];
   /** @internal */
@@ -179,6 +179,7 @@ export function resolvableTokens(
     | 'statusBarItems'
     | 'languageStatusItems'
     | 'treeViews'
+    | 'webviewViews'
   >
 ): ReadonlySet<ServiceToken<unknown>> {
   return new Set<ServiceToken<unknown>>([
@@ -189,6 +190,7 @@ export function resolvableTokens(
     ...plan.statusBarItems.map((item) => item.token),
     ...plan.languageStatusItems.map((item) => item.token),
     ...plan.treeViews.flatMap((view) => view.token ?? []),
+    ...plan.webviewViews.flatMap((view) => view.token ?? []),
     ...FRAMEWORK_SERVICES,
   ]);
 }
@@ -501,6 +503,7 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
     statusBarItems,
     languageStatusItems,
     treeViews,
+    webviewViews,
   });
 
   // The graph is checked against the same set. A service that injects a

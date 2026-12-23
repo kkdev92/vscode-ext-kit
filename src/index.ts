@@ -352,6 +352,17 @@ export {
   generateNonce,
 } from './capabilities/views/webview/html.js';
 export type { CSPOptions } from './capabilities/views/webview/html.js';
+// A webview view the extension goes on using: its declaration, and what its
+// token injects.
+export { defineWebviewView } from './capabilities/views/webview/definition.js';
+export type {
+  DefineWebviewViewOptions,
+  WebviewViewDefinition,
+} from './capabilities/views/webview/definition.js';
+export type {
+  ManagedWebviewView,
+  WebviewViewResolveContext,
+} from './capabilities/views/webview/view.js';
 export type {
   WebviewContentOptions,
   WebviewPanelFields,

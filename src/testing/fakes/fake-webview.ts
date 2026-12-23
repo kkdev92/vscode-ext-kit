@@ -9,7 +9,10 @@
  */
 import { createEmitter } from '../../foundation/internal/emitter.js';
 import type {
+  CancellationTokenLike,
   PlatformRegistration,
+  ViewBadge,
+  ViewFields,
   ViewShowOptions,
   WebviewCapability,
   WebviewContentOptions,
@@ -18,7 +21,9 @@ import type {
   WebviewPanelSurface,
   WebviewPanelViewState,
   WebviewSurface,
+  WebviewViewHandle,
   WebviewViewRequest,
+  WebviewViewResolution,
   WebviewViewSurface,
 } from '../../foundation/platform/ports.js';
 
@@ -66,21 +71,36 @@ export interface FakeWebviewView {
   readonly html: string;
   readonly posted: readonly unknown[];
   readonly registered: boolean;
+  /** The title the view was given, or `undefined` for the name in `package.json`. */
+  readonly title: string | undefined;
+  /** The dimmed text after the title now. */
+  readonly description: string | undefined;
+  /** The number on the view's icon now. */
+  readonly badge: ViewBadge | undefined;
   /** Whether an incarnation is currently on screen. */
   readonly visible: boolean;
   /** How many times the provider has been asked to fill the view in. */
   readonly resolveCount: number;
+  /** Every `show`, in order. The view is not opened by it here: call `_reveal`. */
+  readonly shown: readonly ViewShowOptions[];
   /**
    * Simulates the user revealing the view, which is when VS Code asks the
-   * provider to fill it in. Resolves once the provider has. Revealing a view
-   * that is already visible does nothing.
+   * provider to fill it in. Resolves once the provider has. `state` is what the
+   * content had saved with `setState`. A view that still has its content is not
+   * filled in again.
    */
-  _reveal(): Promise<void>;
+  _reveal(state?: unknown): Promise<void>;
   /**
-   * Simulates the user hiding the view, which destroys the current incarnation
-   * — the next `_reveal()` resolves a fresh one, as VS Code does.
+   * Simulates the user taking the view away, which destroys the current
+   * incarnation — the next `_reveal()` resolves a fresh one, as VS Code does.
    */
   _hide(): void;
+  /**
+   * Simulates the view leaving the screen and coming back with the content it
+   * had, as when the user turns to another view container. Ignored while the
+   * view has no content.
+   */
+  _setVisible(visible: boolean): void;
   /** Simulates the content posting a message back. Ignored while hidden. */
   _receive(message: unknown): void;
 }
@@ -127,7 +147,7 @@ export interface FakeWebviews extends WebviewCapability {
  */
 export function createFakeWebviews(): FakeWebviews {
   const panels: FakeWebviewPanel[] = [];
-  const views: (FakeWebviewView & { html: string; registered: boolean })[] = [];
+  const views: FakeWebviewView[] = [];
   const files = new Map<string, string>();
   const serializers: (FakeWebviewSerializer & { registered: boolean })[] = [];
 
@@ -291,34 +311,44 @@ export function createFakeWebviews(): FakeWebviews {
 
     registerViewProvider(
       viewId: string,
-      resolveView: (surface: WebviewViewSurface) => void | Promise<void>,
+      resolveView: (
+        surface: WebviewViewSurface,
+        resolution: WebviewViewResolution
+      ) => void | Promise<void>,
       options: WebviewViewRequest
-    ): PlatformRegistration {
+    ): WebviewViewHandle {
       const posted: unknown[] = [];
-      // One incarnation at a time, as VS Code does it: revealing a hidden view
-      // builds a new webview rather than waking the old one. Reusing a single
-      // surface here would let a host leak — an undisposed channel per reveal —
-      // pass every test, which is exactly the class of fake that agrees with
-      // the code by construction.
-      let current: { dispose(): void; receive(message: unknown): void } | undefined;
+      const shown: ViewShowOptions[] = [];
+      // One incarnation at a time, as VS Code does it: revealing a view that was
+      // taken away builds a new webview rather than waking the old one. Reusing
+      // a single surface here would let a host leak — an undisposed channel per
+      // reveal — pass every test, which is exactly the class of fake that agrees
+      // with the code by construction.
+      let current:
+        | { dispose(): void; receive(message: unknown): void; setVisible(visible: boolean): void }
+        | undefined;
 
-      const entry = {
+      const entry: { -readonly [K in keyof FakeWebviewView]: FakeWebviewView[K] } = {
         id: viewId,
         options,
         html: '',
         posted,
         registered: true,
-        get resolveCount(): number {
-          return resolveCount;
-        },
-        get visible(): boolean {
-          return current !== undefined;
-        },
-        _reveal: async (): Promise<void> => {
+        title: undefined,
+        description: undefined,
+        badge: undefined,
+        visible: false,
+        resolveCount: 0,
+        shown,
+        _reveal: async (state?: unknown): Promise<void> => {
           if (current !== undefined) {
+            current.setVisible(true);
             return;
           }
-          resolveCount += 1;
+          entry.resolveCount += 1;
+          entry.visible = true;
+          const visibility = createEmitter<boolean>();
+          const cancelled = createEmitter<void>();
           const closed = createEmitter<void>();
           let live = true;
           const { surface, receive } = makeSurface(
@@ -328,34 +358,76 @@ export function createFakeWebviews(): FakeWebviews {
             posted,
             () => live
           );
+          const token: CancellationTokenLike = {
+            get isCancellationRequested(): boolean {
+              return !live;
+            },
+            onCancellationRequested: (listener) => cancelled.event(() => listener()),
+          };
           current = {
             dispose: () => {
               live = false;
+              cancelled.fire();
               closed.fire();
-              closed.dispose();
+              for (const emitter of [visibility, cancelled, closed]) {
+                emitter.dispose();
+              }
             },
             receive,
+            setVisible: (visible) => {
+              if (visible !== entry.visible) {
+                entry.visible = visible;
+                visibility.fire(visible);
+              }
+            },
           };
-          await resolveView({
-            ...surface,
-            onDidDispose: (listener) => closed.event(() => listener()),
-          });
+          await resolveView(
+            {
+              ...surface,
+              get visible(): boolean {
+                return live && entry.visible;
+              },
+              patch(fields: ViewFields): void {
+                if (!live) {
+                  return;
+                }
+                for (const name of ['title', 'description', 'badge'] as const) {
+                  if (fields[name] !== undefined) {
+                    Object.assign(entry, { [name]: fields[name] ?? undefined });
+                  }
+                }
+              },
+              onDidChangeVisibility: (listener) => visibility.event(listener),
+              onDidDispose: (listener) => closed.event(() => listener()),
+            },
+            { state, token }
+          );
         },
         _hide: () => {
           const incarnation = current;
           current = undefined;
+          entry.visible = false;
           incarnation?.dispose();
+          // The next one starts with the name in `package.json` and nothing else.
+          entry.title = undefined;
+          entry.description = undefined;
+          entry.badge = undefined;
+        },
+        _setVisible: (visible: boolean) => {
+          current?.setVisible(visible);
         },
         _receive: (message: unknown) => {
           current?.receive(message);
         },
       };
 
-      let resolveCount = 0;
-
       views.push(entry);
 
       return {
+        show(show: ViewShowOptions = {}): Promise<void> {
+          shown.push(show);
+          return Promise.resolve();
+        },
         dispose(): void {
           entry.registered = false;
         },

@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { defineSecret, defineStorage } from '../../../src/capabilities/storage/definition.js';
 import type { TreeViewDefinition } from '../../../src/capabilities/views/definition.js';
+import type { WebviewViewDefinition } from '../../../src/capabilities/views/webview/definition.js';
 import { compileApplication } from '../../../src/foundation/application/plan.js';
 import { defineCommandContract } from '../../../src/foundation/commands/contract.js';
 import { defineModule } from '../../../src/foundation/modules/definition.js';
@@ -74,6 +75,13 @@ const CASES: readonly {
       module.treeViews.add(notYet<TreeViewDefinition>(), { provider: notYet<() => never>() });
     },
     says: 'A tree view added to module "projects" is undefined.',
+  },
+  {
+    name: 'a webview view declared elsewhere',
+    declare: (module) => {
+      module.webviews.addView(notYet<WebviewViewDefinition>(), { resolve: () => undefined });
+    },
+    says: 'A webview view added to module "projects" is undefined.',
   },
   {
     name: 'the contract of a command',

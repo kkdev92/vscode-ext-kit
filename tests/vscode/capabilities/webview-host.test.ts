@@ -92,8 +92,26 @@ const vscodeMock = vi.hoisted(() => {
   >();
   const viewProviders = new Map<
     string,
-    { provider: { resolveWebviewView(view: unknown): Promise<void> }; options: unknown }
+    {
+      provider: {
+        resolveWebviewView(view: unknown, context: unknown, token: unknown): Promise<void>;
+      };
+      options: unknown;
+    }
   >();
+  /** Asks a provider for the content of a view, as VS Code does. */
+  async function resolveView(id: string): Promise<ReturnType<typeof makeWebview>> {
+    const webview = makeWebview();
+    const view = {
+      webview,
+      visible: true,
+      onDidDispose: new Emitter<void>().event,
+      onDidChangeVisibility: new Emitter<void>().event,
+    };
+    const token = { isCancellationRequested: false, onCancellationRequested: new Emitter().event };
+    await viewProviders.get(id)?.provider.resolveWebviewView(view, { state: undefined }, token);
+    return webview;
+  }
   const files = new Map<string, string>();
 
   return {
@@ -103,6 +121,7 @@ const vscodeMock = vi.hoisted(() => {
     panels,
     serializers,
     viewProviders,
+    resolveView,
     files,
     module: {
       Uri,
@@ -303,13 +322,22 @@ describe('view providers', () => {
       { enableScripts: true }
     );
 
-    const registered = vscodeMock.viewProviders.get('sample.sidebar');
-    const view = { webview: vscodeMock.makeWebview() };
-    await registered?.provider.resolveWebviewView(view);
+    const webview = await vscodeMock.resolveView('sample.sidebar');
 
     expect(resolved).toBe('yes');
-    expect(view.webview.html).toBe('<p>view</p>');
-    expect(view.webview.options).toMatchObject({ enableScripts: true });
+    expect(webview.html).toBe('<p>view</p>');
+    expect(webview.options).toMatchObject({ enableScripts: true });
+  });
+
+  it('lets the content submit forms when the view says so, as a panel does', async () => {
+    capability().registerViewProvider('sample.sidebar', () => undefined, { enableForms: true });
+    const asked = await vscodeMock.resolveView('sample.sidebar');
+    capability().registerViewProvider('sample.sidebar', () => undefined, {});
+    const silent = await vscodeMock.resolveView('sample.sidebar');
+
+    expect(asked.options).toMatchObject({ enableForms: true });
+    // Left out rather than passed as `undefined`: VS Code decides by presence.
+    expect(silent.options).not.toHaveProperty('enableForms');
   });
 
   it('hands a fresh surface to each resolve', async () => {
@@ -321,10 +349,8 @@ describe('view providers', () => {
       },
       {}
     );
-    const registered = vscodeMock.viewProviders.get('sample.sidebar');
-
-    await registered?.provider.resolveWebviewView({ webview: vscodeMock.makeWebview() });
-    await registered?.provider.resolveWebviewView({ webview: vscodeMock.makeWebview() });
+    await vscodeMock.resolveView('sample.sidebar');
+    await vscodeMock.resolveView('sample.sidebar');
 
     // VS Code resolves a view again after it is torn down and re-revealed, and
     // each incarnation is a different webview.

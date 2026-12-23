@@ -183,6 +183,12 @@ try {
     'confirmed: a declared tree view goes to a nested row, reports the selection and opens again\n'
   );
 
+  if (index('tasks:driven') === -1) {
+    fail('the declared webview view was never driven through its token', markers);
+  }
+  process.stdout.write(
+    'confirmed: a declared webview view is opened, hidden with its content, taken away and filled in anew\n'
+  );
   if (index('panel:driven') === -1) {
     fail('the webview panel was never driven after it was opened', markers);
   }

@@ -123,6 +123,29 @@ export async function run(): Promise<void> {
   });
   mark('tree:driven');
 
+  // A declared webview view, driven through its token. VS Code keeps the content
+  // of a view that is merely hidden, although it unloads the page and drops what
+  // is sent to it meanwhile. It takes the content apart with a view that goes,
+  // and hands the next one the state the page had saved.
+  assert.deepEqual(
+    JSON.parse((await vscode.commands.executeCommand<string>('extKitFixture.tasksReport')) ?? '{}'),
+    {
+      before: [true, false],
+      opened: true,
+      hidden: true,
+      keptItsContent: true,
+      arrived: false,
+      loadedAgain: true,
+      takenAway: true,
+      aborted: true,
+      back: true,
+      another: true,
+      states: [null, { loads: 2 }],
+      reported: [true, false, true, false, true],
+    }
+  );
+  mark('tasks:driven');
+
   // A panel after it is open. VS Code does not know at once in which column one
   // opened beside an editor ended up, the title the extension gives it later is
   // the one on the tab, and once it is closed only bringing it back fails.

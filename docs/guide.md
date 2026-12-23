@@ -148,21 +148,23 @@ which a raw registration keeps until the application stops.
 
 ### Views
 
-| With `vscode`                                                                  | Here                                                                                                                              |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `window.createTreeView`, `window.registerTreeDataProvider`                     | `module.treeViews.add`, over a `BaseTreeDataProvider`                                                                             |
-| `TreeView.reveal`, `TreeView.selection`, `TreeView.visible`                    | `ManagedTreeView.reveal`, `ManagedTreeView.selection`, `ManagedTreeView.visible`, injected with the `token` of a `defineTreeView` |
-| `TreeView.title`, `TreeView.description`, `TreeView.message`, `TreeView.badge` | `ManagedTreeView.patch`                                                                                                           |
-| `window.registerWebviewViewProvider`                                           | `module.webviews.addView`                                                                                                         |
-| `window.createWebviewPanel`                                                    | `Webviews.openPanel`                                                                                                              |
-| `WebviewPanel.title`, `WebviewPanel.iconPath`                                  | `ManagedWebviewPanel.patch`                                                                                                       |
-| `WebviewPanel.active`, `WebviewPanel.visible`, `WebviewPanel.viewColumn`       | `ManagedWebviewPanel.active`, `ManagedWebviewPanel.visible`, `ManagedWebviewPanel.column`                                         |
-| `WebviewPanel.onDidChangeViewState`                                            | `ManagedWebviewPanel.onDidChangeViewState`                                                                                        |
-| `window.registerWebviewPanelSerializer`                                        | `module.webviews.restorePanel`                                                                                                    |
+| With `vscode`                                                                  | Here                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `window.createTreeView`, `window.registerTreeDataProvider`                     | `module.treeViews.add`, over a `BaseTreeDataProvider`                                                                                                   |
+| `TreeView.reveal`, `TreeView.selection`, `TreeView.visible`                    | `ManagedTreeView.reveal`, `ManagedTreeView.selection`, `ManagedTreeView.visible`, injected with the `token` of a `defineTreeView`                       |
+| `TreeView.title`, `TreeView.description`, `TreeView.message`, `TreeView.badge` | `ManagedTreeView.patch`                                                                                                                                 |
+| `window.registerWebviewViewProvider`                                           | `module.webviews.addView`                                                                                                                               |
+| `WebviewView.visible`, `WebviewView.onDidChangeVisibility`, `WebviewView.show` | `ManagedWebviewView.visible`, `ManagedWebviewView.onDidChangeVisibility`, `ManagedWebviewView.show`, injected with the `token` of a `defineWebviewView` |
+| `WebviewView.title`, `WebviewView.description`, `WebviewView.badge`            | `ManagedWebviewView.patch`                                                                                                                              |
+| `window.createWebviewPanel`                                                    | `Webviews.openPanel`                                                                                                                                    |
+| `WebviewPanel.title`, `WebviewPanel.iconPath`                                  | `ManagedWebviewPanel.patch`                                                                                                                             |
+| `WebviewPanel.active`, `WebviewPanel.visible`, `WebviewPanel.viewColumn`       | `ManagedWebviewPanel.active`, `ManagedWebviewPanel.visible`, `ManagedWebviewPanel.column`                                                               |
+| `WebviewPanel.onDidChangeViewState`                                            | `ManagedWebviewPanel.onDidChangeViewState`                                                                                                              |
+| `window.registerWebviewPanelSerializer`                                        | `module.webviews.restorePanel`                                                                                                                          |
 
-See [Views: trees and webviews](#views-trees-and-webviews),
-[Using a tree view](#using-a-tree-view) for the rows about `TreeView`, and
-[Using a panel](#using-a-panel) for the ones about `WebviewPanel`.
+See [Views: trees and webviews](#views-trees-and-webviews), and for a view or a
+panel that is there already, [Using a tree view](#using-a-tree-view),
+[Using a webview view](#using-a-webview-view) and [Using a panel](#using-a-panel).
 
 ### Language, lifecycle and the rest
 
@@ -1489,6 +1491,120 @@ nothing to check.
 
 In a test, `host.treeViews.views` holds what each view was told, and its
 `_select` and `_setVisible` act as the user.
+
+### Using a webview view
+
+Added by its `id`, a webview view is filled in when the user opens it, and that is
+all. To send to it later, to put a number on its icon or to open it, declare it
+with `defineWebviewView`, add it with its `resolve`, and inject its `token`:
+
+<!-- sample: docs/samples/webview-view.ts -->
+
+```ts
+import {
+  defineCommandContract,
+  defineModule,
+  defineWebviewView,
+  serviceToken,
+  type ManagedWebview,
+  type ManagedWebviewView,
+  type WebviewRpcSchema,
+} from '@kkdev92/vscode-ext-kit';
+
+/** What the page and the extension say to each other. */
+interface TaskSchema extends WebviewRpcSchema {
+  hostRequests: { list: { params: undefined; result: readonly string[] } };
+  hostEvents: { changed: readonly string[] };
+}
+
+export const TaskView = defineWebviewView<TaskSchema>({
+  id: 'sample.tasks',
+  enableScripts: true,
+});
+
+/** The open tasks, and the view that lists them. */
+class TaskList {
+  readonly #view: ManagedWebviewView<TaskSchema>;
+  #tasks: readonly string[] = [];
+
+  constructor(view: ManagedWebviewView<TaskSchema>) {
+    this.#view = view;
+  }
+
+  /** Fills the view in, the first time and after the user took it away. */
+  async fill(content: ManagedWebview<TaskSchema>): Promise<void> {
+    // The page asks for what there is once its script runs.
+    content.rpc.onRequest('list', () => this.#tasks);
+    await content.setHtmlFromTemplate('media/tasks.html', { cspSource: content.cspSource });
+  }
+
+  add(task: string): void {
+    this.#tasks = [...this.#tasks, task];
+    // There is nobody to tell while the view has no content, and no need to.
+    this.#view.current?.rpc.emit('changed', this.#tasks);
+    // This is kept until there is a view to show it.
+    const count = this.#tasks.length;
+    this.#view.patch({ badge: { value: count, tooltip: `${String(count)} open tasks` } });
+  }
+}
+
+const Tasks = serviceToken<TaskList>('sample.taskList');
+
+export const AddTask = defineCommandContract<readonly [task: string], void>({
+  id: 'sample.addTask',
+});
+
+export const tasksModule = defineModule('tasks', (module) => {
+  // The service that fills the view in is given that same view.
+  module.services.singleton(Tasks, {
+    inject: { view: TaskView.token },
+    create: ({ view }) => new TaskList(view),
+  });
+  module.webviews.addView(TaskView, {
+    inject: { tasks: Tasks },
+    resolve: (content, { tasks }) => tasks.fill(content),
+  });
+
+  module.commands.handle(AddTask, {
+    inject: { tasks: Tasks, view: TaskView.token },
+    execute: async (_context, [task], { tasks, view }) => {
+      tasks.add(task);
+      // Opens the view if the user has not, and leaves the focus where it is.
+      await view.show({ preserveFocus: true });
+    },
+  });
+});
+```
+
+VS Code asks for the content when the user first opens the view. When the view is
+only hidden, by another view container or a closed side bar, that content stays.
+The page is unloaded all the same, unless the declaration says
+`retainContextWhenHidden`, and loaded again when the view comes back; what is
+sent in between does not arrive. That is why the page above asks for the tasks
+itself. When the view is taken away, by the user or by its `when` clause, its
+content goes, and the next time there is a new one.
+
+What the token injects is there all along:
+
+- `current` is the content that is there now, to send to and to change, or
+  `undefined`. Read it each time you use it
+- `patch` changes the title, the description and the badge; `null` takes one
+  away. What the view was told is kept, and given to each new content. VS Code
+  shows none of it, the badge included, before the user has opened the view once
+- `show` opens the view, whether or not the user has before
+- `visible` and `onDidChangeVisibility` say whether it is on screen
+
+`resolve` is told two things about the content it fills in, in its third
+parameter, for a view that is added by its `id` too:
+
+- `state` is what the content saved with `setState` the last time. It comes from
+  the page, so check it before you use it
+- `signal` aborts when that content is taken apart. Hand it to a request whose
+  answer is of no use to anyone after that
+
+In a test, `host.webviews.views` holds what each view was told. `_reveal` opens it
+as the user does, with the saved state if there is one, `_hide` takes it away, and
+`_setVisible` hides it and brings it back.
 
 ### Using a panel
 
