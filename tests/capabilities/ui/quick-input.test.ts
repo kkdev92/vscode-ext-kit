@@ -14,6 +14,7 @@ import {
 } from '../../../src/capabilities/ui/quick-input.js';
 import { createFakeQuickInput } from '../../../src/testing/fakes/fake-quick-input.js';
 import type { PickItem } from '../../../src/capabilities/ui/quick-input.js';
+import type { FakeQuickInput } from '../../../src/testing/fakes/fake-quick-input.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -245,6 +246,18 @@ describe('pickOne / pickMany', () => {
       // fired reentrantly — and must not have turned the failure into
       // undefined.
       expect(ui.quickPicks[0]?.disposed).toBe(true);
+    });
+
+    it.each<[string, (ui: FakeQuickInput, items: Promise<never>) => Promise<unknown>]>([
+      ['pickOne', pickOne],
+      ['pickMany', pickMany],
+    ])('%s rejects when what arrives is not a list', async (_name, pick) => {
+      const ui = createFakeQuickInput();
+      // What an endpoint can answer in place of the list it was typed to return.
+      const pending = pick(ui, Promise.resolve(null as never));
+
+      await expect(pending).rejects.toThrow('A picker takes a list of items, not null.');
+      expect(ui.quickPicks[0]).toMatchObject({ visible: false, disposed: true, listenerCount: 0 });
     });
 
     it('ignores items resolving after the user already dismissed', async () => {

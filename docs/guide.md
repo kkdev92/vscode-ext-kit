@@ -1472,6 +1472,59 @@ of them is not zero, `host.inspect()` says what: the scope trees, naming the
 module, hosted service or operation that still holds an entry, plus the hosted
 services that never stopped and the operations that never settled.
 
+### Answering what a command asks
+
+A command that shows a picker waits for a person, and a test has none. Say what
+they are going to do before you run it:
+
+<!-- sample: docs/samples/testing-answers.ts -->
+
+```ts
+import { defineExtension } from '@kkdev92/vscode-ext-kit';
+import { createTestHost } from '@kkdev92/vscode-ext-kit/testing';
+
+import { Sync, uiModule } from './ui.js';
+
+export async function syncsWhatWasChosen(): Promise<void> {
+  // One module on its own. The plan of the whole extension does as well.
+  const { plan } = defineExtension({ name: 'Sample', modules: [uiModule] });
+  const host = createTestHost({ plan });
+  await host.start();
+
+  // What the user is going to do goes in first: here, the label they pick.
+  host.quickInput._respondWith('Changed only');
+  const synced = await host.application.commands.execute(Sync);
+
+  // The second time, they press Escape.
+  host.quickInput._respondWith(undefined);
+  const syncedAgain = await host.application.commands.execute(Sync);
+
+  await host.stop();
+
+  // The fakes have kept what was shown.
+  const asked = host.quickInput.quickPicks.map((pick) => pick.title);
+  const told = host.notifications.shown.map((notification) => notification.message);
+  if (!synced || syncedAgain || asked.length !== 2 || told.join() !== 'Sync finished') {
+    throw new Error('the command did not do what was asked');
+  }
+}
+```
+
+A string is the label of a row, or the text for an input box. A list of labels is
+for a picker that takes several rows, and a function chooses by anything else a
+row has, such as the `value` given to `toPickItem`. `undefined` is Escape. The
+buttons of a notification are answered the same way, by position:
+`host.notifications._respondWith(0)`.
+
+Each input takes one answer, in the order they were queued, so a wizard is one
+line per step. An input box takes the next one when its validation turns a text
+down. An answer that fits nothing makes the command reject, and the error names
+the rows there were.
+
+An input with no answer stays open, and `host.quickInput.quickPicks` and
+`host.quickInput.inputBoxes` drive it by hand: press one of its buttons, move
+the highlight, or read the validation message.
+
 ## Diagnostics
 
 The framework narrates its own lifecycle. Pass `onDiagnostic` and you get every

@@ -47,6 +47,12 @@ case.
   there: `await recent.update((current) => [path, ...current])`. It takes its turn
   among the writes to that key, so two changes at the same time both count, where
   a `get` followed by a `set` could lose one of them.
+- `host.quickInput._respondWith` queues what the user does with the next picker or
+  input box, so that a test can say it before it runs the command that asks: the
+  label of a row, the text to type, a list of labels, a function over the rows,
+  or `undefined` for Escape. An answer that no row fits makes the command reject,
+  and the error names the rows. The guide has a section on it, Answering what a
+  command asks.
 
 ### Changed
 
@@ -92,6 +98,10 @@ case.
 - `start`, `stop` and `run` of a hosted service are typed with the services the
   module lists in `uses` when the service has no `inject` of its own. They
   received them already.
+- A picker rejects when the promise for its items resolves to something that is
+  not a list, and says what it got: `QuickInput.one` and `many`, `pickOne` and
+  `pickMany`, and the picks of a wizard. The picker stayed open and busy, and the
+  call never settled.
 
 ## [7.6.0] - 2026-12-14
 

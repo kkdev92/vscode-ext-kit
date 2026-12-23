@@ -7,6 +7,7 @@
  * navigation or VS Code's validation UI. Use an Extension Host test when one of
  * those platform behaviors is the subject.
  */
+import { SEPARATOR_KIND } from '../../capabilities/ui/quick-session.js';
 import type {
   InputBoxLike,
   PlatformRegistration,
@@ -38,6 +39,80 @@ class Listeners<T> {
   get size(): number {
     return this.listeners.size;
   }
+}
+
+/**
+ * What a person does with an input, queued with {@link FakeQuickInput._respondWith}.
+ *
+ * - A string is the text typed into an input box, or the label of the row chosen
+ *   in a picker.
+ * - A list of labels is what ends up ticked in a picker that takes several rows.
+ * - A function chooses by anything else a row has: the first row it accepts, or
+ *   every such row where several can be ticked.
+ * - `undefined` is Escape.
+ */
+export type FakeQuickInputAnswer<T extends QuickPickItemLike = QuickPickItemLike> =
+  string | readonly string[] | ((row: T) => boolean) | undefined;
+
+/** Hands one answer to an input that is open. */
+type Respond = (answer: FakeQuickInputAnswer) => void;
+
+/**
+ * Runs `action` once the code that opened the input has returned. The platform
+ * reports what a person did from a later turn too, never from inside `show()`.
+ */
+const afterwards = (action: () => void): void => {
+  void Promise.resolve().then(action);
+};
+
+/** The error for an answer that the input it reached cannot take. */
+function misfit(
+  answer: FakeQuickInputAnswer,
+  input: string,
+  name: string | undefined,
+  reason: string
+): Error {
+  const shown = typeof answer === 'function' ? 'a function' : JSON.stringify(answer);
+  const which = name === undefined ? input : `${input} "${name}"`;
+  return new Error(`_respondWith(${shown}) does not fit the ${which}: ${reason}`);
+}
+
+/** The labels an error names: enough to see the mistake in, not a whole long list. */
+function quoted(labels: readonly string[]): string {
+  const first = labels.slice(0, 10).map((label) => JSON.stringify(label));
+  const others = labels.length - first.length;
+  return `${first.join(', ')}${others > 0 ? `, and ${String(others)} more` : ''}`;
+}
+
+/** The rows an answer stands for, or an error that names the ones there are. */
+function chosenRows<T extends QuickPickItemLike>(
+  quickPick: QuickPickLike<T>,
+  answer: Exclude<FakeQuickInputAnswer, undefined>
+): readonly T[] {
+  const rows = quickPick.items.filter((item) => item.kind !== SEPARATOR_KIND);
+  const refuse = (reason: string): Error =>
+    misfit(answer, 'picker', quickPick.title ?? quickPick.placeholder, reason);
+  const offered =
+    rows.length === 0 ? 'It is empty.' : `Its rows are ${quoted(rows.map((row) => row.label))}.`;
+
+  if (typeof answer === 'function') {
+    const accepted = rows.filter((row) => answer(row));
+    if (accepted.length === 0) {
+      throw refuse(`the function accepts none of its rows. ${offered}`);
+    }
+    return quickPick.canSelectMany ? accepted : accepted.slice(0, 1);
+  }
+
+  const labels = typeof answer === 'string' ? [answer] : answer;
+  if (!quickPick.canSelectMany && labels.length !== 1) {
+    throw refuse('it takes one row.');
+  }
+  const missing = labels.filter((label) => !rows.some((row) => row.label === label));
+  if (missing.length > 0) {
+    throw refuse(`it has no row ${quoted(missing)}. ${offered}`);
+  }
+  const named = rows.filter((row) => labels.includes(row.label));
+  return quickPick.canSelectMany ? named : named.slice(0, 1);
 }
 
 /** A scriptable quick pick using the managed service's hide/dispose model. */
@@ -91,6 +166,32 @@ export interface FakeQuickInput extends QuickInputCapability {
   readonly quickPicks: readonly FakeQuickPick[];
   /** Every input box created, in order, including disposed ones. */
   readonly inputBoxes: readonly FakeInputBox[];
+  /**
+   * Queues what the person does with the next input that opens, so a test can
+   * say it before it runs the command that asks. An input that is open already
+   * takes it at once.
+   *
+   * Each input takes one answer, in the order they were queued. A picker whose
+   * list is still loading waits for it first. An input box takes another when
+   * its validation turns the text down, as a person would type again. An input
+   * with no answer stays open, to be driven through {@link quickPicks} and
+   * {@link inputBoxes}.
+   *
+   * An answer that does not fit is an error where the input was opened, so the
+   * command that asked rejects with it: a label that no row has, for one. It
+   * names the rows there were.
+   *
+   * @example
+   * ```ts
+   * const ui = createFakeQuickInput();
+   * ui._respondWith('Two');
+   * const chosen = await pickOne(ui, [{ label: 'One' }, { label: 'Two' }]);
+   * expect(chosen?.label).toBe('Two');
+   * ```
+   */
+  _respondWith<T extends QuickPickItemLike = QuickPickItemLike>(
+    answer: FakeQuickInputAnswer<T>
+  ): void;
 }
 
 /**
@@ -124,11 +225,43 @@ export interface FakeQuickInput extends QuickInputCapability {
 export function createFakeQuickInput(): FakeQuickInput {
   const quickPicks: FakeQuickPick[] = [];
   const inputBoxes: FakeInputBox[] = [];
+  const answers: FakeQuickInputAnswer[] = [];
+  /** The inputs that are open with no answer yet, the last one opened last. */
+  const unanswered: Respond[] = [];
+
+  /** Gives an input the next answer, or has it wait for one. */
+  const ask = (respond: Respond): void => {
+    if (answers.length === 0) {
+      unanswered.push(respond);
+      return;
+    }
+    respond(answers.shift());
+  };
+  /** Drops the claim of an input that closed. */
+  const withdraw = (respond: Respond): void => {
+    const index = unanswered.indexOf(respond);
+    if (index !== -1) {
+      unanswered.splice(index, 1);
+    }
+  };
 
   return {
     quickPicks,
     inputBoxes,
     backButton: { iconPath: 'arrow-left', tooltip: 'Back' },
+
+    _respondWith<T extends QuickPickItemLike>(answer: FakeQuickInputAnswer<T>): void {
+      const given = answer as FakeQuickInputAnswer;
+      const open = unanswered.at(-1);
+      if (open === undefined) {
+        answers.push(given);
+        return;
+      }
+      // Withdrawn after it was taken: one that does not fit throws, and leaves
+      // the input waiting for one that does.
+      open(given);
+      withdraw(open);
+    },
 
     createQuickPick<T extends QuickPickItemLike>(): QuickPickLike<T> {
       const accept = new Listeners<void>();
@@ -143,13 +276,41 @@ export function createFakeQuickInput(): FakeQuickInput {
 
       let visible = false;
       let disposed = false;
+      let busy = false;
       let items: readonly T[] = [];
       let activeItems: readonly T[] = [];
       let selectedItems: readonly T[] = [];
+      /** An answer that arrived before the list it chooses from. */
+      let early: { readonly answer: FakeQuickInputAnswer } | undefined;
+
+      const respond: Respond = (answer) => {
+        if (answer !== undefined && busy) {
+          early = { answer };
+          return;
+        }
+        const rows = answer === undefined ? undefined : chosenRows(quickPick, answer);
+        afterwards(() => {
+          if (!visible) {
+            return;
+          }
+          if (rows === undefined) {
+            quickPick._hide();
+            return;
+          }
+          // Choosing one row means moving to it. Ticking boxes does not say
+          // where the highlight went.
+          if (!quickPick.canSelectMany) {
+            quickPick._setActive(rows);
+          }
+          quickPick._accept(rows);
+        });
+      };
 
       const fireHideIfVisible = (): void => {
         if (visible) {
           visible = false;
+          early = undefined;
+          withdraw(respond);
           hide.fire(undefined);
         }
       };
@@ -165,10 +326,20 @@ export function createFakeQuickInput(): FakeQuickInput {
         matchOnDescription: false,
         matchOnDetail: false,
         ignoreFocusOut: false,
-        busy: false,
         enabled: true,
         buttons: [],
 
+        get busy(): boolean {
+          return busy;
+        },
+        set busy(next: boolean) {
+          busy = next;
+          if (!busy && early !== undefined) {
+            const { answer } = early;
+            early = undefined;
+            respond(answer);
+          }
+        },
         get items(): readonly T[] {
           return items;
         },
@@ -218,8 +389,9 @@ export function createFakeQuickInput(): FakeQuickInput {
         onDidTriggerItemButton: (listener) => triggerItemButton.add(listener),
 
         show(): void {
-          if (!disposed) {
+          if (!disposed && !visible) {
             visible = true;
+            ask(respond);
           }
         },
         hide(): void {
@@ -273,10 +445,33 @@ export function createFakeQuickInput(): FakeQuickInput {
 
       let visible = false;
       let disposed = false;
+      let validationMessage: InputBoxLike['validationMessage'];
+      /** Whether a queued text was entered and the box has not reacted to it yet. */
+      let entered = false;
+
+      const respond: Respond = (answer) => {
+        if (answer !== undefined && typeof answer !== 'string') {
+          throw misfit(answer, 'input box', inputBox.title ?? inputBox.prompt, 'it takes a text.');
+        }
+        afterwards(() => {
+          if (!visible) {
+            return;
+          }
+          if (answer === undefined) {
+            inputBox._hide();
+            return;
+          }
+          inputBox._type(answer);
+          entered = true;
+          inputBox._accept();
+        });
+      };
 
       const fireHideIfVisible = (): void => {
         if (visible) {
           visible = false;
+          entered = false;
+          withdraw(respond);
           hide.fire(undefined);
         }
       };
@@ -289,12 +484,23 @@ export function createFakeQuickInput(): FakeQuickInput {
         placeholder: undefined,
         password: false,
         value: '',
-        validationMessage: undefined,
         ignoreFocusOut: false,
         busy: false,
         enabled: true,
         buttons: [],
 
+        get validationMessage(): InputBoxLike['validationMessage'] {
+          return validationMessage;
+        },
+        set validationMessage(next: InputBoxLike['validationMessage']) {
+          validationMessage = next;
+          if (visible && entered && next !== undefined && next !== '') {
+            entered = false;
+            afterwards(() => {
+              ask(respond);
+            });
+          }
+        },
         get visible(): boolean {
           return visible;
         },
@@ -311,8 +517,9 @@ export function createFakeQuickInput(): FakeQuickInput {
         onDidTriggerButton: (listener) => triggerButton.add(listener),
 
         show(): void {
-          if (!disposed) {
+          if (!disposed && !visible) {
             visible = true;
+            ask(respond);
           }
         },
         hide(): void {

@@ -128,11 +128,19 @@ export function onPickAccepted<T extends QuickPickItemLike, R>(
  * The platform reads `picked` only in its one-call picker. A picker built
  * piece by piece takes its initial ticks through `selectedItems`, which keeps
  * only items already in the list, hence the order.
+ *
+ * Throws for something that is not a list, which an endpoint can answer in
+ * place of one. The platform would throw as well, and say that it cannot read
+ * a property of `undefined`.
  */
 function fillPicker<T extends QuickPickItemLike>(
   quickPick: QuickPickLike<T>,
   items: readonly T[]
 ): void {
+  const given: unknown = items;
+  if (!Array.isArray(given)) {
+    throw new TypeError(`A picker takes a list of items, not ${String(given)}.`);
+  }
   quickPick.items = items;
   if (!quickPick.canSelectMany) {
     return;
@@ -149,7 +157,8 @@ function fillPicker<T extends QuickPickItemLike>(
  * A list that is already here is assigned before `show()`, so it never flashes
  * empty and never raises the busy indicator. A list that is still on its way
  * opens the picker busy and fills it when it arrives, unless the interaction
- * has ended by then; if it never arrives, `fail` receives the reason.
+ * has ended by then; if it never arrives, or turns out to be no list, `fail`
+ * receives the reason.
  */
 export function showPickItems<T extends QuickPickItemLike>(
   quickPick: QuickPickLike<T>,
@@ -165,13 +174,15 @@ export function showPickItems<T extends QuickPickItemLike>(
 
   quickPick.busy = true;
   quickPick.show();
-  items.then((resolved) => {
-    if (session.settled) {
-      return;
-    }
-    fillPicker(quickPick, resolved);
-    quickPick.busy = false;
-  }, fail);
+  items
+    .then((resolved) => {
+      if (session.settled) {
+        return;
+      }
+      fillPicker(quickPick, resolved);
+      quickPick.busy = false;
+    })
+    .then(undefined, fail);
 }
 
 /**
