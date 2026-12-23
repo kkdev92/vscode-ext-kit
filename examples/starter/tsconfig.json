@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    // Imports resolve the way a bundler resolves them. "Node16" and "Node18"
+    // do not work here: under them, a file that becomes CommonJS cannot import
+    // an ES module, which is what the kit is (TS1479).
+    "module": "Preserve",
+    "target": "ES2023",
+    // Without "DOM", which would let `document` and `window` compile.
+    "lib": ["ES2023"],
+    // "node" also has what the kit's types name and ES2023 lacks: `AbortSignal`
+    // and `Symbol.dispose`. With "skipLibCheck" it is no error to be without
+    // them, and `context.signal` turns into `any`.
+    "types": ["node", "vscode"],
+    "strict": true,
+    "skipLibCheck": true,
+    // This only checks. esbuild.mjs writes dist/.
+    "noEmit": true
+  },
+  "include": ["src", "tests", "vitest.config.mts"]
+}

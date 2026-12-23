@@ -1,0 +1,6 @@
+# The .vsix holds what is named after a "!", and package.json.
+**
+!dist/extension.js
+!README.md
+!CHANGELOG.md
+!LICENSE

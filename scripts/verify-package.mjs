@@ -12,6 +12,9 @@
  *    fails with ERR_PACKAGE_PATH_NOT_EXPORTED. Documenting "ESM only" is a
  *    claim; this is the test that keeps it from quietly becoming half-true.
  *
+ * Then `examples/starter` is copied out and run against the same package
+ * (`starter-project.mjs`): a project meant to be copied is a claim too.
+ *
  * The consumer gets a stub `vscode` module, because the real one is injected by
  * the extension host and does not exist on npm. The stub is a recursive Proxy,
  * so any module-scope `vscode.Foo.Bar` the kit touches while loading resolves to
@@ -37,6 +40,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { inspectPackedFiles } from './package-contents.mjs';
+import { checkStarter } from './starter-project.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -361,6 +365,15 @@ export const app = defineExtension({ name: 'consumer', modules: [greeting] });
         : `the CLI failed to diff the consumer manifest:\n${error.stderr ?? error.message}`
     );
   }
+
+  // 7. The starter project, copied out of the repository as a reader would.
+  checkStarter({
+    root: ROOT,
+    installed: join(consumer, 'node_modules', ...packageName.split('/')),
+    to: join(work, 'starter'),
+    run,
+    note,
+  });
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

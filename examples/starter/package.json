@@ -1,0 +1,85 @@
+{
+  "name": "notes",
+  "displayName": "Notes",
+  "description": "A list of short notes in the Explorer.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "your-publisher",
+  "engines": {
+    "vscode": "^1.146.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "notes.add",
+        "title": "Add Note",
+        "category": "Notes",
+        "icon": "$(add)"
+      },
+      {
+        "command": "notes.remove",
+        "title": "Remove Note",
+        "category": "Notes",
+        "icon": "$(trash)"
+      }
+    ],
+    "configuration": {
+      "title": "Notes",
+      "properties": {
+        "notes.confirmRemove": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask before a note is removed."
+        }
+      }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "notes.list",
+          "name": "Notes"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "notes.list",
+        "contents": "There are no notes yet.\n[Add Note](command:notes.add)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "notes.add",
+          "when": "view == notes.list",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "notes.remove",
+          "when": "view == notes.list",
+          "group": "inline"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "check-types": "tsc",
+    "compile": "npm run check-types && node esbuild.mjs",
+    "test": "vitest run",
+    "vscode:prepublish": "npm run check-types && node esbuild.mjs --production"
+  },
+  "devDependencies": {
+    "@kkdev92/vscode-ext-kit": "^7.6.0",
+    "@types/node": "^24.19.5",
+    "@types/vscode": "~1.146.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.2"
+  }
+}
