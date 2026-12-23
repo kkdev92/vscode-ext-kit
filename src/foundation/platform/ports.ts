@@ -720,13 +720,17 @@ export interface AccessibilityInformationLike {
  */
 export type TooltipLike = string | { readonly value: string };
 
-/** Fields a status bar item renders. `undefined` means "leave unchanged". */
+/**
+ * Fields a status bar item renders. `undefined` means "leave unchanged", and
+ * `null` takes a field away.
+ */
 export interface StatusBarItemFields {
   readonly text?: string | undefined;
-  readonly tooltip?: TooltipLike | undefined;
-  readonly command?: string | CommandLinkLike | undefined;
-  readonly backgroundColor?: 'warning' | 'error' | undefined;
-  readonly accessibilityInformation?: AccessibilityInformationLike | undefined;
+  readonly name?: string | null | undefined;
+  readonly tooltip?: TooltipLike | null | undefined;
+  readonly command?: string | CommandLinkLike | null | undefined;
+  readonly backgroundColor?: 'warning' | 'error' | null | undefined;
+  readonly accessibilityInformation?: AccessibilityInformationLike | null | undefined;
 }
 
 /** One native status bar item. The creator owns it until `dispose`. */
@@ -758,15 +762,18 @@ export interface LanguageFilterLike {
 export type LanguageSelectorLike =
   string | LanguageFilterLike | readonly (string | LanguageFilterLike)[];
 
-/** Fields a language status item renders. `undefined` means "leave unchanged". */
+/**
+ * Fields a language status item renders. `undefined` means "leave unchanged",
+ * and `null` takes a field away.
+ */
 export interface LanguageStatusItemFields {
   readonly name?: string | undefined;
   readonly text?: string | undefined;
-  readonly detail?: string | undefined;
-  readonly command?: CommandLinkLike | undefined;
+  readonly detail?: string | null | undefined;
+  readonly command?: CommandLinkLike | null | undefined;
   readonly severity?: 'info' | 'warn' | 'error' | undefined;
   readonly busy?: boolean | undefined;
-  readonly accessibilityInformation?: AccessibilityInformationLike | undefined;
+  readonly accessibilityInformation?: AccessibilityInformationLike | null | undefined;
 }
 
 /** One native language status item. The creator owns it until `dispose`. */

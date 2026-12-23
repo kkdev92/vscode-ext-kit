@@ -32,6 +32,7 @@ describe('createManagedStatusBarItem', () => {
   it('applies the initial options and shows by default', () => {
     const { item } = make({
       text: '$(cloud) Idle',
+      name: 'Project sync',
       tooltip: 'Sync state',
       command: 'sample.sync',
       backgroundColor: 'warning',
@@ -40,6 +41,7 @@ describe('createManagedStatusBarItem', () => {
 
     expect(item).toMatchObject({
       text: '$(cloud) Idle',
+      name: 'Project sync',
       tooltip: 'Sync state',
       command: 'sample.sync',
       backgroundColor: 'warning',
@@ -70,6 +72,31 @@ describe('createManagedStatusBarItem', () => {
     const { managed, item } = make({ text: 'a' });
     managed.set({ text: 'b', command: 'cmd', backgroundColor: 'error' });
     expect(item).toMatchObject({ text: 'b', command: 'cmd', backgroundColor: 'error' });
+  });
+
+  // An item that said something failed has to be able to say that it is over.
+  it('set takes away what is null, and leaves what it is not given alone', () => {
+    const { managed, item } = make({
+      text: '$(error) 2 failed',
+      name: 'Tests',
+      tooltip: 'See the log',
+      command: 'sample.showLog',
+      backgroundColor: 'error',
+      accessibilityInformation: { label: 'Two tests failed' },
+    });
+
+    managed.set({ backgroundColor: null, tooltip: undefined });
+    expect(item).toMatchObject({ text: '$(error) 2 failed', tooltip: 'See the log' });
+    expect(item.backgroundColor).toBeUndefined();
+
+    managed.set({ name: null, tooltip: null, command: null, accessibilityInformation: null });
+    expect(item).toMatchObject({
+      text: '$(error) 2 failed',
+      name: undefined,
+      tooltip: undefined,
+      command: undefined,
+      accessibilityInformation: undefined,
+    });
   });
 
   it('shows a spinner that strips a leading codicon, and restores on hide', () => {

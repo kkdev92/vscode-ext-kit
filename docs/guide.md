@@ -84,7 +84,9 @@ sets a context key with the last.
 | `window.withProgress`                                                                   | `context.progress.run`, `context.progress.steps`                                                             |
 | `window.setStatusBarMessage`                                                            | `StatusBar.flash`                                                                                            |
 | `window.createStatusBarItem`                                                            | `module.statusBar.add`, for a `defineStatusBarItem`                                                          |
+| `StatusBarItem.text`, `StatusBarItem.tooltip`, `StatusBarItem.backgroundColor`          | `ManagedStatusBarItem.update`, `ManagedStatusBarItem.set`, injected with the `token` of the definition       |
 | `languages.createLanguageStatusItem`                                                    | `module.languageStatus.add`, for a `defineLanguageStatusItem`                                                |
+| `LanguageStatusItem.text`, `LanguageStatusItem.detail`, `LanguageStatusItem.severity`   | `ManagedLanguageStatusItem.update`, likewise                                                                 |
 | `window.createOutputChannel`, for the extension's log                                   | `context.logger` in a handler, `Log` in a service                                                            |
 
 See [UI](#ui). The options of `QuickInput.one` and `QuickInput.many` carry what
@@ -1211,6 +1213,13 @@ export const uiModule = defineModule('ui', (module) => {
 Declared UI (status bar, language status, tree views) is created eagerly at
 activation, so it is visible without anything having to inject it first, and the
 view is disposed before the provider it renders.
+
+`set` changes the parts of a status bar item it is given and leaves the others as
+they are. A part that no longer applies is taken away with `null`:
+`status.set({ text: '$(check) Passed', backgroundColor: null })` ends what
+`backgroundColor: 'error'` began. The `update` of a language status item reads its
+second argument the same way. When an extension has more than one status bar item,
+give each a `name`; it is what tells them apart in the menu where users hide them.
 
 VS Code answers a notification when it is closed. One that has left the corner of
 the window is still open in the notification center, so a command that awaits it

@@ -41,6 +41,7 @@ const CONVENTIONS: Readonly<Record<string, string>> = {
   panel: `import('${KIT}').ManagedWebviewPanel`,
   plan: `import('${KIT}').ApplicationPlan`,
   sidebar: `import('${KIT}').ManagedWebviewView`,
+  status: `import('${KIT}').ManagedStatusBarItem`,
   view: `import('${KIT}').ManagedWebview`,
   webviews: `import('${KIT}').WebviewService`,
   workspace: `import('${KIT}').WorkspaceService`,

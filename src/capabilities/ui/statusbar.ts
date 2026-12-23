@@ -13,6 +13,11 @@ import type {
 export interface StatusBarItemOptions {
   /** Display text. Supports `$(icon-name)` codicon syntax. */
   readonly text: string;
+  /**
+   * What the item is called in the menu users hide and show items with
+   * (default: the extension's name). Worth giving as soon as there are two.
+   */
+  readonly name?: string;
   /** Command to execute on click. */
   readonly command?: string | CommandLinkLike;
   /** Tooltip text. */
@@ -27,6 +32,28 @@ export interface StatusBarItemOptions {
   readonly accessibilityInformation?: AccessibilityInformationLike;
   /** Creation-time visibility (default: `true`). */
   readonly visible?: boolean;
+}
+
+/**
+ * What {@link ManagedStatusBarItem.set} changes. A field left out stays as it is;
+ * `null` takes it away.
+ *
+ * `alignment`, `priority` and `visible` are read when the item is created, and
+ * ignored here.
+ */
+export interface StatusBarItemUpdate extends Partial<
+  Pick<StatusBarItemOptions, 'text' | 'alignment' | 'priority' | 'visible'>
+> {
+  /** What the item is called in the menu; `null` goes back to the extension's name. */
+  readonly name?: string | null | undefined;
+  /** Command to execute on click; `null` leaves nothing to click. */
+  readonly command?: string | CommandLinkLike | null | undefined;
+  /** Tooltip text. */
+  readonly tooltip?: TooltipLike | null | undefined;
+  /** Background color (`'warning'` or `'error'`); `null` goes back to that of the bar. */
+  readonly backgroundColor?: 'warning' | 'error' | null | undefined;
+  /** Accessibility information; `null` goes back to the text. */
+  readonly accessibilityInformation?: AccessibilityInformationLike | null | undefined;
 }
 
 /**
@@ -45,14 +72,21 @@ export interface ManagedStatusBarItem {
   update(text: string, tooltip?: string): void;
 
   /**
-   * Sets mutable presentation properties at once: text, tooltip, command,
-   * background color, and accessibility information. `alignment`, `priority`,
-   * and `visible` are creation-time options; use {@link show}/{@link hide} for
-   * visibility.
+   * Changes several properties at once: text, name, tooltip, command, background
+   * color, and accessibility information. A property left out stays as it is, so
+   * one that no longer applies has to be taken away with `null`. `alignment`,
+   * `priority`, and `visible` are creation-time options; use
+   * {@link show}/{@link hide} for visibility.
    *
    * @param options - Properties to update
+   *
+   * @example
+   * ```ts
+   * status.set({ text: '$(error) 2 failed', backgroundColor: 'error', tooltip: 'See the log' });
+   * status.set({ text: '$(check) Passed', backgroundColor: null, tooltip: null });
+   * ```
    */
-  set(options: Partial<StatusBarItemOptions>): void;
+  set(options: StatusBarItemUpdate): void;
 
   /** Shows the status bar item. */
   show(): void;
@@ -171,7 +205,7 @@ export function createManagedStatusBarItem(
       }
     },
 
-    set(patch: Partial<StatusBarItemOptions>): void {
+    set(patch: StatusBarItemUpdate): void {
       if (disposed) {
         return;
       }
@@ -276,11 +310,12 @@ export function createManagedStatusBarItem(
  * `render()` owns it exclusively so spinner state never gets clobbered by a
  * plain option assignment.
  */
-function applyOptions(handle: StatusBarItemHandle, options: Partial<StatusBarItemOptions>): void {
+function applyOptions(handle: StatusBarItemHandle, options: StatusBarItemUpdate): void {
   // Alignment and priority belong to capability.createItem(), and visibility
   // is controlled through show()/hide(). Only platform-mutable presentation
   // fields are patched here.
   handle.patch({
+    ...(options.name === undefined ? {} : { name: options.name }),
     ...(options.tooltip === undefined ? {} : { tooltip: options.tooltip }),
     ...(options.command === undefined ? {} : { command: options.command }),
     ...(options.backgroundColor === undefined ? {} : { backgroundColor: options.backgroundColor }),

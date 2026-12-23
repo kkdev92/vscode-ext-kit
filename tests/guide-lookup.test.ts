@@ -102,6 +102,13 @@ async function unresolved(entries: readonly string[]): Promise<string[]> {
 
   const View = kit.defineTreeView({ id: 'lookup.view' });
   const Page = kit.defineWebviewView({ id: 'lookup.page' });
+  const Status = kit.defineStatusBarItem({ id: 'lookup.status', text: 'Lookup' });
+  const Language = kit.defineLanguageStatusItem({
+    id: 'lookup.language',
+    selector: 'plaintext',
+    name: 'Lookup',
+    text: 'Lookup',
+  });
 
   const lookup = kit.defineModule('lookup', (module): undefined => {
     for (const entry of entries) {
@@ -113,12 +120,16 @@ async function unresolved(entries: readonly string[]): Promise<string[]> {
     module.settings.add(Settings);
     module.treeViews.add(View, { provider: () => new kit.SimpleTreeDataProvider() });
     module.webviews.addView(Page, { resolve: () => undefined });
+    module.statusBar.add(Status);
+    module.languageStatus.add(Language);
     module.commands.handle(Run, {
       inject: {
         ...Object.fromEntries(frameworkTokens),
         SettingsAccessor: Settings.token,
         ManagedTreeView: View.token,
         ManagedWebviewView: Page.token,
+        ManagedStatusBarItem: Status.token,
+        ManagedLanguageStatusItem: Language.token,
       },
       execute: (context, _args, services) => {
         // What a listener for the settings group is handed when it changes.
