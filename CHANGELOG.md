@@ -53,6 +53,11 @@ case.
   or `undefined` for Escape. An answer that no row fits makes the command reject,
   and the error names the rows. The guide has a section on it, Answering what a
   command asks.
+- `examples/starter` is an extension to copy and start from: a small one that
+  runs as it is, with its types, its tests, its bundle and F5 set up. CI runs its
+  tests and its bundle against the packed package. For an extension that exists
+  already, the README has a new section, Project Setup, with the four settings
+  that decide whether it builds, loads and can be tested.
 
 ### Changed
 

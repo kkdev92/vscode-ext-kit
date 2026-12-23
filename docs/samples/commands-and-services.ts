@@ -5,8 +5,9 @@ import {
   type OperationContext,
 } from '@kkdev92/vscode-ext-kit';
 
-// A service is an interface plus a token. The token carries the type, so
-// injection sites need no casts and a missing registration is a compile error.
+// A service is an interface plus a token. The token carries the type, so a
+// handler that injects it needs no cast. A token that nothing registers is an
+// error as soon as the extension is imported, before any of it runs.
 interface ProjectIndex {
   count(): number;
   rebuild(signal: AbortSignal): Promise<number>;

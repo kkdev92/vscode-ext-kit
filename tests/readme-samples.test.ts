@@ -12,10 +12,11 @@ import { describe, expect, it } from 'vitest';
  * had most reason to trust.
  *
  * Every fenced `ts` block in the pages below is preceded by a marker naming its
- * source file under docs/samples/, and `tsc -p tsconfig.samples.json` (part of
- * `npm run typecheck`) compiles those files with the compiler options the README
- * tells consumers to use. This test is the third link: the text on the page is
- * byte-for-byte the text that compiled.
+ * source file. Most are under docs/samples/, and `tsc -p tsconfig.samples.json`
+ * (part of `npm run typecheck`) compiles those with the compiler options the
+ * README tells consumers to use. A marker can also name a file of
+ * examples/starter, which `npm run verify:package` compiles and runs. This test
+ * is the third link: the text on the page is byte-for-byte the text that compiled.
  *
  * When adding or removing a runnable example, add/remove its `docs/samples`
  * source and its marker in the same change. Prose-only snippets that cannot be
@@ -24,6 +25,7 @@ import { describe, expect, it } from 'vitest';
  */
 const PAGES = ['README.md', join('docs', 'guide.md'), join('docs', 'migration-from-2x.md')];
 const SAMPLES = join('docs', 'samples');
+const STARTER = 'examples/starter/';
 // `\n+` because Prettier puts a blank line between an HTML comment and the
 // fence after it. Requiring exactly one newline made `npm run format` break
 // this suite, which is a bad trade: the check is about the code being current,
@@ -44,7 +46,9 @@ describe('documented samples', () => {
       .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
       .map((entry) => `docs/samples/${entry.name}`)
       .sort();
-    const referenced = [...new Set(embedded.map((block) => block.path))].sort();
+    const referenced = [...new Set(embedded.map((block) => block.path))]
+      .filter((path) => !path.startsWith(STARTER))
+      .sort();
 
     // Both directions: an unreferenced sample stops being checked by anything a
     // reader sees, and a marker pointing nowhere is a broken promise.

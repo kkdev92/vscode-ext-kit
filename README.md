@@ -30,6 +30,7 @@ Before reporting a problem or working on this project, read the [project guide](
 
 - [Features](#features)
 - [Installation](#installation)
+- [Project Setup](#project-setup)
 - [Quick Start](#quick-start)
 - [Why vscode-ext-kit](#why-vscode-ext-kit)
 - [Usage](#usage)
@@ -84,6 +85,29 @@ the root imports `vscode` and a webview bundle cannot.
 
 ---
 
+## Project Setup
+
+**A new extension.** Copy
+[`examples/starter`](https://github.com/kkdev92/vscode-ext-kit/tree/main/examples/starter).
+It is a small extension that runs as it is, with its types, its tests, its bundle
+and F5 set up.
+
+**An extension you already have.** Four settings decide whether it builds, loads
+and can be tested:
+
+| Where               | What                                                                                                                   | Without it                                                                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tsconfig.json`     | `"module": "Preserve"`, or `Node20`, `NodeNext`, or `ESNext` with `"moduleResolution": "bundler"`                      | TS1479: under `Node16` and `Node18`, a file that becomes CommonJS cannot import an ES module                                                      |
+| `tsconfig.json`     | `"node"` in `types`, from `@types/node` — or `ESNext.Disposable` and one of `DOM` and `WebWorker` in `lib`             | TS2304 and TS2550: the public types name `AbortSignal` and `Symbol.dispose`. With `skipLibCheck` there is no error, and `context.signal` is `any` |
+| the bundler         | one CommonJS file with this package in it and `vscode` left out: `format: 'cjs'` and `external: ['vscode']` in esbuild | `No "exports" main defined in …` as VS Code activates the extension: the package is ESM only                                                      |
+| `vitest.config.mts` | `vscodeExtKitVitestConfig`, merged into your own configuration                                                         | `Cannot find package 'vscode'`: it exists only inside VS Code, and this package imports it as you do                                              |
+
+The starter has all four written out, and CI runs its tests and its bundle
+against the packed package. The guide goes on from the last one, under
+[Testing](docs/guide.md#testing).
+
+---
+
 ## Quick Start
 
 Two files. The first is your `extension.ts`:
@@ -125,8 +149,9 @@ import {
   type OperationContext,
 } from '@kkdev92/vscode-ext-kit';
 
-// A service is an interface plus a token. The token carries the type, so
-// injection sites need no casts and a missing registration is a compile error.
+// A service is an interface plus a token. The token carries the type, so a
+// handler that injects it needs no cast. A token that nothing registers is an
+// error as soon as the extension is imported, before any of it runs.
 interface ProjectIndex {
   count(): number;
   rebuild(signal: AbortSignal): Promise<number>;
@@ -434,14 +459,14 @@ Host, the manifest check and an Extension Host lane.
 
 ## Platform Requirements
 
-|                  |                                                                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| VS Code          | `^1.146.0` — your extension's `engines.vscode` must be at least this; CI tests stable                                                 |
-| Extension hosts  | desktop and web, both covered by CI                                                                                                   |
-| Node (to build)  | `>=22.12.0`                                                                                                                           |
-| Module format    | **ESM only** — `require()` of any subpath fails by design; bundle as extensions normally do                                           |
-| TypeScript `lib` | `ESNext.Disposable` (the public types name `Symbol.dispose`) and one of `DOM` / `WebWorker` / `@types/node` (they name `AbortSignal`) |
-| TypeScript       | 6.0.x is what this repo builds with; 7.x compiles the package in a non-blocking CI lane                                               |
+|                  |                                                                                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VS Code          | `^1.146.0` — your extension's `engines.vscode` must be at least this; CI tests stable                                                               |
+| Extension hosts  | desktop and web, both covered by CI                                                                                                                 |
+| Node (to build)  | `>=22.12.0`                                                                                                                                         |
+| Module format    | **ESM only** — `require()` of any subpath fails by design; bundle as extensions normally do                                                         |
+| TypeScript types | `@types/node` — or, in `lib`, `ESNext.Disposable` (the public types name `Symbol.dispose`) and one of `DOM` / `WebWorker` (they name `AbortSignal`) |
+| TypeScript       | 6.0.x is what this repo builds with; 7.x compiles the package in a non-blocking CI lane                                                             |
 
 The floor and `@types/vscode` always name the same version: `vsce` refuses to
 package an extension whose `@types/vscode` outruns its `engines.vscode`, and
@@ -456,19 +481,21 @@ pass `engines: true` to `assertManifestMatches` and a test fails until you have
 raised it. VS Code updates itself, and CI runs both extension hosts against the
 current stable on every change and once a week, so treat the floor as a
 declaration rather than a tested target.
-`scripts/verify-package.mjs` checks the `lib` requirements against the packed
-`.d.ts` files on every CI run, so that row is verified rather than remembered.
+`scripts/verify-package.mjs` checks both ways to have those types against the
+packed `.d.ts` files on every CI run, so that row is verified rather than
+remembered.
 
 ---
 
 ## Troubleshooting
 
-- **`ERR_REQUIRE_ESM` or `require() of ES Module`**: the package is ESM only, by design; bundle your extension with esbuild/webpack/rollup, which is what VS Code extensions normally do anyway
-- **`Symbol.dispose` or `AbortSignal` is not defined in the types**: add `ESNext.Disposable` and one of `DOM` / `WebWorker` / `@types/node` to `lib` — see [Platform Requirements](#platform-requirements)
+- **TS1479 where you import this package**: `module` is `Node16` or `Node18` in your `tsconfig.json` — see [Project Setup](#project-setup)
+- **`No "exports" main defined in …`, `ERR_PACKAGE_PATH_NOT_EXPORTED` or `ERR_REQUIRE_ESM`**: the package is ESM only, by design; bundle your extension with esbuild/webpack/rollup, which is what VS Code extensions normally do anyway
+- **`Symbol.dispose` or `AbortSignal` is not defined in the types**: add `@types/node`, with `"node"` in `types` — see [Project Setup](#project-setup) for the way without it
 - **An error at import time, before anything ran**: that is preflight, and it is working; the message names the duplicate id, the missing service or the cycle, and `problems` on the error carries each one as a code a script can act on
 - **A command is greyed out in the Command Palette**: that is `enablement` / `commandPalette` `when` in your `package.json`, not something this package controls
 - **A text editor command's result is `undefined`**: VS Code runs those handlers fire-and-forget and discards what they return; use `module.commands.handle` with `Editors.active` when the caller needs the result
-- **`vscode` cannot be resolved in tests**: point Vitest's `resolve.alias` at `@kkdev92/vscode-ext-kit/testing/vitest`, or merge `vscodeExtKitVitestConfig`
+- **`Cannot find package 'vscode'` in tests**: merge `vscodeExtKitVitestConfig` into your Vitest configuration — see [Testing](docs/guide.md#testing) in the guide. Mocking `vscode` in the test file does not reach this package
 
 ---
 
