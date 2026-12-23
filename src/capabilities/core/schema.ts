@@ -80,6 +80,19 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
 export type Infer<S extends StandardSchemaV1> =
   S extends StandardSchemaV1<unknown, infer Output> ? Output : never;
 
+/**
+ * What {@link s.tuple} gives for a list of schemas: one position each, of which
+ * those at the end that accept `undefined` may be left out.
+ */
+export type InferTuple<Items extends readonly StandardSchemaV1[]> = Items extends readonly [
+  ...infer Head extends readonly StandardSchemaV1[],
+  infer Last extends StandardSchemaV1,
+]
+  ? undefined extends Infer<Last>
+    ? readonly [...InferTuple<Head>, Infer<Last>?]
+    : { readonly [K in keyof Items]: Infer<Items[K]> }
+  : { readonly [K in keyof Items]: Infer<Items[K]> };
+
 const VENDOR = 'vscode-ext-kit';
 
 function pass<Output>(value: Output): SchemaResult<Output> {
@@ -170,9 +183,10 @@ export interface NumberOptions {
  * Schema implementation through {@link StandardSchemaV1} when more expressive
  * validation or transformation is needed.
  *
- * Composite builders stop at the first issue and prefix its path. `object`
- * projects the declared shape and does not copy unknown properties. These are
- * intentionally small defaults, not a replacement for a full schema library.
+ * Composite builders stop at the first issue and prefix its path. `object` and
+ * `tuple` project the declared shape: they do not copy unknown properties, or
+ * items after the last position. These are intentionally small defaults, not a
+ * replacement for a full schema library.
  *
  * @example
  * ```ts
@@ -252,6 +266,50 @@ export const s = {
         output.push(result.value);
       }
       return pass(output);
+    });
+  },
+
+  /**
+   * An array with a schema for each position, which is what the arguments of a
+   * command are.
+   *
+   * A position at the end may be missing when its schema accepts `undefined`.
+   * Items after the last one are left out, because VS Code can pass a command
+   * more than it declares: the Explorer's menu adds everything that is selected.
+   *
+   * @example
+   * ```ts
+   * const OpenAt = defineCommandContract(
+   *   { id: 'sample.openAt' },
+   *   { args: s.tuple([s.string(), s.optional(s.number({ integer: true, min: 1 }))]) }
+   * );
+   * // Its arguments are typed as readonly [string, (number | undefined)?].
+   * ```
+   */
+  tuple<const Items extends readonly StandardSchemaV1[]>(
+    items: Items
+  ): StandardSchemaV1<unknown, InferTuple<Items>> {
+    return make((value) => {
+      if (!Array.isArray(value)) {
+        return fail('must be an array');
+      }
+      const source = value as readonly unknown[];
+      const output: unknown[] = [];
+      for (const [index, item] of items.entries()) {
+        const result = validateSchema(item, source[index]);
+        if ('issues' in result) {
+          const issue = result.issues[0];
+          return fail(issue?.message ?? 'invalid item', [index, ...(issue?.path ?? [])]);
+        }
+        output.push(result.value);
+      }
+      // A position that was missing stays missing, unless its schema put a value
+      // there. Written out as `undefined` it would come back from storage as
+      // `null`, which the same schema may refuse.
+      while (output.length > source.length && output.at(-1) === undefined) {
+        output.pop();
+      }
+      return pass(output as unknown as InferTuple<Items>);
     });
   },
 

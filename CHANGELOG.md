@@ -37,6 +37,11 @@ case.
   that awaits one is still running while the message sits in the notification
   center. The call returns nothing, and a failure to show the message is logged.
   Buttons with it are a type error.
+- `s.tuple` is a schema for the arguments of a command, with one schema for each:
+  `defineCommandContract({ id }, { args: s.tuple([s.string()]) })`. The contract
+  takes its argument types from it, and what follows the last one is dropped, as
+  a menu can pass more than a command declares. The guide has a section on it,
+  Command arguments.
 
 ### Changed
 

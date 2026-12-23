@@ -347,6 +347,7 @@ export type { Result } from './capabilities/core/result.js';
 export { s, validateSchema } from './capabilities/core/schema.js';
 export type {
   Infer,
+  InferTuple,
   NumberOptions,
   SchemaIssue,
   SchemaResult,

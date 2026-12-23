@@ -35,6 +35,7 @@ same code runs in a test and in the editor.
 - [Hosted services and file watchers](#hosted-services-and-file-watchers)
 - [Workspace folders](#workspace-folders)
 - [Clipboard](#clipboard)
+- [Command arguments](#command-arguments)
 - [Text editor commands](#text-editor-commands)
 - [Documents](#documents)
 - [Editor and document events](#editor-and-document-events)
@@ -65,8 +66,10 @@ package exports.
 | the `setContext` command             | `Commands.execute`                                                                 |
 
 The [quick start](https://github.com/kkdev92/vscode-ext-kit#quick-start)
-declares a contract and handles it. [Text editor commands](#text-editor-commands)
-has the second row, and [UI](#ui) sets a context key with the last.
+declares a contract and handles it, and [Command arguments](#command-arguments)
+checks what a keybinding or a menu passes to one.
+[Text editor commands](#text-editor-commands) has the second row, and [UI](#ui)
+sets a context key with the last.
 
 ### Messages, input and progress
 
@@ -839,6 +842,52 @@ with it unless the handler catches it. In a test, `host.clipboard.writes` lists
 what the application wrote, `host.clipboard._set(text)` puts text there the way
 another application would, and `host.clipboard._failNext(error)` fails the next
 read or write.
+
+## Command arguments
+
+TypeScript checks the arguments when your own code invokes a contract. A
+keybinding, a menu and another extension pass whatever they have, and it reaches
+the handler as it is. A contract with `args` has it checked first.
+
+<!-- sample: docs/samples/command-arguments.ts -->
+
+```ts
+import { defineCommandContract, defineModule, s } from '@kkdev92/vscode-ext-kit';
+
+// The palette passes nothing. A keybinding passes what the user wrote as its
+// `args` in keybindings.json, which can be anything. The contract takes its
+// argument types from the schema, so there is nothing to write twice.
+export const InsertText = defineCommandContract(
+  { id: 'sample.insertText' },
+  { args: s.tuple([s.optional(s.object({ text: s.string({ minLength: 1 }) }))]) }
+);
+
+export const insertModule = defineModule('insert', (module): undefined => {
+  module.commands.handle(InsertText, async (context, [options]) => {
+    // Checked before this runs: `options` is absent, or has a text in it.
+    const text =
+      options?.text ?? (await context.ask.text({ prompt: context.l10n.t('Text to insert') }));
+    if (text !== undefined) {
+      await context.editors.active?.insertAtCursor(text);
+    }
+  });
+
+  return undefined;
+});
+```
+
+`s.tuple` takes one schema per argument. An argument at the end whose schema
+accepts `undefined` may be left out, by a typed caller as well. What follows the
+last one is dropped, because a menu can pass more than a command declares: the
+Explorer's passes the resource that was clicked and then everything that is
+selected.
+
+When the check fails the handler does not run, and the caller gets a
+`ValidationError`. Its message is all that a keybinding shows, so it says which
+argument and why: `Invalid arguments for "sample.insertText" (args[0].text: must
+be a string).` Any library that implements
+[Standard Schema](https://standardschema.dev/) can take the place of `s` there,
+as long as it validates synchronously.
 
 ## Text editor commands
 
