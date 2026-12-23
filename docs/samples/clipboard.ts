@@ -28,7 +28,7 @@ export const clipboardModule = defineModule('clipboard', (module): undefined => 
       // Empty is also what VS Code answers in a browser when the page may not
       // read the clipboard, so the message does not claim to know which.
       if (text.length === 0) {
-        await context.notify.warn(context.l10n.t('There is no text on the clipboard.'));
+        context.notify.warn(context.l10n.t('There is no text on the clipboard.'), { wait: false });
         return;
       }
       await clipboard.writeText(text.toUpperCase());

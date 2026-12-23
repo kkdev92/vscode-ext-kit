@@ -540,7 +540,7 @@ export interface DefineModuleOptions<TUses extends ServiceMap = Record<never, ne
    *   { uses: { notify: Notifications, l10n: Localization } },
    *   (module): undefined => {
    *     module.commands.handle(Refresh, (context, _args, { notify, l10n }) => {
-   *       void notify.info(l10n.t('Refreshing'));
+   *       notify.info(l10n.t('Refreshing'), { wait: false });
    *     });
    *     return undefined;
    *   }

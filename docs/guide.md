@@ -227,7 +227,7 @@ async function renameSymbol(services: Services): Promise<void> {
   }
   const editor = services.editors.active;
   if (editor === undefined) {
-    await services.notify.error(services.l10n.t('Open a file first.'));
+    services.notify.error(services.l10n.t('Open a file first.'), { wait: false });
     return;
   }
   await editor.transformSelections(() => name);
@@ -694,19 +694,21 @@ export const Reveal = defineCommandContract<readonly [WatchedUri], void>({ id: '
 export const foldersModule = defineModule('folders', (module): undefined => {
   module.commands.handle(Reveal, {
     inject: { workspace: Workspace },
-    execute: async (context, [target], { workspace }) => {
+    execute: (context, [target], { workspace }) => {
       // In no folder: say so, rather than show a path the user cannot place.
       if (workspace.folderOf(target) === undefined) {
         // A path can hold what VS Code draws as a link in a message.
-        await context.notify.warn(
-          plainText(context.l10n.t('{0} is outside the workspace.', target.fsPath))
+        context.notify.warn(
+          plainText(context.l10n.t('{0} is outside the workspace.', target.fsPath)),
+          { wait: false }
         );
         return;
       }
       // The text the Explorer shows: relative to the folder, and starting with
       // the folder's name when more than one is open.
-      await context.notify.info(
-        plainText(context.l10n.t('Revealed {0}', workspace.relativePath(target)))
+      context.notify.info(
+        plainText(context.l10n.t('Revealed {0}', workspace.relativePath(target))),
+        { wait: false }
       );
     },
   });
@@ -821,7 +823,7 @@ export const clipboardModule = defineModule('clipboard', (module): undefined => 
       // Empty is also what VS Code answers in a browser when the page may not
       // read the clipboard, so the message does not claim to know which.
       if (text.length === 0) {
-        await context.notify.warn(context.l10n.t('There is no text on the clipboard.'));
+        context.notify.warn(context.l10n.t('There is no text on the clipboard.'), { wait: false });
         return;
       }
       await clipboard.writeText(text.toUpperCase());
@@ -1148,7 +1150,9 @@ export const uiModule = defineModule('ui', (module): undefined => {
       });
       status.update('$(cloud) Idle');
 
-      await notify.info('Sync finished');
+      // It reports, and nothing waits for it. Awaited, it would keep the command
+      // running until the user closes the notification.
+      notify.info('Sync finished', { wait: false });
       return true;
     },
   });
@@ -1160,6 +1164,15 @@ export const uiModule = defineModule('ui', (module): undefined => {
 Declared UI (status bar, language status, tree views) is created eagerly at
 activation, so it is visible without anything having to inject it first, and the
 view is disposed before the provider it renders.
+
+VS Code answers a notification when it is closed. One that has left the corner of
+the window is still open in the notification center, so a command that awaits it
+is still running, and so is everything that waits for that command. Await one
+when the answer matters: it has buttons, or what comes next should not start
+before it has been read. A message that only reports something is shown with
+`{ wait: false }`. That call returns nothing, and a failure to show the message
+goes to the log. It takes no buttons, because nobody would hear which one was
+pressed.
 
 VS Code draws `[label](target)` in some texts as a link, and a click on one to
 `command:` runs that command. It does so in a notification, a progress

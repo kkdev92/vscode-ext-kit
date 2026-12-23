@@ -32,6 +32,11 @@ case.
   the loop has ended. Releasing a subscription through `context.signal` missed
   one case: a listener added after an `await` is not
   called when the signal aborted during the wait.
+- `notify.info`, `warn` and `error` take `{ wait: false }`, which shows the message
+  and goes on. An awaited notification answers when it is closed, so a command
+  that awaits one is still running while the message sits in the notification
+  center. The call returns nothing, and a failure to show the message is logged.
+  Buttons with it are a type error.
 
 ### Fixed
 

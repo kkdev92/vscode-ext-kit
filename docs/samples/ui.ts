@@ -47,7 +47,9 @@ export const uiModule = defineModule('ui', (module): undefined => {
       });
       status.update('$(cloud) Idle');
 
-      await notify.info('Sync finished');
+      // It reports, and nothing waits for it. Awaited, it would keep the command
+      // running until the user closes the notification.
+      notify.info('Sync finished', { wait: false });
       return true;
     },
   });

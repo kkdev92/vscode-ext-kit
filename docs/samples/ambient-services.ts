@@ -33,7 +33,7 @@ async function renameSymbol(services: Services): Promise<void> {
   }
   const editor = services.editors.active;
   if (editor === undefined) {
-    await services.notify.error(services.l10n.t('Open a file first.'));
+    services.notify.error(services.l10n.t('Open a file first.'), { wait: false });
     return;
   }
   await editor.transformSelections(() => name);

@@ -1,3 +1,4 @@
+import type { Logger } from '../../foundation/logging/logger.js';
 import type {
   NotificationActionLike,
   NotificationCapability,
@@ -52,6 +53,22 @@ export interface NotifyOptions<T = never> {
   readonly detail?: string;
   /** Action buttons. Omit for a plain notification. */
   readonly actions?: readonly NotifyAction<T>[];
+  /**
+   * Whether to wait until the notification is closed, which is the default.
+   * `false` goes with no other option: see {@link NotifyWithoutWaitingOptions}.
+   */
+  readonly wait?: true;
+}
+
+/**
+ * Options for a notification that the caller does not wait for.
+ *
+ * There is nothing else to set. A button needs someone to hear that it was
+ * pressed, and a dialog that blocks the window is a question.
+ */
+export interface NotifyWithoutWaitingOptions {
+  /** Shows the notification and goes on. */
+  readonly wait: false;
 }
 
 /** Options for {@link NotificationService.confirm}. */
@@ -112,16 +129,45 @@ export interface ConfirmOptions {
  * Reached through the {@link Notifications} token, or straight off a handler's
  * `context.notify` — the same instance either way.
  *
- * Every member resolves to what the *user* chose, not to a string: an action
+ * What is awaited resolves to what the *user* chose, not to a string: an action
  * carries its own `value`, so branching on the result needs no comparison
  * against a label that a translation will change.
+ *
+ * VS Code answers when the notification is closed. One that has left the corner
+ * of the window is still open in the notification center, so a command that
+ * awaits it is still running. Show a message that only reports something with
+ * `{ wait: false }`.
+ *
+ * @example
+ * ```ts
+ * context.notify.info(context.l10n.t('Saved.'), { wait: false });
+ *
+ * const answer = await context.notify.warn(context.l10n.t('The file changed on disk.'), {
+ *   actions: [{ title: context.l10n.t('Reload'), value: 'reload' as const }],
+ * });
+ * ```
  */
 export interface NotificationService {
-  /** Shows an information notification, optionally with action buttons. */
+  /** Shows an information notification and goes on. A failure is logged. */
+  info(message: string, options: NotifyWithoutWaitingOptions): void;
+  /**
+   * Shows an information notification, optionally with action buttons, and waits
+   * until it is closed.
+   */
   info<T = never>(message: string, options?: NotifyOptions<T>): Promise<T | undefined>;
-  /** Shows a warning notification, optionally with action buttons. */
+  /** Shows a warning notification and goes on. A failure is logged. */
+  warn(message: string, options: NotifyWithoutWaitingOptions): void;
+  /**
+   * Shows a warning notification, optionally with action buttons, and waits
+   * until it is closed.
+   */
   warn<T = never>(message: string, options?: NotifyOptions<T>): Promise<T | undefined>;
-  /** Shows an error notification, optionally with action buttons. */
+  /** Shows an error notification and goes on. A failure is logged. */
+  error(message: string, options: NotifyWithoutWaitingOptions): void;
+  /**
+   * Shows an error notification, optionally with action buttons, and waits until
+   * it is closed.
+   */
   error<T = never>(message: string, options?: NotifyOptions<T>): Promise<T | undefined>;
   /**
    * Shows a Yes/No confirmation dialog.
@@ -158,6 +204,11 @@ export interface CreateNotifierOptions {
    */
   readonly onDiagnostic?:
     ((event: string, details: Readonly<Record<string, unknown>>) => void) | undefined;
+  /**
+   * Receives the failure of a notification shown with `wait: false`, which has
+   * no caller to reject to.
+   */
+  readonly logger?: Logger | undefined;
 }
 
 /**
@@ -178,9 +229,10 @@ const ALWAYS = 'Yes, Always';
  * whichever one happened to be first, and "Overwrite … Overwrite" is exactly
  * the dialog where that matters.
  *
- * Platform display failures reject to the caller. User dismissal is not a
- * failure: action notifications resolve `undefined`, and confirmations resolve
- * `false`. Suppression follows the same conservative result.
+ * Platform display failures reject to the caller, or go to the logger when the
+ * caller did not wait. User dismissal is not a failure: action notifications
+ * resolve `undefined`, and confirmations resolve `false`. Suppression follows
+ * the same conservative result.
  *
  * @example
  * ```ts
@@ -226,10 +278,35 @@ export function createNotifier(
     return index === undefined ? undefined : actions[index]?.value;
   }
 
+  /** The method for one severity, in the two forms the interface declares. */
+  const showAs = (severity: NotificationSeverity): NotificationService['info'] => {
+    function notify(message: string, notifyOptions: NotifyWithoutWaitingOptions): void;
+    function notify<T>(message: string, notifyOptions?: NotifyOptions<T>): Promise<T | undefined>;
+    function notify<T>(
+      message: string,
+      notifyOptions: NotifyOptions<T> | NotifyWithoutWaitingOptions = {}
+    ): Promise<T | undefined> | undefined {
+      if (notifyOptions.wait !== false) {
+        return show(severity, message, notifyOptions);
+      }
+      show(severity, message, {}).catch((error: unknown) => {
+        // A window that is closing takes its notifications with it.
+        if (!suppressed()) {
+          options.logger?.error('could not show a notification', error, {
+            severity,
+            notification: message,
+          });
+        }
+      });
+      return undefined;
+    }
+    return notify;
+  };
+
   return {
-    info: (message, notifyOptions = {}) => show('info', message, notifyOptions),
-    warn: (message, notifyOptions = {}) => show('warn', message, notifyOptions),
-    error: (message, notifyOptions = {}) => show('error', message, notifyOptions),
+    info: showAs('info'),
+    warn: showAs('warn'),
+    error: showAs('error'),
 
     async confirm(message: string, confirmOptions: ConfirmOptions = {}): Promise<boolean> {
       const {

@@ -667,6 +667,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           createNotifier(capability, {
             isSuppressed: () => signal.aborted,
             onDiagnostic: emitOperationDiagnostic,
+            logger: rootLogger,
           })
       );
 
