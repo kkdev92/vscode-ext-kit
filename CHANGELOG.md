@@ -92,6 +92,9 @@ case.
 - `start`, `stop` and `run` of a hosted service are typed with the services the
   module lists in `uses` when the service has no `inject` of its own. They
   received them already.
+- `QuickInput.many` and `pickMany` reject when the promise for their items
+  resolves to something that is not a list. The picker stayed open and busy, and
+  the call never settled. A wizard step with several picks did the same.
 
 ## [7.6.0] - 2026-12-14
 

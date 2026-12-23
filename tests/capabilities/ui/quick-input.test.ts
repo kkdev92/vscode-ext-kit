@@ -247,6 +247,15 @@ describe('pickOne / pickMany', () => {
       expect(ui.quickPicks[0]?.disposed).toBe(true);
     });
 
+    it('rejects when the list that arrives cannot be shown', async () => {
+      const ui = createFakeQuickInput();
+      // What an endpoint can answer in place of the list it was typed to return.
+      const pending = pickMany(ui, Promise.resolve(null as never));
+
+      await expect(pending).rejects.toThrow(TypeError);
+      expect(ui.quickPicks[0]).toMatchObject({ visible: false, disposed: true, listenerCount: 0 });
+    });
+
     it('ignores items resolving after the user already dismissed', async () => {
       const ui = createFakeQuickInput();
       let resolveItems: (value: readonly PickItem<string>[]) => void = () => undefined;

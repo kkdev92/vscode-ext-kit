@@ -149,7 +149,8 @@ function fillPicker<T extends QuickPickItemLike>(
  * A list that is already here is assigned before `show()`, so it never flashes
  * empty and never raises the busy indicator. A list that is still on its way
  * opens the picker busy and fills it when it arrives, unless the interaction
- * has ended by then; if it never arrives, `fail` receives the reason.
+ * has ended by then; if it never arrives, or is no list the picker can show,
+ * `fail` receives the reason.
  */
 export function showPickItems<T extends QuickPickItemLike>(
   quickPick: QuickPickLike<T>,
@@ -165,13 +166,15 @@ export function showPickItems<T extends QuickPickItemLike>(
 
   quickPick.busy = true;
   quickPick.show();
-  items.then((resolved) => {
-    if (session.settled) {
-      return;
-    }
-    fillPicker(quickPick, resolved);
-    quickPick.busy = false;
-  }, fail);
+  items
+    .then((resolved) => {
+      if (session.settled) {
+        return;
+      }
+      fillPicker(quickPick, resolved);
+      quickPick.busy = false;
+    })
+    .then(undefined, fail);
 }
 
 /**
