@@ -21,7 +21,7 @@ import { createTestHost } from '../../../src/testing/test-host.js';
 describe('declared webview views', () => {
   it('registers at activation and fills in when the user reveals it', async () => {
     const module = defineModule('sidebar', (builder): undefined => {
-      builder.webviews.addView<ManagedWebview>({
+      builder.webviews.addView({
         id: 'sample.sidebar',
         options: { enableScripts: true },
         resolve: (view) => {
@@ -60,7 +60,7 @@ describe('declared webview views', () => {
 
     const module = defineModule('sidebar', (builder): undefined => {
       builder.services.singleton(Greeter, () => ({ greeting: () => 'hello' }));
-      builder.webviews.addView<{ greeter: typeof Greeter }, ManagedWebview>({
+      builder.webviews.addView({
         id: 'sample.sidebar',
         inject: { greeter: Greeter },
         resolve: (view, { greeter }) => {
@@ -292,7 +292,7 @@ describe('panel restoration', () => {
   it('closes a restored panel channel when the user closes the tab', async () => {
     const channels: ManagedWebviewPanel['rpc'][] = [];
     const module = defineModule('preview', (builder): undefined => {
-      builder.webviews.restorePanel<ManagedWebviewPanel, unknown>({
+      builder.webviews.restorePanel({
         viewType: 'sample.preview',
         restore: (panel) => {
           channels.push(panel.rpc);

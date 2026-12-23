@@ -38,6 +38,12 @@ case.
   center. The call returns nothing, and a failure to show the message is logged.
   Buttons with it are a type error.
 
+### Changed
+
+- The view that `webviews.addView` passes to `resolve` and the panel that
+  `webviews.restorePanel` passes to `restore` are typed as `ManagedWebview` and
+  `ManagedWebviewPanel`. They were `unknown` unless the call named the type.
+
 ### Fixed
 
 - `Notifications.confirm` no longer shows a Cancel button next to No. VS Code

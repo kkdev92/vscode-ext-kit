@@ -5,7 +5,6 @@ import {
   serviceToken,
   TreeItemCollapsible,
   Webviews,
-  type ManagedWebview,
   type TreeItemData,
 } from '@kkdev92/vscode-ext-kit';
 
@@ -60,7 +59,7 @@ export const viewsModule = defineModule('views', (module): undefined => {
 
   // A webview view is registered now and filled in when the user first opens
   // it — which is when VS Code asks for its content.
-  module.webviews.addView<ManagedWebview>({
+  module.webviews.addView({
     id: 'sample.sidebar',
     options: { enableScripts: true },
     resolve: async (view) => {
