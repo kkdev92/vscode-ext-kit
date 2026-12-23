@@ -1,4 +1,5 @@
 import type {
+  NotificationActionLike,
   NotificationCapability,
   NotificationSeverity,
 } from '../../foundation/platform/ports.js';
@@ -30,7 +31,11 @@ export interface NotifyAction<T> {
   readonly title: string;
   /** Value returned to the caller when this button is clicked. */
   readonly value: T;
-  /** Whether this action is used when the user dismisses the dialog (e.g. Escape) on a modal. */
+  /**
+   * Whether this action is the answer when the user dismisses a modal, with
+   * Escape for example. VS Code adds a Cancel button to a modal in which no
+   * action has it.
+   */
   readonly isCloseAffordance?: boolean;
 }
 
@@ -120,6 +125,9 @@ export interface NotificationService {
   error<T = never>(message: string, options?: NotifyOptions<T>): Promise<T | undefined>;
   /**
    * Shows a Yes/No confirmation dialog.
+   *
+   * A modal shows these buttons and no others: No is also what Escape and the
+   * dialog's close button answer, so VS Code adds no Cancel button.
    *
    * @returns `true` if Yes was clicked (or previously remembered), `false` for
    * No *or* dismissal (Escape)
@@ -247,7 +255,12 @@ export function createNotifier(
         return false;
       }
 
-      const actions: { title: string }[] = [{ title: yesText }, { title: noText }];
+      // With no closing action in a modal, VS Code adds a Cancel button, and the
+      // question would offer two buttons for the same no.
+      const actions: NotificationActionLike[] = [
+        { title: yesText },
+        { title: noText, ...(modal ? { isCloseAffordance: true } : {}) },
+      ];
       if (remember !== undefined) {
         actions.push({ title: rememberText });
       }
