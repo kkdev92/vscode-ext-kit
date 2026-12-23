@@ -8,6 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { s } from '../../../src/capabilities/core/schema.js';
+import type { StandardSchemaV1 } from '../../../src/capabilities/core/schema.js';
 import {
   createGlobalStorage,
   createTypedStorage,
@@ -331,6 +332,113 @@ describe('createTypedStorage', () => {
       await storage.delete();
       expect(state._entries().has('key')).toBe(false);
       expect(storage.has()).toBe(false);
+    });
+
+    describe('update', () => {
+      const listOf = (state = memento()) =>
+        createTypedStorage<readonly string[]>(state, 'key', { defaultValue: [] });
+
+      it('keeps what two changes at the same time both add', async () => {
+        const storage = listOf();
+        const add = (entry: string) => storage.update((current) => [...current, entry]);
+
+        const results = await Promise.all([add('a'), add('b')]);
+
+        expect(storage.get()).toEqual(['a', 'b']);
+        expect(results).toEqual([['a'], ['a', 'b']]);
+      });
+
+      it('starts from the writes that were asked for before it', async () => {
+        const storage = createTypedStorage<number>(memento(), 'key', { defaultValue: 0 });
+
+        void storage.set(5);
+        await storage.update((current) => current + 1);
+
+        expect(storage.get()).toBe(6);
+      });
+
+      it('starts from a value that an older version stored', async () => {
+        const state = memento();
+        await state.update('old', 'a');
+        const storage = createTypedStorage<readonly string[]>(state, 'key', {
+          defaultValue: [],
+          legacyKeys: ['old'],
+          migrations: { 0: (value) => [value] },
+        });
+
+        await storage.update((current) => [...current, 'b']);
+        await flushWrites();
+
+        expect(storage.get()).toEqual(['a', 'b']);
+        expect([...state._entries()]).toEqual([['key', { v: 1, value: ['a', 'b'] }]]);
+      });
+
+      it('leaves what is stored when the function returns undefined', async () => {
+        const state = memento();
+        const storage = listOf(state);
+        await storage.set(['a']);
+        const write = vi.spyOn(state, 'update');
+        const changed = vi.fn();
+        storage.onDidChange(changed);
+
+        await expect(storage.update(() => undefined)).resolves.toEqual(['a']);
+
+        expect(write).not.toHaveBeenCalled();
+        expect(changed).not.toHaveBeenCalled();
+      });
+
+      it('fires onDidChange once, with the value it stored', async () => {
+        const storage = listOf();
+        const changed = vi.fn();
+        storage.onDidChange(changed);
+
+        await storage.update(() => ['a']);
+
+        expect(changed.mock.calls).toEqual([[['a']]]);
+      });
+
+      it('stores what the schema made of the value, and resolves to it', async () => {
+        const trimmed: StandardSchemaV1<unknown, string> = {
+          '~standard': {
+            version: 1,
+            vendor: 'trims',
+            validate: (value: unknown) => ({ value: String(value).trim() }),
+          },
+        };
+        const storage = createTypedStorage(memento(), 'key', { defaultValue: '', schema: trimmed });
+
+        await expect(storage.update(() => ' a ')).resolves.toBe('a');
+        expect(storage.get()).toBe('a');
+      });
+
+      it('writes nothing when it fails, and the write after it still runs', async () => {
+        const storage = createTypedStorage<number>(memento(), 'key', {
+          defaultValue: 0,
+          schema: s.number({ max: 10 }),
+        });
+        await storage.set(1);
+
+        const refused = storage.update(() => 11);
+        const threw = storage.update(() => {
+          throw new Error('cannot decide');
+        });
+        const after = storage.update((current) => current + 1);
+
+        await expect(refused).rejects.toThrow('could not be written: must be <= 10');
+        await expect(threw).rejects.toThrow('cannot decide');
+        await expect(after).resolves.toBe(2);
+      });
+
+      it('refuses a function that returns a promise', async () => {
+        const storage = createTypedStorage<object>(memento(), 'key', { defaultValue: {} });
+
+        // Typed as an object, so TypeScript has nothing to say. Stored, it would
+        // be the empty object JSON makes of a promise.
+        await expect(storage.update(() => Promise.reject(new Error('late')))).rejects.toThrow(
+          'Storage key "key" could not be updated: the function returned a promise.'
+        );
+        expect(storage.has()).toBe(false);
+      });
     });
 
     it('fires onDidChange with the new effective value for set/reset/delete', async () => {

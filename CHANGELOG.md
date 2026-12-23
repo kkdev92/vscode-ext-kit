@@ -43,6 +43,10 @@ case.
   a menu can pass more than a command declares. The guide has a section on it,
   Command arguments.
 - `QuickInput.text` and `inputText` take a `title`, as the picks do.
+- `TypedStorage.update` changes a stored value, starting from the one that is
+  there: `await recent.update((current) => [path, ...current])`. It takes its turn
+  among the writes to that key, so two changes at the same time both count, where
+  a `get` followed by a `set` could lose one of them.
 
 ### Changed
 

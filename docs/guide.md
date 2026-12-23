@@ -556,8 +556,12 @@ export const storageModule = defineModule('storage', (module): undefined => {
   module.commands.handle(Remember, {
     inject: { recent: RecentProjects.token, token: ApiToken.token },
     execute: async (_context: OperationContext, [path], { recent, token }) => {
-      const next = [path, ...recent.get().filter((entry) => entry !== path)].slice(0, 10);
-      await recent.set(next);
+      // Runs once the writes before it are done, on the value they left. With a
+      // `get` and a `set`, two commands at the same time would start from the
+      // same list, and the second would drop what the first had added.
+      const next = await recent.update((current) =>
+        [path, ...current.filter((entry) => entry !== path)].slice(0, 10)
+      );
 
       // `read()` resolves to undefined when unset, so an absent secret is not an
       // error to handle at every call site.
@@ -574,6 +578,10 @@ Storage writes for one key are serialised, and a legacy key is deleted only afte
 the new one is committed, so an interrupted migration cannot destroy the only copy
 of a value. Values are validated before they are stored as well as after they are
 read — the read side falls back, so an unchecked write would fail nowhere at all.
+
+`update` takes its turn among those writes, and its function returns the value to
+store, or `undefined` to leave what is there. Use `set` for a value that does not
+depend on the one it replaces.
 
 Secrets are strict about disclosure: a schema failure reports the key, the vendor
 and an issue count — never a message, a path or a value.
