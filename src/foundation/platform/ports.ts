@@ -821,7 +821,22 @@ export interface QuickPickItemLike {
 export interface QuickInputButtonLike {
   readonly iconPath: unknown;
   readonly tooltip?: string | undefined;
+  /** Where the button is, as a {@link PickButtonLocation}. Left out, in the title bar. */
+  readonly location?: number | undefined;
 }
+
+/** Where a button of a picker or an input box is. */
+export const PickButtonLocation = {
+  /** In the title bar. */
+  Title: 1,
+  /** To the right of the box the user types in. */
+  Inline: 2,
+  /** Inside that box, at its far end. */
+  Input: 3,
+} as const;
+
+/** Union of {@link PickButtonLocation} values. Matches `vscode.QuickInputButtonLocation`. */
+export type PickButtonLocation = (typeof PickButtonLocation)[keyof typeof PickButtonLocation];
 
 /**
  * The structural subset of `vscode.QuickPick` the framework drives. A real
@@ -845,6 +860,8 @@ export interface QuickPickLike<T extends QuickPickItemLike> {
   canSelectMany: boolean;
   matchOnDescription: boolean;
   matchOnDetail: boolean;
+  /** Whether assigning `items` leaves the list scrolled to where it is. */
+  keepScrollPosition?: boolean | undefined;
   ignoreFocusOut: boolean;
   busy: boolean;
   enabled: boolean;
@@ -875,6 +892,11 @@ export interface InputBoxLike {
   placeholder: string | undefined;
   password: boolean;
   value: string;
+  /**
+   * The part of `value` that is selected: the index of its first character and
+   * the index after its last. `undefined` is all of it.
+   */
+  valueSelection?: readonly [start: number, end: number] | undefined;
   validationMessage: string | { readonly message: string; readonly severity: number } | undefined;
   ignoreFocusOut: boolean;
   busy: boolean;

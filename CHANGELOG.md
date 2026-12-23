@@ -65,6 +65,15 @@ case.
   was opened.
 - A row of a tree takes `highlights`, the parts of its label to highlight, and
   `accessibilityInformation`, what a screen reader says for it.
+- `QuickInput.text` takes `valueSelection`, the part of the initial value that is
+  selected when the box opens. VS Code selects all of it by default, so typing a
+  new name for a file replaced its extension too.
+- The options of a picker take `keepScrollPosition`, which leaves the list where
+  it is when its `items` are replaced. VS Code scrolls back to the top by
+  default, so a button that takes a row out of a long list lost the place.
+- `PickButtonLocation` has the places of a button of a picker, for the `location`
+  of `toPickButton`: `Title`, `Inline` and `Input`. It took a bare number, or the
+  enum of `vscode` in a module that needed nothing else from it.
 - `host.webviews.panels` in a test has the `title`, the `icon` and the place of each
   panel now, its `revealed`, and `_setViewState` to move it.
 - `host.webviews.views` in a test has the `title`, the `description` and the `badge`

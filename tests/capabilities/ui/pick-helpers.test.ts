@@ -11,6 +11,7 @@ import {
   toPickItem,
   toPickSeparator,
 } from '../../../src/capabilities/ui/quick-input.js';
+import { PickButtonLocation } from '../../../src/foundation/platform/ports.js';
 
 describe('pick helpers', () => {
   it('builds an item with an icon, with no platform call', () => {
@@ -57,6 +58,11 @@ describe('pick helpers', () => {
       iconPath: { id: 'refresh' },
       tooltip: 'Reload',
     });
+  });
+
+  it('places a button only when a place was asked for', () => {
+    expect(toPickButton('add', { location: PickButtonLocation.Input }).location).toBe(3);
+    expect(toPickButton('add')).not.toHaveProperty('location');
   });
 
   it('makes a toggle only when one was asked for', () => {
