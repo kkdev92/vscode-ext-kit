@@ -67,6 +67,9 @@ case.
 - The examples an editor shows on hover match the API. Several did not compile,
   and those of `FileWatchers` and `onDidChangeActive` tied a subscription to a
   command, which released it as soon as the command returned.
+- `start`, `stop` and `run` of a hosted service are typed with the services the
+  module lists in `uses` when the service has no `inject` of its own. They
+  received them already.
 
 ## [7.6.0] - 2026-12-14
 

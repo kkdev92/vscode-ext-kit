@@ -63,6 +63,35 @@ describe('defineModule uses', () => {
     }
   });
 
+  it('hands the module set to a hosted service that declares nothing itself', async () => {
+    const seen: unknown[] = [];
+    const module = defineModule('sample', { uses: { notify: Notifications } }, (builder) => {
+      builder.hostedServices.add({
+        id: 'sample.service',
+        start: (_context, { notify }) => void seen.push(typeof notify.info),
+        stop: (_context, { notify }) => void seen.push(typeof notify.info),
+      });
+      builder.hostedServices.background({
+        id: 'sample.loop',
+        run: (_context, { notify }) => void seen.push(typeof notify.info),
+      });
+      builder.hostedServices.add({
+        id: 'sample.other',
+        // @ts-expect-error -- `log` is neither in `uses` nor in an `inject` here.
+        start: (_context, { log }) => void seen.push(log),
+      });
+      return undefined;
+    });
+
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+    await host.start();
+    await host.stop();
+
+    expect(seen).toEqual(['function', 'function', undefined, 'function']);
+  });
+
   it('rejects a handler that reuses an ambient name', () => {
     expect(() =>
       defineModule(

@@ -217,11 +217,17 @@ export interface HostedServiceCollection<TUses extends ServiceMap = Record<never
       injected: Injected<TUses & TMap>
     ) => void | Promise<void>;
   }): void;
-  /** Adds a hosted service with an explicit start/stop lifecycle and no dependencies. */
+  /** Adds a hosted service needing only the module's ambient set. */
   add(definition: {
     readonly id: string;
-    readonly start?: (context: HostedServiceContext) => void | Promise<void>;
-    readonly stop?: (context: HostedServiceStopContext) => void | Promise<void>;
+    readonly start?: (
+      context: HostedServiceContext,
+      injected: Injected<TUses>
+    ) => void | Promise<void>;
+    readonly stop?: (
+      context: HostedServiceStopContext,
+      injected: Injected<TUses>
+    ) => void | Promise<void>;
   }): void;
 
   /**
@@ -237,13 +243,16 @@ export interface HostedServiceCollection<TUses extends ServiceMap = Record<never
     ) => void | Promise<void>;
   }): void;
   /**
-   * Adds a background loop with no dependencies. It starts during activation
-   * without blocking activation, but its rejection is observed and shutdown
-   * waits for it up to the remaining shared budget.
+   * Adds a background loop needing only the module's ambient set. It starts
+   * during activation without blocking activation, but its rejection is observed
+   * and shutdown waits for it up to the remaining shared budget.
    */
   background(definition: {
     readonly id: string;
-    readonly run: (context: HostedServiceContext) => void | Promise<void>;
+    readonly run: (
+      context: HostedServiceContext,
+      injected: Injected<TUses>
+    ) => void | Promise<void>;
   }): void;
 }
 
