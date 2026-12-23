@@ -171,7 +171,9 @@ export interface ActiveEditor {
    * @example
    * ```ts
    * const location = editor.location();
-   * if (location?.uri.scheme === 'file') { ... }
+   * if (location?.uri.scheme === 'file') {
+   *   await compile(location.fsPath);
+   * }
    * ```
    */
   location(): DocumentLocation | undefined;
@@ -292,7 +294,9 @@ export interface ActiveEditor {
    * @example
    * ```ts
    * const match = /TODO:/.exec(editor.text());
-   * const range = editor.rangeOfOffsets(match.index, match.index + match[0].length);
+   * if (match !== null) {
+   *   editor.select(editor.rangeOfOffsets(match.index, match.index + match[0].length));
+   * }
    * ```
    */
   rangeOfOffsets(startOffset: number, endOffset: number): TextRange;
@@ -480,9 +484,9 @@ export interface EditorService {
    * ```ts
    * // For as long as the panel is open.
    * const subscription = editors.onDidChangeActive((editor) => {
-   *   panel.title = editor?.location()?.fsPath ?? '';
+   *   panel.rpc.emit('active', { path: editor?.location()?.fsPath });
    * });
-   * context.resources.own(subscription);
+   * panel.onDidDispose(() => subscription.dispose());
    * ```
    */
   onDidChangeActive(listener: (editor: ActiveEditor | undefined) => void): PlatformRegistration;

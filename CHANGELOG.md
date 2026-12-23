@@ -58,6 +58,9 @@ case.
   handlers after it, on either side of a webview. The exception is logged once
   they have run. A handler that subscribes again from inside itself is called
   once per event.
+- The examples an editor shows on hover match the API. Several did not compile,
+  and those of `FileWatchers` and `onDidChangeActive` tied a subscription to a
+  command, which released it as soon as the command returned.
 
 ## [7.6.0] - 2026-12-14
 

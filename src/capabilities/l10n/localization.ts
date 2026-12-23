@@ -45,7 +45,7 @@ export interface LocalizationService {
    *
    * @example
    * ```ts
-   * if (l10n.is('ja')) { ... }
+   * const page = l10n.is('ja') ? 'media/help.ja.html' : 'media/help.html';
    * ```
    */
   is(locale: string): boolean;

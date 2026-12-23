@@ -20,7 +20,7 @@ import type {
  *
  * @example
  * ```ts
- * const storage = createVSCodeStorageCapability(context);
+ * const storage = createVSCodeStorageCapability(extensionContext);
  * ```
  */
 export function createVSCodeStorageCapability(context: vscode.ExtensionContext): StorageCapability {
@@ -42,7 +42,7 @@ export function createVSCodeStorageCapability(context: vscode.ExtensionContext):
  *
  * @example
  * ```ts
- * const secrets = createVSCodeSecretsCapability(context);
+ * const secrets = createVSCodeSecretsCapability(extensionContext);
  * ```
  */
 export function createVSCodeSecretsCapability(context: vscode.ExtensionContext): SecretsCapability {

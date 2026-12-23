@@ -785,7 +785,7 @@ export function withPagination<T extends TreeItemData>(
  *   options: {
  *     dragAndDrop: {
  *       mimeType: 'application/vnd.code.tree.myextfiles',
- *       onDrop(sourceIds, target) {
+ *       onDrop(sourceIds, target: FileNode | undefined) {
  *         for (const id of sourceIds) {
  *           const item = provider.findItem(id);
  *           // Removing a node takes its subtree with it, so a node dropped

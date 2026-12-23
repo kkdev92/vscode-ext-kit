@@ -130,7 +130,13 @@ export interface WebviewRpc<S extends WebviewRpcSchema = WebviewRpcSchema> {
  *   webviewEvents: { dirty: { isDirty: boolean } };
  * }
  *
- * const rpc = createWebviewRpc<MyRpcSchema>(panel.webview);
+ * const { webview } = vscode.window.createWebviewPanel(
+ *   'sample.editor',
+ *   'Editor',
+ *   vscode.ViewColumn.One,
+ *   { enableScripts: true }
+ * );
+ * const rpc = createWebviewRpc<MyRpcSchema>(webview);
  * rpc.onRequest('save', async ({ content }) => ({ ok: await writeFile(content) }));
  * rpc.onEvent('dirty', ({ isDirty }) => updateTabTitle(isDirty));
  * rpc.emit('theme', { kind: 'dark' });

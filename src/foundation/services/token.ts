@@ -51,7 +51,10 @@ export type Injected<TMap extends ServiceMap> = {
  *
  * @example
  * ```ts
- * const Logger = serviceToken<Logger>('core.logger');
+ * interface ProjectIndex {
+ *   count(): number;
+ * }
+ * const ProjectIndex = serviceToken<ProjectIndex>('sample.projectIndex');
  * ```
  *
  * @group Declarations

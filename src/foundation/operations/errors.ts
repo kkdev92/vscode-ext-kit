@@ -133,7 +133,9 @@ export function classifyError(error: unknown): ErrorKind {
  *
  * @example
  * ```ts
- * catch (error) {
+ * try {
+ *   return await fetchReport(context.signal);
+ * } catch (error) {
  *   if (isCancellation(error)) return undefined;
  *   throw error;
  * }

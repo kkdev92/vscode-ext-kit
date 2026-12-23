@@ -185,7 +185,9 @@ touched `exports`, `files`, or anything about `dist`'s shape.
 
 If you change a public API, update the README — the samples under `docs/samples/`
 are compiled by `npm run typecheck` and compared to the README character for
-character, so a stale README fails the suite.
+character, so a stale README fails the suite. The `ts` examples in doc comments
+are compiled too, by `tests/doc-examples.test.ts`; its header says which names an
+example may leave undeclared.
 
 ## License
 
