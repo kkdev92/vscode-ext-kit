@@ -26,6 +26,12 @@ case.
   A file name, a setting of the workspace or another program's error can hold
   that form.
 
+### Fixed
+
+- `Notifications.confirm` no longer shows a Cancel button next to No. VS Code
+  adds one to a modal in which no button closes it, and both answered `false`.
+  No is now the button that Escape and the dialog's close button press.
+
 ## [7.6.0] - 2026-12-14
 
 **Trace the services a command receives.** The plan can now explain a

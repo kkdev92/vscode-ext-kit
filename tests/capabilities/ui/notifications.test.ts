@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createNotifier } from '../../../src/capabilities/ui/notifications.js';
 import type { RememberedChoice } from '../../../src/capabilities/ui/notifications.js';
+import type { NotificationActionLike } from '../../../src/foundation/platform/ports.js';
 import { createFakeNotifications } from '../../../src/testing/fakes/fake-ui.js';
 
 /** Stands in for a `TypedStorage<boolean>`, which is what production passes. */
@@ -124,6 +125,47 @@ describe('createNotifier', () => {
         modal: true,
         actionTitles: ['Yes', 'No'],
       });
+    });
+
+    // VS Code adds a Cancel button to a modal in which no action closes it, so
+    // the question would show No and Cancel for the one answer.
+    it.each([
+      { name: 'Yes and No', options: {}, titles: ['Yes', 'No'] },
+      {
+        name: 'the remembering button too',
+        options: { remember: rememberedChoice() },
+        titles: ['Yes', 'No', 'Yes, Always'],
+      },
+    ])('makes No the button that closes a modal: $name', async ({ options, titles }) => {
+      const offered: (readonly NotificationActionLike[])[] = [];
+      const notifier = createNotifier({
+        show: (_severity, _message, _options, actions) => {
+          offered.push(actions);
+          return Promise.resolve(undefined);
+        },
+      });
+
+      await notifier.confirm('Delete this file?', options);
+
+      const [actions = []] = offered;
+      expect(actions.map((action) => action.title)).toEqual(titles);
+      expect(actions.filter((action) => action.isCloseAffordance === true)).toEqual([
+        { title: 'No', isCloseAffordance: true },
+      ]);
+    });
+
+    it('gives a toast no closing button, which only a modal has', async () => {
+      const offered: (readonly NotificationActionLike[])[] = [];
+      const notifier = createNotifier({
+        show: (_severity, _message, _options, actions) => {
+          offered.push(actions);
+          return Promise.resolve(undefined);
+        },
+      });
+
+      await notifier.confirm('Enable feature?', { modal: false });
+
+      expect(offered).toEqual([[{ title: 'Yes' }, { title: 'No' }]]);
     });
 
     it('honours custom button text and severity', async () => {
