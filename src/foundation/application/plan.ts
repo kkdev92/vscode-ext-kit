@@ -19,8 +19,10 @@
  */
 import type { CommandDefinition, TextEditorCommandDefinition } from '../commands/definition.js';
 import type { HostedServiceDefinition } from '../hosted-services/definition.js';
+import { declared } from '../internal/declared.js';
 import { PreflightError } from '../internal/errors.js';
 import type { PreflightProblem } from '../internal/errors.js';
+import { snapshotTokens } from '../modules/definition.js';
 import type { ModuleDefinition } from '../modules/definition.js';
 import type { ServiceDescriptor } from '../services/descriptors.js';
 import { validateServiceGraph } from '../services/graph.js';
@@ -331,6 +333,10 @@ function reportUnregistered<T extends Injecting>(
 export function compileApplication(options: CompileApplicationOptions): ApplicationPlan {
   const problems: PreflightProblem[] = [];
 
+  for (const [index, module] of options.modules.entries()) {
+    declared(module, `Module ${index + 1} of ${options.modules.length} in "${options.name}"`);
+  }
+
   const services = options.modules.flatMap((module) => module.services);
   const commands = options.modules.flatMap((module) => module.commands);
   const textEditorCommands = options.modules.flatMap((module) => module.textEditorCommands);
@@ -518,7 +524,10 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
   const exportDependencies =
     options.exportDependencies === undefined
       ? undefined
-      : Object.freeze({ ...options.exportDependencies });
+      : snapshotTokens(
+          options.exportDependencies,
+          (name) => `The API of "${options.name}" injects "${name}", which`
+        );
   if (exportDependencies !== undefined) {
     injects([{ dependencies: exportDependencies }], () => 'The extension API');
   }

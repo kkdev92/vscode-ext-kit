@@ -44,6 +44,10 @@ case.
   `*` matches on Windows, and an empty one no longer ignores every file.
 - The Test Host's file watchers read the same syntax in `patterns`: an event for
   `src/a.tsx` reaches a watcher on `**/*.{ts,tsx}`.
+- A declaration that is `undefined` is named when the module reads it: the token
+  under a key of `inject` or `uses`, a contract, a handler, a definition, a
+  module in the list. A bundle of files that import each other produces one, and
+  it used to end in `Cannot read properties of undefined (reading 'id')`.
 
 ## [7.6.0] - 2026-12-14
 
