@@ -354,6 +354,7 @@ describe('inputText', () => {
   it('resolves the typed value on accept', async () => {
     const ui = createFakeQuickInput();
     const pending = inputText(ui, {
+      title: 'New project',
       prompt: 'Name?',
       placeHolder: 'e.g. Ada',
       value: 'seed',
@@ -363,6 +364,7 @@ describe('inputText', () => {
 
     const inputBox = ui.inputBoxes[0];
     expect(inputBox).toMatchObject({
+      title: 'New project',
       prompt: 'Name?',
       placeholder: 'e.g. Ada',
       value: 'seed',

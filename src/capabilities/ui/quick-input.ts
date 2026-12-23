@@ -268,6 +268,8 @@ export async function pickMany<T extends QuickPickItemLike>(
 
 /** Options for `inputText`. */
 export interface InputTextOptions {
+  /** Title shown at the top of the input box. */
+  readonly title?: string;
   /** Prompt text to display. */
   readonly prompt: string;
   /** Placeholder text. */
@@ -322,6 +324,7 @@ export function inputText(
     const inputBox = capability.createInputBox();
     const session = openQuickSession(inputBox);
 
+    inputBox.title = opts.title;
     inputBox.prompt = opts.prompt;
     inputBox.placeholder = opts.placeHolder;
     inputBox.password = opts.password ?? false;

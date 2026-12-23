@@ -42,6 +42,7 @@ case.
   takes its argument types from it, and what follows the last one is dropped, as
   a menu can pass more than a command declares. The guide has a section on it,
   Command arguments.
+- `QuickInput.text` and `inputText` take a `title`, as the picks do.
 
 ### Changed
 
