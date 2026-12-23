@@ -13,6 +13,7 @@
 import { generateNonce } from '../views/webview/html.js';
 import {
   combineRequestSignals,
+  deliverEvent,
   isRpcEnvelope,
   reviveError,
   serializeError,
@@ -130,8 +131,9 @@ export interface WebviewRpcClient<
 
   /**
    * Subscribes to a one-way event sent by the extension host. Handlers run
-   * synchronously; contain expected failures so one handler cannot interrupt
-   * the remaining listeners for that event.
+   * synchronously, in the order they subscribed. One that throws does not keep
+   * the event from the others: the exception reaches the webview's console once
+   * they have run.
    */
   onEvent<K extends keyof NonNullable<S['hostEvents']>>(
     event: K,
@@ -284,9 +286,7 @@ export function createWebviewRpcClient<S extends WebviewRpcSchema = WebviewRpcSc
     }
 
     if (raw.k === 'ev') {
-      for (const fn of eventHandlers.get(raw.event) ?? []) {
-        fn(raw.payload);
-      }
+      deliverEvent(raw.event, eventHandlers.get(raw.event), raw.payload);
       return;
     }
 

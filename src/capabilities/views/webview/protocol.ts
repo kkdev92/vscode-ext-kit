@@ -150,6 +150,41 @@ export function reviveError(error: SerializedError): Error {
   return revived;
 }
 
+/**
+ * Hands an event to its handlers, then throws what failed: the one failure as it
+ * is, several as an `AggregateError`. The caller sits under the platform's own
+ * event, which logs an exception, so a failure is reported and still costs no
+ * other handler the event.
+ *
+ * Handlers come and go while an event is delivered. One that was disposed is not
+ * called any more, and one that was added waits for the next event.
+ */
+export function deliverEvent(
+  event: string,
+  handlers: ReadonlySet<(payload: unknown) => void> | undefined,
+  payload: unknown
+): void {
+  const failures: unknown[] = [];
+  for (const handler of [...(handlers ?? [])]) {
+    if (handlers?.has(handler) !== true) {
+      continue;
+    }
+    try {
+      handler(payload);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 1) {
+    // A log shows the message of an error and not what it aggregates.
+    const reasons = failures.map((failure) => serializeError(failure).message).join('; ');
+    throw new AggregateError(failures, `Handlers of the event "${event}" threw: ${reasons}`);
+  }
+  if (failures.length === 1) {
+    throw failures[0];
+  }
+}
+
 /** The longest delay a platform timer honours: 2^31 - 1 ms. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 

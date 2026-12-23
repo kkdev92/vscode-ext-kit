@@ -54,6 +54,10 @@ case.
 - A tree view whose `resolveProvider` returns something other than a tree fails
   activation with the view's id. It used to register and stay empty, and opening
   it showed `source.getChildren is not a function`.
+- An `rpc.onEvent` handler that throws no longer keeps the event from the
+  handlers after it, on either side of a webview. The exception is logged once
+  they have run. A handler that subscribes again from inside itself is called
+  once per event.
 
 ## [7.6.0] - 2026-12-14
 
