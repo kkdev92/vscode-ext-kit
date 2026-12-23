@@ -16,6 +16,7 @@ import { createFakeCommands } from '../../../src/testing/fakes/fake-commands.js'
 import { createFakeEnvironment } from '../../../src/testing/fakes/fake-environment.js';
 import { createFakeTreeViews } from '../../../src/testing/fakes/fake-treeview.js';
 import { createRecordingLogSink } from '../../../src/testing/fakes/recording-log-sink.js';
+import { createTestHost } from '../../../src/testing/test-host.js';
 import type { ModuleDefinition } from '../../../src/foundation/modules/definition.js';
 
 interface Repository {
@@ -443,6 +444,64 @@ describe('tree views', () => {
    * own bridges and leaves the source alone — is pinned by the adapter suite;
    * this runs on the fake capability, so it cannot see what an adapter does.
    */
+  // Without the check the view is registered and stays empty: the first call
+  // that fails is one VS Code makes, long after activation.
+  it.each([
+    {
+      name: 'a misspelt method',
+      provider: { getTreeItem: () => ({ label: 'a' }), getChilren: () => [] },
+      says: 'returned a value without getChildren.',
+    },
+    {
+      name: 'a number',
+      provider: 42,
+      says: 'returned a value without getTreeItem and getChildren.',
+    },
+    { name: 'nothing', provider: undefined, says: 'returned undefined.' },
+  ])('fails activation when resolveProvider returns $name', async ({ provider, says }) => {
+    const module = defineModule('projects', (builder): undefined => {
+      builder.treeViews.add({ id: 'sample.tree', resolveProvider: () => provider });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+
+    await expect(host.start()).rejects.toThrow(
+      `Tree view "sample.tree" in module "projects": resolveProvider ${says}`
+    );
+    expect(host.leaks()).toEqual({ registrations: 0, resources: 0, commands: [] });
+  });
+
+  it('releases a provider it refuses', async () => {
+    const dispose = vi.fn();
+    const module = defineModule('projects', (builder): undefined => {
+      builder.treeViews.add({ id: 'sample.tree', resolveProvider: () => ({ dispose }) });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+
+    await expect(host.start()).rejects.toThrow('without getTreeItem and getChildren');
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails activation when resolveProvider returns a promise', async () => {
+    const module = defineModule('projects', (builder): undefined => {
+      builder.treeViews.add({
+        id: 'sample.tree',
+        resolveProvider: () => Promise.reject(new Error('never observed')),
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+
+    await expect(host.start()).rejects.toThrow(/resolveProvider.*must be synchronous/u);
+  });
+
   it('disposes a declared provider exactly once, after the view that rendered it', async () => {
     const treeViews = createFakeTreeViews();
     const disposals: string[] = [];

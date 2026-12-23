@@ -360,6 +360,10 @@ export interface EditorWatcherCollection<TUses extends ServiceMap = Record<never
  * The Module RegistrationScope owns the native view and also calls the
  * provider's synchronous `dispose` when the provider exposes one.
  *
+ * `resolveProvider` returns a `TreeDataSource`, which a class that extends
+ * `BaseTreeDataProvider` is. A value without `getTreeItem` and `getChildren`
+ * fails activation, naming the view.
+ *
  * The dependency-declaring overload is listed first: overload resolution
  * takes the first match, and the no-dependency shape would otherwise absorb
  * the call.

@@ -11,6 +11,7 @@ import { createApplication } from '../../../src/foundation/application/applicati
 import { compileApplication } from '../../../src/foundation/application/plan.js';
 import { defineCommandContract } from '../../../src/foundation/commands/contract.js';
 import { defineModule } from '../../../src/foundation/modules/definition.js';
+import type { TreeItemLike } from '../../../src/foundation/platform/ports.js';
 import { serviceToken } from '../../../src/foundation/services/token.js';
 import { createFakeCommands } from '../../../src/testing/fakes/fake-commands.js';
 import { createFakeEnvironment } from '../../../src/testing/fakes/fake-environment.js';
@@ -36,6 +37,9 @@ const LintStatus = defineLanguageStatusItem({
   name: 'Lint',
   text: '$(check) Clean',
 });
+
+/** The two methods a tree view's provider has to have, for a tree that stays empty. */
+const noRows = { getTreeItem: (row: TreeItemLike) => row, getChildren: () => [] };
 
 describe('UI models through the Test Host', () => {
   it('creates declared items at activation and disposes them on stop', async () => {
@@ -194,6 +198,7 @@ describe('UI models through the Test Host', () => {
     );
     const module = defineModule('trees', (builder): undefined => {
       builder.services.singleton(ProviderToken, () => ({
+        ...noRows,
         name: 'provider',
         disposed: false,
         dispose(): void {
@@ -243,6 +248,7 @@ describe('UI models through the Test Host', () => {
     const Tree = serviceToken<{ drops: string[]; disposeCount: number; dispose(): void }>('tree');
     const module = defineModule('trees', (builder): undefined => {
       builder.services.singleton(Tree, () => ({
+        ...noRows,
         drops: [],
         disposeCount: 0,
         dispose(): void {
@@ -289,6 +295,7 @@ describe('UI models through the Test Host', () => {
       builder.treeViews.add({
         id: 'projects',
         resolveProvider: () => ({
+          ...noRows,
           dispose: () => {
             disposed++;
           },
