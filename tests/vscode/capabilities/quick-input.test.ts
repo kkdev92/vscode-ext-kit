@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import type * as vscode from 'vscode';
+
+import { PickButtonLocation } from '../../../src/foundation/platform/ports.js';
 
 /**
  * What the quick-input adapter touches, and when.
@@ -54,5 +57,17 @@ describe('the quick-input adapter', () => {
     const capability = createVSCodeQuickInputCapability();
 
     expect(capability.backButton).toBe(capability.backButton);
+  });
+
+  it('names the places of a button by the numbers VS Code has for them', () => {
+    // The compiler does the checking: another number than the one VS Code
+    // declares for a name does not fit here, and a name that is missing neither.
+    const places: {
+      readonly [
+        Name in keyof typeof vscode.QuickInputButtonLocation
+      ]: (typeof vscode.QuickInputButtonLocation)[Name];
+    } = PickButtonLocation;
+
+    expect(Object.keys(places)).toEqual(['Title', 'Inline', 'Input']);
   });
 });

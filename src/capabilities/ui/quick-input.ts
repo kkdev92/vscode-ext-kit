@@ -69,6 +69,13 @@ export interface PickOptions<T extends QuickPickItemLike = QuickPickItemLike> {
   readonly matchOnDescription?: boolean;
   /** Include item details when filtering (default: false). */
   readonly matchOnDetail?: boolean;
+  /**
+   * Leave the list where it is when the `items` of the open picker are
+   * replaced, as {@link onTriggerItemButton} does to take a row out (default:
+   * false, which scrolls back to the top). The highlight goes to the first row
+   * either way.
+   */
+  readonly keepScrollPosition?: boolean;
   /** Keep the picker open when focus moves elsewhere (default: false). */
   readonly ignoreFocusOut?: boolean;
   /**
@@ -147,6 +154,9 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
     quickPick.prompt = opts?.prompt;
     quickPick.matchOnDescription = opts?.matchOnDescription ?? false;
     quickPick.matchOnDetail = opts?.matchOnDetail ?? false;
+    if (opts?.keepScrollPosition !== undefined) {
+      quickPick.keepScrollPosition = opts.keepScrollPosition;
+    }
     quickPick.ignoreFocusOut = opts?.ignoreFocusOut ?? false;
     quickPick.canSelectMany = many;
     if (opts?.buttons !== undefined) {
@@ -276,6 +286,22 @@ export interface InputTextOptions {
   readonly placeHolder?: string;
   /** Initial value. */
   readonly value?: string;
+  /**
+   * The part of {@link value} that is selected when the box opens: the index of
+   * its first character and the index after its last (default: all of it). With
+   * two equal numbers nothing is selected, and the cursor is put there.
+   *
+   * @example
+   * ```ts
+   * // Typing replaces the name and leaves the extension.
+   * const renamed = await inputText(ui, {
+   *   prompt: 'New name',
+   *   value: 'notes.md',
+   *   valueSelection: [0, 'notes'.length],
+   * });
+   * ```
+   */
+  readonly valueSelection?: readonly [start: number, end: number];
   /** Password input mode. */
   readonly password?: boolean;
   /**
@@ -331,6 +357,9 @@ export function inputText(
     inputBox.ignoreFocusOut = opts.ignoreFocusOut ?? false;
     if (opts.value !== undefined) {
       inputBox.value = opts.value;
+    }
+    if (opts.valueSelection !== undefined) {
+      inputBox.valueSelection = opts.valueSelection;
     }
 
     acceptValidatedInput(
@@ -444,7 +473,8 @@ export interface PickButtonOptions {
   /** Tooltip shown when hovering over the button. */
   readonly tooltip?: string;
   /**
-   * Where the button is rendered (default: the title bar).
+   * Where the button is rendered, as a {@link PickButtonLocation} (default: the
+   * title bar).
    *
    * Ignored for buttons attached to an item via
    * {@link PickItemDisplay.buttons} — VS Code always renders those inline on

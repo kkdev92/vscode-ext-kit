@@ -52,6 +52,20 @@ describe('pickOne / pickMany', () => {
     expect(quickPick?.disposed).toBe(true);
   });
 
+  it('leaves the list where it is when its rows are replaced, if asked to', async () => {
+    const ui = createFakeQuickInput();
+    const asked = pickOne(ui, items, { keepScrollPosition: true });
+    const notAsked = pickOne(ui, items);
+
+    // Scrolling back to the top is what VS Code does unless it is told not to.
+    expect(ui.quickPicks.map((quickPick) => quickPick.keepScrollPosition)).toEqual([true, false]);
+
+    ui.quickPicks.forEach((quickPick) => {
+      quickPick._hide();
+    });
+    await Promise.all([asked, notAsked]);
+  });
+
   it('resolves all selected items for pickMany', async () => {
     const ui = createFakeQuickInput();
     const pending = pickMany(ui, items);
@@ -391,6 +405,20 @@ describe('inputText', () => {
     await expect(pending).resolves.toBe('Ada');
     expect(inputBox?.disposed).toBe(true);
     expect(inputBox?.listenerCount).toBe(0);
+  });
+
+  it('opens with the part of the value selected that it was given', async () => {
+    const ui = createFakeQuickInput();
+    const asked = inputText(ui, { prompt: 'Name?', value: 'notes.md', valueSelection: [0, 5] });
+    const notAsked = inputText(ui, { prompt: 'Name?', value: 'notes.md' });
+
+    // `undefined` is the whole value, and an empty range only places the cursor.
+    expect(ui.inputBoxes.map((inputBox) => inputBox.valueSelection)).toEqual([[0, 5], undefined]);
+
+    ui.inputBoxes.forEach((inputBox) => {
+      inputBox._hide();
+    });
+    await Promise.all([asked, notAsked]);
   });
 
   it('resolves undefined on hide', async () => {

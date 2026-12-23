@@ -93,7 +93,11 @@ sets a context key with the last.
 See [UI](#ui) and [Opening the log](#opening-the-log). The options of
 `QuickInput.one` and `QuickInput.many` carry what `createQuickPick` is usually
 reached for: a callback as the highlighted row changes, buttons, and a signal
-that closes the picker.
+that closes the picker. A button takes a `PickButtonLocation` to be somewhere
+else than in the title bar, and `keepScrollPosition` leaves a long list where it
+is when one of its buttons takes a row out. The `valueSelection` of
+`QuickInput.text` opens the box with a part of its value selected, such as a file
+name without its extension.
 
 ### The editor
 
