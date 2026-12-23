@@ -1,9 +1,8 @@
 /**
  * Port-level file-watcher fake. Tests emit synthetic URIs; no file system is
- * watched or mutated. It applies the framework's deterministic glob subset and
- * the requested event-kind ignore flags. This is enough to test managed event
- * routing, but it is not an emulator for VS Code's full glob grammar or host
- * file-system semantics.
+ * watched or mutated. It reads the glob syntax VS Code documents and the
+ * requested event-kind ignore flags. This is enough to test managed event
+ * routing, but it is not an emulator for host file-system semantics.
  */
 import { compileFullPathGlobMatcher } from '../../capabilities/workspace/glob.js';
 import { createEmitter } from '../../foundation/internal/emitter.js';
@@ -50,8 +49,9 @@ function withoutTrailingSlashes(path: string): string {
  * Routes an emitted uri the way a native watcher would: a relative pattern only
  * sees files under its base folder, and the glob then decides.
  *
- * Uses the same deliberately limited translator as the managed engine's ignore
- * list. Native VS Code still owns the production watch-pattern interpretation.
+ * Uses the same translator as the managed engine's ignore list. Native VS Code
+ * still owns the production watch-pattern interpretation, and reads no group
+ * inside a group, which this translator does.
  * The base check compares path text with separators normalized—enough for the
  * in-memory URIs tests build, and deliberately not an implementation of URI
  * equality, case-sensitivity rules or filesystem symlink resolution.

@@ -43,7 +43,15 @@ export interface FileWatcherOptions {
    * better performance). Entries that already carry a base are unaffected.
    */
   readonly workspaceFolder?: { readonly uri: ResourceUri };
-  /** Patterns to ignore. */
+  /**
+   * Paths to leave out of what the host reports, in the syntax VS Code
+   * documents for a glob: `*`, `?`, `**`, `{a,b}`, `[a-c]` and `[!a-c]`.
+   *
+   * An entry is compared with the end of the path: `*.log` is every log file,
+   * and `dist/**` is a folder of that name with everything in it, wherever the
+   * two are. An entry with no `*` and no `?` is text and matches anywhere in
+   * the path, so `dist` also leaves out `src/distance.ts`.
+   */
   readonly ignorePatterns?: readonly string[];
   /**
    * Debounce delay in milliseconds.
