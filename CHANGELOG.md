@@ -25,6 +25,13 @@ case.
   of a language status item, and a click on one to `command:` runs that command.
   A file name, a setting of the workspace or another program's error can hold
   that form.
+- `context.resources` in a hosted service owns what the service opens, as it does
+  in a command handler: `context.resources.own(workspace.onDidChangeFolders(…))`.
+  It is released after the service's `stop`, and also when `start` throws. What
+  a background loop opened is released last, once every service has stopped and
+  the loop has ended. Releasing a subscription through `context.signal` missed
+  one case: a listener added after an `await` is not
+  called when the signal aborted during the wait.
 
 ### Fixed
 
@@ -61,6 +68,9 @@ case.
 - The examples an editor shows on hover match the API. Several did not compile,
   and those of `FileWatchers` and `onDidChangeActive` tied a subscription to a
   command, which released it as soon as the command returned.
+- `start`, `stop` and `run` of a hosted service are typed with the services the
+  module lists in `uses` when the service has no `inject` of its own. They
+  received them already.
 
 ## [7.6.0] - 2026-12-14
 

@@ -390,33 +390,32 @@ export const settingsModule = defineModule('settings', (module): undefined => {
     },
   });
 
-  // A subscription a hosted service makes is released through its signal,
-  // which aborts when the application stops and when activation ends early.
-  // Releasing it in `stop` instead would need a variable that `start` and
-  // `stop` share, outside both -- and so shared by every application built
-  // from this module.
+  // What a hosted service opens goes into its own `resources`, released when
+  // the application stops and when activation ends early. Releasing it in
+  // `stop` instead would need a variable that `start` and `stop` share,
+  // outside both -- and so shared by every application built from this module.
   module.hostedServices.add({
     id: 'settings.watcher',
     inject: { settings: ProjectSettings.token },
     start: (context, { settings }) => {
       // Fires only when *this* key's effective value actually changed — a
       // sibling key moving in the same section does not wake it.
-      const subscription = settings.watch('enabled', undefined, (enabled) => {
-        context.logger.info('projects toggled', { enabled });
-      });
+      context.resources.own(
+        settings.watch('enabled', undefined, (enabled) => {
+          context.logger.info('projects toggled', { enabled });
+        })
+      );
       // `watch` follows what one scope reads. `enabled` can also be set for a
       // single folder, which moves nothing a read without a scope returns. A
       // change event says which keys it is about wherever they were written,
       // and the listener reads again for the resources it cares about.
-      const changes = settings.onDidChange((event) => {
-        if (event.affectsKey('enabled') || event.affectsKey('exclude')) {
-          context.logger.info('which projects are listed may have changed');
-        }
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-        changes.dispose();
-      });
+      context.resources.own(
+        settings.onDidChange((event) => {
+          if (event.affectsKey('enabled') || event.affectsKey('exclude')) {
+            context.logger.info('which projects are listed may have changed');
+          }
+        })
+      );
     },
   });
 
@@ -656,11 +655,18 @@ A hosted service is for work that runs: an initialisation activation waits for,
 or a loop. A provider or an event subscription on the raw API has nothing to
 run. It only has to exist until deactivation, and `module.raw.register` owns it
 in the module's scope through `registrations.own` — see
-[the escape hatch](#the-escape-hatch). When a hosted service does subscribe to
-something in `start`, release it through `context.signal`, as the settings
-watcher above does, rather than in `stop`. The signal aborts when the
-application stops, when activation ends early, and when that `start` throws
-after subscribing, which gets no `stop` of its own.
+[the escape hatch](#the-escape-hatch).
+
+When a hosted service does open something, hand it to `context.resources`, as the
+settings watcher above does. It is kept until the application stops, also when a
+background loop returns before that. Then it is released in reverse order: after
+the service's `stop` and before an earlier service stops. What a background loop
+opened goes last, once every service has stopped and the loop has ended. A `start`
+that throws gets no `stop`, and what it had opened is released as well.
+
+`context.signal` is for cancelling the work itself. A listener on it is not the
+place to release something: added after an `await`, it is never called when the
+signal aborted during the wait, and what it was meant to release stays open.
 
 ## Workspace folders
 
@@ -705,18 +711,17 @@ export const foldersModule = defineModule('folders', (module): undefined => {
     },
   });
 
-  // Folders come and go while the extension runs. The subscription is tied to
-  // the hosted service's signal like any other.
+  // Folders come and go while the extension runs. The hosted service owns the
+  // subscription, and gives it up when it stops.
   module.hostedServices.add({
     id: 'sample.folders',
     inject: { workspace: Workspace },
     start: (context, { workspace }) => {
-      const subscription = workspace.onDidChangeFolders(() => {
-        context.logger.info('folders changed', { count: workspace.folders().length });
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        workspace.onDidChangeFolders(() => {
+          context.logger.info('folders changed', { count: workspace.folders().length });
+        })
+      );
     },
   });
 
@@ -760,12 +765,11 @@ export const presetsModule = defineModule('presets', (module): undefined => {
       }
       // Trust can be granted while the extension is running. This is where it
       // does what it held back.
-      const subscription = workspace.onDidGrantTrust(() => {
-        loadPresets(context.logger);
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        workspace.onDidGrantTrust(() => {
+          loadPresets(context.logger);
+        })
+      );
     },
   });
 
@@ -1027,15 +1031,14 @@ export const outlineModule = defineModule('outline', (module): undefined => {
     id: 'outline.shift',
     inject: { editors: Editors, outline: Outline },
     start: (context, { editors, outline }) => {
-      const subscription = editors.onDidChangeDocument(({ document, changes }) => {
-        // A document that only became unsaved, or saved, reports no spans.
-        if (changes.length > 0 && document.languageId === 'markdown') {
-          outline.shift(document, changes);
-        }
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        editors.onDidChangeDocument(({ document, changes }) => {
+          // A document that only became unsaved, or saved, reports no spans.
+          if (changes.length > 0 && document.languageId === 'markdown') {
+            outline.shift(document, changes);
+          }
+        })
+      );
     },
   });
 
@@ -1203,14 +1206,13 @@ export const contextModule = defineModule('context', (module): undefined => {
         commands.execute('setContext', 'sample.hasProjects', projects.count() > 0);
       // Awaited, so the key is in place before activation reports done.
       await publish();
-      const subscription = projects.onDidChange(() => {
-        publish().catch((error: unknown) => {
-          context.logger.warn('could not set sample.hasProjects', { error: String(error) });
-        });
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        projects.onDidChange(() => {
+          publish().catch((error: unknown) => {
+            context.logger.warn('could not set sample.hasProjects', { error: String(error) });
+          });
+        })
+      );
     },
   });
 
@@ -1423,8 +1425,8 @@ Extension Host test.
 `host.leaks()` reports what the framework still owns after `stop()` — three
 counts, and the assertion worth writing at the end of every host test. When one
 of them is not zero, `host.inspect()` says what: the scope trees, naming the
-module or operation that still holds an entry, plus the hosted services that
-never stopped and the operations that never settled.
+module, hosted service or operation that still holds an entry, plus the hosted
+services that never stopped and the operations that never settled.
 
 ## Diagnostics
 
@@ -1465,9 +1467,9 @@ export const app = defineExtension({
  *
  * It means the stop budget ran out and the remaining work was abandoned rather
  * than awaited. `details` says which phase ran out, how long it waited, which
- * hosted service was inside its `stop`, which operations never settled, and
- * which resource scopes still held entries — ids and counts, never arguments
- * or payloads.
+ * hosted service was being stopped, which operations never settled, and which
+ * resource scopes still held entries — ids and counts, never arguments or
+ * payloads.
  */
 export function unfinishedAtShutdown(): readonly HostDiagnostic[] {
   return recent.filter((diagnostic) => diagnostic.event === 'application.shutdownTimeout');

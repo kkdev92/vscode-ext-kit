@@ -71,6 +71,8 @@ import type {
 import { createServiceContainer, resolveInjected } from '../services/container.js';
 import type { ServiceContainer } from '../services/container.js';
 import type { ServiceMap, ServiceToken } from '../services/token.js';
+import { createResourceScope } from '../resources/resource-scope.js';
+import type { ResourceScope } from '../resources/resource-scope.js';
 import { ServiceLifetime } from '../services/descriptors.js';
 import type { ServiceDescriptor } from '../services/descriptors.js';
 import { createSettingsAccessor } from '../settings/accessor.js';
@@ -273,11 +275,20 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
       ? createNoopLogger()
       : createLogger(options.logSink, { application: plan.name });
 
-  /** Hosted services that have started and not yet stopped, in start order. */
-  const startedServices: {
+  /**
+   * Hosted services that began to start and have not stopped, in start order.
+   *
+   * One is listed before its `start` runs, so that a `start` that throws still
+   * has its resources released; `started` tells which of them get a `stop`.
+   */
+  const hostedServices: {
     readonly definition: HostedServiceDefinition;
     readonly injected: Readonly<Record<string, unknown>>;
+    readonly resources: ResourceScope;
+    started: boolean;
   }[] = [];
+  const startedServiceIds = (): string[] =>
+    hostedServices.filter((service) => service.started).map((service) => service.definition.id);
   const backgroundTasks: Promise<void>[] = [];
   /**
    * Operations that started and have not settled, keyed by id.
@@ -291,7 +302,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
     string,
     { readonly name: string; readonly kind: string; readonly startedAt: number }
   >();
-  /** The hosted service currently inside its `stop`, if any. */
+  /** The hosted service being stopped or releasing its resources, if any. */
   let stoppingService: string | undefined;
 
   // Observability must never interfere: a throwing observer cannot be allowed
@@ -342,7 +353,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
    */
   const describeRemaining = (): Readonly<Record<string, unknown>> => ({
     hostedServices: {
-      started: startedServices.map((started) => started.definition.id),
+      started: startedServiceIds(),
       ...(stoppingService === undefined ? {} : { stopping: stoppingService }),
     },
     operations: [...inFlightOperations].map(([id, operation]) => ({
@@ -389,15 +400,29 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
   const startHostedService = async (
     definition: HostedServiceDefinition,
     activeContainer: ServiceContainer,
+    applicationResources: ResourceScope,
     signal: AbortSignal
   ): Promise<void> => {
     const logger = rootLogger.withFields({ hostedServiceId: definition.id });
     const injected = resolveInjected(definition.dependencies, activeContainer);
+    // Attached to the application's own scope, which disposes it if stopping
+    // the services never gets that far.
+    const resources = createResourceScope(
+      `${applicationResources.name}/hostedService:${definition.id}`,
+      { signal }
+    );
+    applicationResources.attach(resources);
     const context: HostedServiceContext = {
       signal,
+      resources,
       logger,
       delay: (milliseconds) => delayWithSignal(milliseconds, signal),
     };
+    // The exact injected instances are kept so stop() receives the same ones
+    // start()/run() got — re-resolving would hand a *different* transient to
+    // stop, leaving the one actually started running.
+    const service = { definition, injected, resources, started: false };
+    hostedServices.push(service);
 
     emitDiagnostic({
       event: 'hostedService.starting',
@@ -407,10 +432,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
     if (definition.start !== undefined) {
       await definition.start(context, injected);
     }
-    // The exact injected instances are kept so stop() receives the same ones
-    // start()/run() got — re-resolving would hand a *different* transient to
-    // stop, leaving the one actually started running.
-    startedServices.push({ definition, injected });
+    service.started = true;
 
     if (definition.run !== undefined) {
       const run = definition.run;
@@ -446,34 +468,47 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
     remainingMs: () => number,
     signal: AbortSignal
   ): Promise<void> => {
-    for (let index = startedServices.length - 1; index >= 0; index -= 1) {
-      const started = startedServices[index];
-      // Truncated as the loop goes, so `startedServices` always names what is
+    for (let index = hostedServices.length - 1; index >= 0; index -= 1) {
+      const service = hostedServices[index];
+      // Truncated as the loop goes, so `hostedServices` always names what is
       // still up rather than everything that ever started -- which is what a
       // shutdown-timeout diagnostic has to report. Safe while iterating
       // backwards: only entries at or after the current index are removed.
-      startedServices.length = index;
-      const stop = started?.definition.stop;
-      if (started === undefined || stop === undefined) {
+      hostedServices.length = index;
+      if (service === undefined) {
         continue;
       }
-      const { definition, injected } = started;
+      const { definition, injected, resources, started } = service;
       const logger = rootLogger.withFields({ hostedServiceId: definition.id });
-      const context: HostedServiceStopContext = { signal, logger, remainingMs };
-      emitDiagnostic({ event: 'hostedService.stopping', details: { id: definition.id } });
-      stoppingService = definition.id;
-      try {
-        await stop(context, injected);
-        emitDiagnostic({ event: 'hostedService.stopped', details: { id: definition.id } });
-      } catch (error) {
-        logger.error('hosted service stop failed', error);
+      const failed = (message: string, error: unknown): void => {
+        logger.error(message, error);
         emitDiagnostic({
           event: 'hostedService.failed',
           details: { id: definition.id, error },
         });
-      } finally {
-        stoppingService = undefined;
+      };
+      stoppingService = definition.id;
+      if (started && definition.stop !== undefined) {
+        const context: HostedServiceStopContext = { signal, logger, remainingMs };
+        emitDiagnostic({ event: 'hostedService.stopping', details: { id: definition.id } });
+        try {
+          await definition.stop(context, injected);
+          emitDiagnostic({ event: 'hostedService.stopped', details: { id: definition.id } });
+        } catch (error) {
+          failed('hosted service stop failed', error);
+        }
       }
+      // The rest is left to the application's scope, which goes after this and
+      // after the loops have been drained: a loop may still be using what it
+      // opened, and awaiting an empty scope would only delay the next stop.
+      if (definition.run === undefined && resources.size > 0) {
+        try {
+          await resources.dispose();
+        } catch (error) {
+          failed('hosted service cleanup failed', error);
+        }
+      }
+      stoppingService = undefined;
     }
   };
 
@@ -1130,7 +1165,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           if (signal.aborted) {
             throw stopRequested();
           }
-          await startHostedService(definition, activeContainer, hostedSignal.signal);
+          await startHostedService(definition, activeContainer, resources, hostedSignal.signal);
         }
         if (signal.aborted) {
           throw stopRequested();
@@ -1207,7 +1242,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
     inspect(): ApplicationInspection {
       return {
         ...host.inspect(),
-        hostedServices: startedServices.map((started) => started.definition.id),
+        hostedServices: startedServiceIds(),
         operations: [...inFlightOperations.keys()],
         backgroundTasks: backgroundTasks.length,
       };

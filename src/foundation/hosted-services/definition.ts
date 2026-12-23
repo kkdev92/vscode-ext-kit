@@ -1,18 +1,41 @@
 import { startTimer } from '../internal/timer.js';
 import type { Logger } from '../logging/logger.js';
+import type { ResourceScope } from '../resources/resource-scope.js';
 import type { ServiceMap } from '../services/token.js';
 
 /** Context for starting or running a hosted service during the Application lifetime. */
 export interface HostedServiceContext {
   /**
    * Aborts when the application begins stopping, and when activation ends
-   * without completing after this service started.
+   * without completing after this service started. Pass it to work that can be
+   * cancelled.
    *
-   * A subscription made in `start` can be released here rather than in `stop`.
-   * The signal also covers the case `stop` cannot: a `start` that throws after
-   * subscribing, which is never followed by its own `stop`.
+   * To release something, hand it to `resources`. A listener on the signal is
+   * never called when it is added after an `await` during which the signal
+   * aborted.
    */
   readonly signal: AbortSignal;
+  /**
+   * Owns what the service opens and needs until the application stops, such as a
+   * subscription or a connection.
+   *
+   * Everything in it is then released in reverse order, after the service's
+   * `stop`. What a background loop opened goes last, once every service has
+   * stopped and the loop has ended. A `start` that throws gets no `stop`, and
+   * what it had opened is released as well.
+   *
+   * @example
+   * ```ts
+   * module.hostedServices.add({
+   *   id: 'projects.folders',
+   *   inject: { workspace: Workspace },
+   *   start: ({ logger, resources }, { workspace }) => {
+   *     resources.own(workspace.onDidChangeFolders(() => logger.info('Folders changed.')));
+   *   },
+   * });
+   * ```
+   */
+  readonly resources: ResourceScope;
   /** Logger scoped to this hosted service. */
   readonly logger: Logger;
   /**

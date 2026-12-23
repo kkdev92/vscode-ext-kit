@@ -28,18 +28,17 @@ export const foldersModule = defineModule('folders', (module): undefined => {
     },
   });
 
-  // Folders come and go while the extension runs. The subscription is tied to
-  // the hosted service's signal like any other.
+  // Folders come and go while the extension runs. The hosted service owns the
+  // subscription, and gives it up when it stops.
   module.hostedServices.add({
     id: 'sample.folders',
     inject: { workspace: Workspace },
     start: (context, { workspace }) => {
-      const subscription = workspace.onDidChangeFolders(() => {
-        context.logger.info('folders changed', { count: workspace.folders().length });
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        workspace.onDidChangeFolders(() => {
+          context.logger.info('folders changed', { count: workspace.folders().length });
+        })
+      );
     },
   });
 
