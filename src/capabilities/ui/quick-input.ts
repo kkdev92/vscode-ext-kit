@@ -412,7 +412,7 @@ export interface PickItemDisplay {
  *   toPickItem('feature', { label: 'Feature', description: 'New feature' }),
  *   toPickItem('fix', { label: 'Bug Fix', description: 'Fix a bug', icon: 'bug' }),
  * ];
- * const selected = await pickOne(items);
+ * const selected = await ask.one(items);
  * if (selected) {
  *   console.log(selected.value); // 'feature' | 'fix', not a label string
  * }
@@ -475,7 +475,7 @@ export interface PickButtonOptions {
  * @example
  * ```typescript
  * const refresh = toPickButton('refresh', { tooltip: 'Reload the list' });
- * const chosen = await pickOne(items, {
+ * const chosen = await ask.one(items, {
  *   buttons: [refresh],
  *   onTriggerButton: (button, picker) => {
  *     if (button === refresh) picker.items = reload();

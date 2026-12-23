@@ -89,7 +89,7 @@ export function unwrapOr<T, E>(result: Result<T, E>, fallback: T): T {
  *
  * @example
  * ```ts
- * const names = mapResult(result, (projects) => projects.map((p) => p.name));
+ * const names = mapResult(result, (projects: readonly Project[]) => projects.map((p) => p.name));
  * ```
  */
 export function mapResult<T, U, E>(result: Result<T, E>, fn: (value: T) => U): Result<U, E> {

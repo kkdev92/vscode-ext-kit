@@ -19,10 +19,10 @@ export interface PlatformRegistration {
  *
  * @example
  * ```ts
- * const capability: CommandCapability = {
- *   register: (id, handler) => vscode.commands.registerCommand(id, handler),
- *   execute: (id, ...args) => Promise.resolve(vscode.commands.executeCommand(id, ...args)),
- * };
+ * const capability: CommandCapability = createFakeCommands();
+ * const registration = capability.register('sample.greet', (name) => `Hello, ${String(name)}`);
+ * await capability.execute<string>('sample.greet', 'Ada'); // 'Hello, Ada'
+ * registration.dispose();
  * ```
  */
 export interface CommandCapability {

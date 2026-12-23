@@ -159,7 +159,7 @@ export interface CommandCollection<TUses extends ServiceMap = Record<never, neve
    *
    * @example
    * ```ts
-   * module.handleTextEditor(UpperCase, {
+   * module.commands.handleTextEditor(UpperCase, {
    *   inject: { history: History },
    *   execute: async (_context, editor, _args, { history }) => {
    *     await editor.transformSelections((text) => text.toUpperCase());

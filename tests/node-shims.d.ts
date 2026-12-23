@@ -20,6 +20,7 @@ declare module 'node:fs' {
     isFile(): boolean;
   }
   export function readdirSync(path: string, options: { withFileTypes: true }): Dirent[];
+  export function readdirSync(path: string, options: { recursive: true }): string[];
   export function readFileSync(path: string, encoding: 'utf8'): string;
   export function existsSync(path: string): boolean;
   export function writeFileSync(path: string, data: string, encoding: 'utf8'): void;

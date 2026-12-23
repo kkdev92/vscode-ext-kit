@@ -74,6 +74,7 @@ export interface BindCommandsOptions {
  *   applicationSignal: signal,
  *   logger,
  *   services: container,
+ *   toEditor: toActiveEditor,
  * });
  * ```
  */

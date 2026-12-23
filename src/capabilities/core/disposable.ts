@@ -123,7 +123,7 @@ export interface SubscriptionsHost {
  *
  * @example
  * ```ts
- * const scope = createScope(context);
+ * const scope = createScope(extensionContext);
  * scope.add(vscode.window.createStatusBarItem());
  * // ...later, when the feature is turned off early:
  * scope.dispose();

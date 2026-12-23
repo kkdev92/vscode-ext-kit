@@ -615,7 +615,7 @@ class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
  *
  * if (result.ok) {
  *   const { type, name, description } = result.value;
- *   await createBranch(`${type}/${name}`, description);
+ *   await openBranch(`${type}/${name}`, description);
  * }
  * ```
  */

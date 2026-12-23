@@ -89,9 +89,9 @@ export interface HostedServiceDefinition {
  *
  * @example
  * ```ts
- * while (!context.signal.aborted) {
- *   await indexer.update(context.signal);
- *   await context.delay(30_000);
+ * while (!signal.aborted) {
+ *   await indexer.update(signal);
+ *   await delayWithSignal(30_000, signal);
  * }
  * ```
  */

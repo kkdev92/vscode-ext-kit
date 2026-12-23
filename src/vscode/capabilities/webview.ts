@@ -118,7 +118,7 @@ function toPanelSurface(extensionUri: vscode.Uri, panel: vscode.WebviewPanel): W
  *
  * @example
  * ```ts
- * const capability = createVSCodeWebviewCapability(context.extensionUri);
+ * const capability = createVSCodeWebviewCapability(extensionContext.extensionUri);
  * const panel = capability.createPanel({ viewType: 'sample.preview', title: 'Preview' });
  * ```
  */

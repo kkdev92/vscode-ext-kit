@@ -240,7 +240,7 @@ function isEnvelope(value: unknown): value is StorageEnvelope<unknown> {
  *
  * @example
  * ```ts
- * const prefs = createTypedStorage(context.globalState, 'preferences', {
+ * const prefs = createTypedStorage(extensionContext.globalState, 'preferences', {
  *   defaultValue: { theme: 'dark' },
  *   version: 2,
  *   migrations: { 1: (old) => ({ ...(old as object), theme: 'dark' }) },
@@ -513,12 +513,12 @@ function registerSyncKey(globalState: StorageHost['globalState'], key: string): 
  *
  * @example
  * ```ts
- * const prefs = createGlobalStorage<UserPrefs>(context, 'preferences', {
+ * const prefs = createGlobalStorage<UserPrefs>(extensionContext, 'preferences', {
  *   defaultValue: { theme: 'dark', fontSize: 14 },
  *   version: 2,
  *   migrations: { 1: (old) => ({ ...(old as { theme: string }), fontSize: 14 }) },
  * });
- * context.subscriptions.push(prefs);
+ * extensionContext.subscriptions.push(prefs);
  * ```
  */
 export function createGlobalStorage<T>(
@@ -537,7 +537,7 @@ export function createGlobalStorage<T>(
  *
  * @example
  * ```ts
- * const recent = createWorkspaceStorage<string[]>(context, 'recentFiles', {
+ * const recent = createWorkspaceStorage<string[]>(extensionContext, 'recentFiles', {
  *   defaultValue: [],
  * });
  * ```
@@ -555,7 +555,7 @@ export function createWorkspaceStorage<T>(
  *
  * @example
  * ```ts
- * const keys = listStorageKeys(context.globalState, 'myExtension.');
+ * const keys = listStorageKeys(extensionContext.globalState, 'myExtension.');
  * ```
  */
 export function listStorageKeys(memento: MementoLike, prefix?: string): readonly string[] {

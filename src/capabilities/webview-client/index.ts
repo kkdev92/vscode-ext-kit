@@ -190,7 +190,7 @@ function defaultTarget(): MessageTargetLike | undefined {
  * rpc.onRequest('getSelection', () => ({ text: document.getSelection()?.toString() ?? '' }));
  * rpc.onEvent('theme', ({ kind }) => applyTheme(kind));
  *
- * const { ok } = await rpc.request('save', { content: editor.value }, { timeoutMs: 5000 });
+ * const { ok } = await rpc.request('save', { content: textarea.value }, { timeoutMs: 5000 });
  * rpc.emit('dirty', { isDirty: false });
  * ```
  */

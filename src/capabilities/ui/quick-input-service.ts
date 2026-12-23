@@ -23,6 +23,10 @@ import type { WizardBuilder } from './wizard.js';
  * module.commands.handle(Sync, {
  *   inject: { ask: QuickInput },
  *   execute: async (context, _args, { ask }) => {
+ *     const items = [
+ *       toPickItem('all', { label: 'Everything' }),
+ *       toPickItem('changed', { label: 'Changed only' }),
+ *     ];
  *     const target = await ask.one(items, { title: 'Sync what?', signal: context.signal });
  *     if (target === undefined) return false;
  *     return sync(target.value);
@@ -64,7 +68,7 @@ export interface QuickInputService {
    *   .wizard()
    *   .step('name', inputStep({ prompt: 'Project name' }))
    *   .step('kind', quickpickStep({ items: kinds }))
-   *   .run({ signal: context.signal });
+   *   .run({ title: 'New project', signal: context.signal });
    * ```
    */
   wizard(): WizardBuilder<Record<never, never>>;

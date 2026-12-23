@@ -20,13 +20,14 @@ import type { FileWatcherOptions, ManagedFileWatcher } from './filewatcher.js';
  * @example
  * ```ts
  * module.commands.handle(Tail, {
- *   inject: { watchers: FileWatchers },
- *   execute: async (context, [pattern], { watchers }) => {
+ *   inject: { watchers: FileWatchers, webviews: Webviews },
+ *   execute: (_context, [pattern], { watchers, webviews }) => {
+ *     const panel = webviews.openPanel({ viewType: 'sample.tail', title: 'Tail' });
  *     const watcher = watchers.watch({ patterns: pattern, debounceDelay: 500 });
- *     // Released when the command's scope unwinds; the service would release
- *     // it at shutdown regardless.
- *     context.resources.own(watcher);
- *     watcher.onDidChange((events) => view.refresh(events));
+ *     watcher.onDidChange((events) => panel.rpc.emit('changed', events.length));
+ *     // For as long as the panel is open. The command itself ends right here,
+ *     // and `context.resources` with it.
+ *     panel.onDidDispose(() => watcher.dispose());
  *   },
  * });
  * ```
