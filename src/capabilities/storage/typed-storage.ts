@@ -155,6 +155,14 @@ export interface TypedStorage<T> {
    * start both from the same value and lose one of the changes. Other windows
    * and other accessors of the key are not held off.
    *
+   * VS Code sets a limit to this in global scope. It hands a change back to the
+   * window that made it a moment later, and what it hands back replaces all of the
+   * extension's global state. A value stored in between reads as the older one
+   * until it is handed back as well, and is lost if anything else is stored before
+   * that. An update in that moment starts from the older value, so a counter that
+   * goes up several times a second can lose a step. Workspace scope is not handed
+   * back.
+   *
    * It is given what `get()` returns, and returns the value to store, or
    * `undefined` to leave what is there. It has to be synchronous, and to build a
    * new value rather than change the one it was given, which can be the declared

@@ -573,6 +573,13 @@ read — the read side falls back, so an unchecked write would fail nowhere at a
 store, or `undefined` to leave what is there. Use `set` for a value that does not
 depend on the one it replaces.
 
+In global scope, VS Code hands a change back to the window that made it a moment
+later, and what it hands back replaces all of the extension's global state. A value
+stored in between reads as the older one until it is handed back as well, and is
+lost if anything else is stored before that. An `update` in that moment starts from
+the older value too. Keep what changes several times a second in memory, and store
+it once it has settled. Workspace scope has no such gap.
+
 Secrets are strict about disclosure: a schema failure reports the key, the vendor
 and an issue count — never a message, a path or a value.
 
