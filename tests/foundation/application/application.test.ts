@@ -16,6 +16,7 @@ import { createFakeCommands } from '../../../src/testing/fakes/fake-commands.js'
 import { createFakeEnvironment } from '../../../src/testing/fakes/fake-environment.js';
 import { createFakeTreeViews } from '../../../src/testing/fakes/fake-treeview.js';
 import { createRecordingLogSink } from '../../../src/testing/fakes/recording-log-sink.js';
+import { createTestHost } from '../../../src/testing/test-host.js';
 import type { ModuleDefinition } from '../../../src/foundation/modules/definition.js';
 
 interface Repository {
@@ -381,6 +382,57 @@ describe('createApplication', () => {
 
       await expect(app.commands.execute(Validated, true)).resolves.toBe(1);
     });
+
+    // The Command Palette and a keybinding show the message and nothing else.
+    it.each([
+      {
+        name: 'the first problem and where it is',
+        issues: [{ message: 'must be a boolean', path: [0, 'force'] }],
+        says: 'Invalid arguments for "sample.validated" (args[0].force: must be a boolean).',
+      },
+      {
+        name: 'a key that is not an identifier',
+        issues: [{ message: 'must be a string', path: [1, 'file name', 2] }],
+        says: 'Invalid arguments for "sample.validated" (args[1]["file name"][2]: must be a string).',
+      },
+      {
+        name: 'a problem without a place',
+        issues: [{ message: 'expected one argument' }],
+        says: 'Invalid arguments for "sample.validated" (expected one argument).',
+      },
+      {
+        name: 'how many more there are',
+        issues: [
+          { message: 'must be a boolean', path: [0] },
+          { message: 'must be a string', path: [1] },
+          { message: 'must be a string', path: [2] },
+        ],
+        says: 'Invalid arguments for "sample.validated" (args[0]: must be a boolean; 2 more).',
+      },
+      {
+        name: 'nothing for a validator that gave no reason',
+        issues: [],
+        says: 'Invalid arguments for "sample.validated".',
+      },
+    ])('says in the message $name', async ({ issues, says }) => {
+      const Validated = defineCommandContract<readonly [], void>(
+        { id: 'sample.validated' },
+        { args: { validate: () => ({ ok: false, issues }) } }
+      );
+      const module = defineModule('projects', (builder): undefined => {
+        builder.commands.handle(Validated, () => undefined);
+        return undefined;
+      });
+      const { app, commands } = build([module]);
+      await app.activate(subscriptions());
+
+      await expect(commands.execute('sample.validated')).rejects.toMatchObject({
+        code: 'COMMAND_ARGUMENTS_INVALID',
+        message: says,
+        details: { commandId: 'sample.validated', issues },
+      });
+      await app.deactivate();
+    });
   });
 });
 
@@ -392,6 +444,64 @@ describe('tree views', () => {
    * own bridges and leaves the source alone — is pinned by the adapter suite;
    * this runs on the fake capability, so it cannot see what an adapter does.
    */
+  // Without the check the view is registered and stays empty: the first call
+  // that fails is one VS Code makes, long after activation.
+  it.each([
+    {
+      name: 'a misspelt method',
+      provider: { getTreeItem: () => ({ label: 'a' }), getChilren: () => [] },
+      says: 'returned a value without getChildren.',
+    },
+    {
+      name: 'a number',
+      provider: 42,
+      says: 'returned a value without getTreeItem and getChildren.',
+    },
+    { name: 'nothing', provider: undefined, says: 'returned undefined.' },
+  ])('fails activation when resolveProvider returns $name', async ({ provider, says }) => {
+    const module = defineModule('projects', (builder): undefined => {
+      builder.treeViews.add({ id: 'sample.tree', resolveProvider: () => provider });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+
+    await expect(host.start()).rejects.toThrow(
+      `Tree view "sample.tree" in module "projects": resolveProvider ${says}`
+    );
+    expect(host.leaks()).toEqual({ registrations: 0, resources: 0, commands: [] });
+  });
+
+  it('releases a provider it refuses', async () => {
+    const dispose = vi.fn();
+    const module = defineModule('projects', (builder): undefined => {
+      builder.treeViews.add({ id: 'sample.tree', resolveProvider: () => ({ dispose }) });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+
+    await expect(host.start()).rejects.toThrow('without getTreeItem and getChildren');
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails activation when resolveProvider returns a promise', async () => {
+    const module = defineModule('projects', (builder): undefined => {
+      builder.treeViews.add({
+        id: 'sample.tree',
+        resolveProvider: () => Promise.reject(new Error('never observed')),
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+
+    await expect(host.start()).rejects.toThrow(/resolveProvider.*must be synchronous/u);
+  });
+
   it('disposes a declared provider exactly once, after the view that rendered it', async () => {
     const treeViews = createFakeTreeViews();
     const disposals: string[] = [];

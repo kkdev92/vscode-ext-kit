@@ -960,13 +960,15 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             }
             const injected = resolveInjected(view.dependencies, activeContainer);
             const viewOptions = view.resolveOptions?.(injected) ?? view.options;
-            const provider = view.resolveProvider(injected) as TreeDataSource<never>;
-            // Claim a view-created provider before the platform call so a failed
-            // registration releases it too. DI already owns its disposable services.
-            if (typeof provider.dispose === 'function' && !activeContainer.owns(provider)) {
+            const provider = view.resolveProvider(injected) as { dispose?(): void } | undefined;
+            // Claim a view-created provider before anything below can fail, so
+            // that a rejected one is released too. DI already owns its
+            // disposable services.
+            if (typeof provider?.dispose === 'function' && !activeContainer.owns(provider)) {
               moduleRegistrations.own(provider as { dispose(): void });
             }
-            moduleRegistrations.own(capability.create(view.id, provider, viewOptions));
+            const source = toTreeDataSource(provider, view.id, module.id);
+            moduleRegistrations.own(capability.create(view.id, source, viewOptions));
           }
 
           for (const watcher of module.fileWatchers) {
@@ -1211,6 +1213,38 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
       };
     },
   };
+}
+
+/**
+ * Takes what a tree view's `resolveProvider` returned as the source of its rows.
+ *
+ * Declared as `unknown` there, because no one element type fits every view. A
+ * value without the two methods would register fine and leave the view empty:
+ * VS Code calls them later, and the failure would be its own.
+ */
+function toTreeDataSource(
+  provider: unknown,
+  viewId: string,
+  moduleId: string
+): TreeDataSource<never> {
+  const owner = `Tree view "${viewId}" in module "${moduleId}"`;
+  if (isThenable(provider)) {
+    claimRejection(provider);
+    throw new AsyncCallbackError('resolveProvider', owner);
+  }
+  if (provider === undefined || provider === null) {
+    throw new TypeError(`${owner}: resolveProvider returned ${String(provider)}.`);
+  }
+  const methods = provider as Partial<TreeDataSource<never>>;
+  const missing = (['getTreeItem', 'getChildren'] as const).filter(
+    (name) => typeof methods[name] !== 'function'
+  );
+  if (missing.length > 0) {
+    throw new TypeError(
+      `${owner}: resolveProvider returned a value without ${missing.join(' and ')}.`
+    );
+  }
+  return provider as TreeDataSource<never>;
 }
 
 /** An already-aborted signal, for stop contexts. */

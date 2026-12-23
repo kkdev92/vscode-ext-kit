@@ -4,6 +4,7 @@ import {
   defineModule,
   defineSettings,
   setting,
+  type TreeItemLike,
 } from '@kkdev92/vscode-ext-kit';
 import { assertManifestMatches, declaredContributions } from '@kkdev92/vscode-ext-kit/testing';
 
@@ -24,7 +25,11 @@ const Refresh = defineCommandContract<readonly [], void>({ id: 'sample.refresh' 
 const projects = defineModule('projects', (module) => {
   module.settings.add(Settings);
   module.commands.handle(Refresh, () => undefined);
-  module.treeViews.add({ id: 'sample.projects', resolveProvider: () => ({}) });
+  module.treeViews.add({
+    id: 'sample.projects',
+    // A provider of your own goes here; this one shows an empty view.
+    resolveProvider: () => ({ getTreeItem: (row: TreeItemLike) => row, getChildren: () => [] }),
+  });
   return undefined;
 });
 

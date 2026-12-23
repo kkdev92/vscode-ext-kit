@@ -19,6 +19,7 @@ import type {
   HostedServiceStopContext,
 } from '../hosted-services/definition.js';
 import type { HostedServiceDefinition } from '../hosted-services/definition.js';
+import { declared } from '../internal/declared.js';
 import { AsyncCallbackError } from '../internal/errors.js';
 import { frozenCopy, frozenIfArray } from '../internal/immutable.js';
 import { claimRejection, isThenable } from '../internal/thenable.js';
@@ -359,6 +360,10 @@ export interface EditorWatcherCollection<TUses extends ServiceMap = Record<never
  * The Module RegistrationScope owns the native view and also calls the
  * provider's synchronous `dispose` when the provider exposes one.
  *
+ * `resolveProvider` returns a `TreeDataSource`, which a class that extends
+ * `BaseTreeDataProvider` is. A value without `getTreeItem` and `getChildren`
+ * fails activation, naming the view.
+ *
  * The dependency-declaring overload is listed first: overload resolution
  * takes the first match, and the no-dependency shape would otherwise absorb
  * the call.
@@ -620,12 +625,23 @@ interface RawRegistration {
 const EMPTY_MAP: ServiceMap = Object.freeze({});
 
 /**
- * Snapshots a declared `inject` map. Preflight resolves these tokens, so the
+ * Snapshots a declared map of tokens. Preflight resolves these tokens, so the
  * set it validated must be the set the host resolves — the caller's object is
  * copied rather than referenced.
+ *
+ * @param describe - Words an error about the token under the given name
  */
-function snapshotInject(inject: ServiceMap | undefined): ServiceMap {
-  return inject === undefined ? EMPTY_MAP : Object.freeze({ ...inject });
+export function snapshotTokens(
+  tokens: ServiceMap | undefined,
+  describe: (name: string) => string
+): ServiceMap {
+  if (tokens === undefined) {
+    return EMPTY_MAP;
+  }
+  for (const [name, token] of Object.entries(tokens)) {
+    declared(token, describe(name));
+  }
+  return Object.freeze({ ...tokens });
 }
 
 /**
@@ -645,6 +661,10 @@ function withAmbient(
   if (inject === undefined) {
     return ambient;
   }
+  const own = snapshotTokens(
+    inject,
+    (name) => `${owner} in module "${moduleId}" injects "${name}", which`
+  );
   const clashes = Object.keys(inject).filter((name) => name in ambient);
   if (clashes.length > 0) {
     throw new TypeError(
@@ -652,7 +672,7 @@ function withAmbient(
         'which the module already declares in `uses`. Rename one of them.'
     );
   }
-  return Object.freeze({ ...ambient, ...inject });
+  return Object.freeze({ ...ambient, ...own });
 }
 
 /**
@@ -666,7 +686,8 @@ function withAmbient(
  *
  * @throws {TypeError} when no configure callback is supplied, a service or
  * command registration lacks its required callback, an editor watcher lists no
- * events, or a local `inject` name duplicates one from `uses`.
+ * events, a local `inject` name duplicates one from `uses`, or a declaration is
+ * `undefined`, which files that import each other produce.
  * @throws {AsyncCallbackError} when `configure` returns a thenable. No
  * `ModuleDefinition` is returned in either case.
  *
@@ -725,7 +746,10 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
   }
   // Snapshotted like every other declared map: preflight validates this exact
   // set, so the caller's object must not be able to change underneath it.
-  const ambient = snapshotInject(options.uses);
+  const ambient = snapshotTokens(
+    options.uses,
+    (name) => `Module "${id}" lists "${name}" in \`uses\`, which`
+  );
 
   const services: ServiceDescriptor[] = [];
   const commands: CommandDefinition[] = [];
@@ -743,11 +767,18 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
   const webviewSerializers: WebviewPanelSerializerDefinition[] = [];
   const rawRegistrations: RawRegistrationDefinition[] = [];
 
+  /** Records a definition that some other file declares. */
+  const record = <T>(list: T[], definition: T, kind: string): void => {
+    list.push(declared(definition, `A ${kind} added to module "${id}"`));
+  };
+
   const addService = (
     token: ServiceToken<unknown>,
     lifetime: ServiceLifetime,
     second: unknown
   ): void => {
+    declared(token, `The token of a service in module "${id}"`);
+    declared(second, `The factory of service "${token.id}" in module "${id}"`);
     if (typeof second === 'function') {
       services.push({
         token,
@@ -766,10 +797,22 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
     services.push({
       token,
       lifetime,
-      dependencies: snapshotInject(registration.inject),
+      dependencies: snapshotTokens(
+        registration.inject,
+        (name) => `Service "${token.id}" in module "${id}" injects "${name}", which`
+      ),
       create,
       moduleId: id,
     });
+  };
+
+  const checkHandled = (
+    contract: CommandContract<readonly unknown[], unknown>,
+    handler: unknown,
+    kind: string
+  ): void => {
+    declared(contract, `A ${kind} contract handled in module "${id}"`);
+    declared(handler, `The handler of ${kind} "${contract.descriptor.id}" in module "${id}"`);
   };
 
   const builder: ModuleBuilder = {
@@ -784,6 +827,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
 
     commands: {
       handle(contract: CommandContract<readonly unknown[], unknown>, second: unknown): void {
+        checkHandled(contract, second, 'command');
         if (typeof second === 'function') {
           const execute = second as (
             context: OperationContext,
@@ -824,6 +868,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
         contract: CommandContract<readonly unknown[], unknown>,
         second: unknown
       ): void {
+        checkHandled(contract, second, 'text editor command');
         if (typeof second === 'function') {
           const execute = second as (
             context: OperationContext,
@@ -906,12 +951,13 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
 
     settings: {
       add<TSpecs extends SettingSpecs>(definition: SettingsDefinition<TSpecs>): void {
-        settings.push(definition);
+        record<SettingsRegistration>(settings, definition, 'settings definition');
       },
     },
 
     storage: {
       add<T>(definition: StorageDefinition<T>): void {
+        declared(definition, `A storage definition added to module "${id}"`);
         storage.push({
           key: definition.key,
           scope: definition.scope,
@@ -924,6 +970,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
 
     secrets: {
       add<T>(definition: SecretDefinition<T>): void {
+        declared(definition, `A secret definition added to module "${id}"`);
         secrets.push({
           key: definition.key,
           schema: definition.schema,
@@ -994,13 +1041,13 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
 
     statusBar: {
       add(definition: StatusBarItemDefinition): void {
-        statusBarItems.push(definition);
+        record(statusBarItems, definition, 'status bar item');
       },
     },
 
     languageStatus: {
       add(definition: LanguageStatusItemDefinition): void {
-        languageStatusItems.push(definition);
+        record(languageStatusItems, definition, 'language status item');
       },
     },
 
