@@ -112,8 +112,8 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint src tests fixtures --max-warnings 0",
     "lint:fix": "eslint src tests fixtures --fix",
-    "format": "prettier --write \"{src,tests,fixtures,docs}/**/*.ts\" \"{bin,scripts,fixtures,tests}/**/*.{mjs,cjs}\"",
-    "format:check": "prettier --check \"{src,tests,fixtures,docs}/**/*.ts\" \"{bin,scripts,fixtures,tests}/**/*.{mjs,cjs}\"",
+    "format": "prettier --write \"{src,tests,fixtures,docs,examples}/**/*.{ts,mts}\" \"{bin,scripts,fixtures,tests,examples}/**/*.{mjs,cjs}\"",
+    "format:check": "prettier --check \"{src,tests,fixtures,docs,examples}/**/*.{ts,mts}\" \"{bin,scripts,fixtures,tests,examples}/**/*.{mjs,cjs}\"",
     "knip": "knip",
     "docs:api": "typedoc",
     "verify:package": "node scripts/verify-package.mjs",
@@ -142,10 +142,10 @@
       "prettier --write",
       "eslint --fix"
     ],
-    "docs/**/*.ts": [
+    "{docs,examples}/**/*.{ts,mts}": [
       "prettier --write"
     ],
-    "{bin,scripts}/**/*.{mjs,cjs}": [
+    "{bin,scripts,examples}/**/*.{mjs,cjs}": [
       "prettier --write"
     ]
   },

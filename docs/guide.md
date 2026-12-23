@@ -1,8 +1,10 @@
 # Guide
 
 Everything past the [quick start](https://github.com/kkdev92/vscode-ext-kit#quick-start), one topic at a time.
-Every code block on this page is a file under [`samples/`](https://github.com/kkdev92/vscode-ext-kit/tree/main/docs/samples) that
-`npm run typecheck` compiles, so nothing here can go stale quietly.
+Every code block on this page is a file that CI compiles, under
+[`samples/`](https://github.com/kkdev92/vscode-ext-kit/tree/main/docs/samples) or in the
+[starter project](https://github.com/kkdev92/vscode-ext-kit/tree/main/examples/starter), so
+nothing here can go stale quietly.
 
 Where each piece sits, before the details:
 
@@ -1389,6 +1391,27 @@ extension: the same compiled plan, with one fake per capability port. Every fake
 and its real adapter share a single contract suite, so a fake that drifts from
 VS Code fails this repo's own build.
 
+Vitest needs one thing before the first test. A test imports your extension, the
+extension imports this package, and this package imports `vscode`, which exists
+only inside VS Code. Merge `vscodeExtKitVitestConfig` into your configuration, and
+all of them get a stand-in:
+
+<!-- sample: examples/starter/vitest.config.mts -->
+
+```ts
+import { vscodeExtKitVitestConfig } from '@kkdev92/vscode-ext-kit/testing/vitest-config';
+import { defineConfig, mergeConfig } from 'vitest/config';
+
+// `vscode` exists only inside VS Code. This gives a stand-in to whatever imports
+// it, the kit included; without it a test stops at "Cannot find package 'vscode'".
+export default mergeConfig(
+  vscodeExtKitVitestConfig,
+  defineConfig({ test: { include: ['tests/**/*.test.ts'] } })
+);
+```
+
+After that, a test imports the extension and runs it:
+
 <!-- sample: docs/samples/testing.ts -->
 
 ```ts
@@ -1449,18 +1472,11 @@ export async function readsASetting(): Promise<void> {
 }
 ```
 
-For code that talks to `vscode` directly, the kit also ships the low-level mock:
-
-```ts
-import { createVSCodeMock } from '@kkdev92/vscode-ext-kit/testing';
-import { vi } from 'vitest';
-
-vi.mock('vscode', () => createVSCodeMock(vi));
-```
-
-Or point Vitest's `resolve.alias` at the ready-made stand-in, which reaches
-`dist/` bundles too — spread `vscodeExtKitVitestConfig` from
-`@kkdev92/vscode-ext-kit/testing/vitest-config`.
+Code of yours that calls `vscode` directly gets the same stand-in. Its functions
+are `vi.fn()`, so a test imports `vscode` too and looks at the calls. It has only
+the part of the API that `createVSCodeMock` lists, and with another test runner
+that function, from `@kkdev92/vscode-ext-kit/testing`, is how to build one. A mock
+declared in the test file alone does not reach this package.
 
 The Test Host does not reproduce VS Code. Anything that depends on what VS Code
 does _with_ what you hand it — rather than on what it hands back — needs a real

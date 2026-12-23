@@ -142,7 +142,8 @@ jobs:
   # throwaway project with a stub `vscode`, imports every subpath, checks that
   # `require` is rejected (the package is ESM-only), and type-checks a consumer
   # file against the packed .d.ts under nodenext. Blocking: every one of those is
-  # part of the published contract.
+  # part of the published contract. It also runs a copy of `examples/starter`,
+  # its tests and its bundle, against the same tarball.
   package:
     runs-on: ubuntu-latest
 

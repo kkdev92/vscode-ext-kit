@@ -68,7 +68,7 @@ npm run lint              # type-aware ESLint over src, tests and fixtures, --ma
 npm run format            # prettier
 npm run knip              # dead code
 npm run docs:api          # TypeDoc into docs/api; warnings are errors
-npm run verify:package    # pack, install into a throwaway consumer, import every subpath
+npm run verify:package    # pack, install into a throwaway consumer, import every subpath, run the starter
 npm run test:eh           # the desktop fixture in a real VS Code Extension Host (downloads VS Code)
 npm run test:web          # the web fixture in VS Code for the Web, in a headless browser
 npm run check:vscode-api  # has the stable VS Code API moved past engines.vscode? (network)
@@ -111,6 +111,13 @@ Rules the import-graph test holds:
 
 `tests/` mirrors `src/`: a test lives at the path of the code it exercises.
 Contract suites sit next to the port they pin.
+
+`examples/starter` is a whole extension for a reader to copy. `verify:package`
+copies it too, and runs its tests and its bundle against the packed package,
+with the tools this repository has installed; that is why it has no lockfile. It
+asks for the minor version it is in, since it may use anything that version has:
+raising the version of the package raises that range as well, and the check fails
+until it does.
 
 ## Invariants
 
@@ -181,7 +188,7 @@ Conventional commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`,
 like, and how you know it is fixed.
 
 For a merge candidate: `npm run quality`, plus `npm run verify:package` if you
-touched `exports`, `files`, or anything about `dist`'s shape.
+touched `exports`, `files`, `examples/`, or anything about `dist`'s shape.
 
 If you change a public API, update the README — the samples under `docs/samples/`
 are compiled by `npm run typecheck` and compared to the README character for
