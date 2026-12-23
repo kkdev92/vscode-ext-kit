@@ -8,7 +8,7 @@ import {
 
 export const Reveal = defineCommandContract<readonly [WatchedUri], void>({ id: 'sample.reveal' });
 
-export const foldersModule = defineModule('folders', (module): undefined => {
+export const foldersModule = defineModule('folders', (module) => {
   module.commands.handle(Reveal, {
     inject: { workspace: Workspace },
     execute: (context, [target], { workspace }) => {
@@ -43,6 +43,4 @@ export const foldersModule = defineModule('folders', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });

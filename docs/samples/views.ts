@@ -44,7 +44,7 @@ const Tree = serviceToken<FileTree>('sample.fileTree');
 
 export const OpenPreview = defineCommandContract<readonly [], void>({ id: 'sample.openPreview' });
 
-export const viewsModule = defineModule('views', (module): undefined => {
+export const viewsModule = defineModule('views', (module) => {
   module.services.singleton(Tree, () => new FileTree());
 
   // Created at activation and disposed with the application. The view is
@@ -79,6 +79,4 @@ export const viewsModule = defineModule('views', (module): undefined => {
       await panel.setHtmlFromTemplate('media/preview.html', { title: 'Preview' });
     },
   });
-
-  return undefined;
 });

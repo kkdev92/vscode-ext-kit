@@ -19,7 +19,7 @@ const SyncStatus = defineStatusBarItem({
 
 export const Sync = defineCommandContract<readonly [], boolean>({ id: 'sample.sync' });
 
-export const uiModule = defineModule('ui', (module): undefined => {
+export const uiModule = defineModule('ui', (module) => {
   module.statusBar.add(SyncStatus);
 
   module.commands.handle(Sync, {
@@ -53,6 +53,4 @@ export const uiModule = defineModule('ui', (module): undefined => {
       return true;
     },
   });
-
-  return undefined;
 });

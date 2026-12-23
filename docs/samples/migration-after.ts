@@ -32,7 +32,7 @@ export const CountProjects = defineCommandContract<readonly [], number>({
   id: 'sample.countProjects',
 });
 
-export const projectsModule = defineModule('projects', (module): undefined => {
+export const projectsModule = defineModule('projects', (module) => {
   module.settings.add(Settings);
 
   // The module-level `let index` becomes a service: built by the container,
@@ -86,8 +86,6 @@ export const projectsModule = defineModule('projects', (module): undefined => {
       }
     },
   });
-
-  return undefined;
 });
 
 // Preflight runs here, at import time. `activate` and `deactivate` are the

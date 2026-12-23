@@ -32,7 +32,7 @@ export const Remember = defineCommandContract<readonly [path: string], number>({
   id: 'sample.remember',
 });
 
-export const storageModule = defineModule('storage', (module): undefined => {
+export const storageModule = defineModule('storage', (module) => {
   module.storage.add(RecentProjects);
   module.secrets.add(ApiToken);
 
@@ -52,6 +52,4 @@ export const storageModule = defineModule('storage', (module): undefined => {
       return secret === undefined ? next.length : next.length + 1;
     },
   });
-
-  return undefined;
 });

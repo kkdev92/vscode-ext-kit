@@ -142,7 +142,7 @@ export const Rebuild = defineCommandContract<readonly [force: boolean], number>(
   id: 'sample.rebuild',
 });
 
-export const projectsModule = defineModule('projects', (module): undefined => {
+export const projectsModule = defineModule('projects', (module) => {
   module.services.singleton(ProjectIndex, () => {
     let known = 0;
     return {
@@ -170,8 +170,6 @@ export const projectsModule = defineModule('projects', (module): undefined => {
       return index.rebuild(context.signal);
     },
   });
-
-  return undefined;
 });
 ```
 

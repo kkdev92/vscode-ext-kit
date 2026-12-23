@@ -6,7 +6,7 @@ interface Cache {
 }
 const Cache = serviceToken<Cache>('sample.cache');
 
-export const backgroundModule = defineModule('background', (module): undefined => {
+export const backgroundModule = defineModule('background', (module) => {
   module.services.singleton(Cache, () => ({
     warm: () => Promise.resolve(),
     invalidate: () => undefined,
@@ -54,6 +54,4 @@ export const backgroundModule = defineModule('background', (module): undefined =
       cache.invalidate(events.map((event) => event.uri.fsPath));
     },
   });
-
-  return undefined;
 });

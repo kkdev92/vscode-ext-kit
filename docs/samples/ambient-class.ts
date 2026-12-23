@@ -30,7 +30,7 @@ class SaveReporter {
 
 const Reporter = serviceToken<SaveReporter>('sample.saveReporter');
 
-export const reportingModule = defineModule('reporting', (module): undefined => {
+export const reportingModule = defineModule('reporting', (module) => {
   // Built by the container, so every callback that asks for the token gets the
   // one instance. A service is the one declaration a module's ambient set does
   // not reach, so it names the map as its own `inject`.
@@ -51,6 +51,4 @@ export const reportingModule = defineModule('reporting', (module): undefined => 
       }
     },
   });
-
-  return undefined;
 });

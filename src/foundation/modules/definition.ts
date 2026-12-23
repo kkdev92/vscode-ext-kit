@@ -547,11 +547,10 @@ export interface DefineModuleOptions<TUses extends ServiceMap = Record<never, ne
    * const projects = defineModule(
    *   'projects',
    *   { uses: { notify: Notifications, l10n: Localization } },
-   *   (module): undefined => {
+   *   (module) => {
    *     module.commands.handle(Refresh, (context, _args, { notify, l10n }) => {
    *       notify.info(l10n.t('Refreshing'), { wait: false });
    *     });
-   *     return undefined;
    *   }
    * );
    * ```
@@ -711,7 +710,7 @@ function withAmbient(
  *
  * @example
  * ```ts
- * export const projectsModule = defineModule('projects', (module): undefined => {
+ * export const projectsModule = defineModule('projects', (module) => {
  *   module.services.singleton(ProjectRepository, {
  *     inject: { clock: Clock },
  *     create: ({ clock }) => new DefaultProjectRepository(clock),
@@ -722,8 +721,6 @@ function withAmbient(
  *     execute: (context, [options], { repository }) =>
  *       repository.refresh(options, context.signal),
  *   });
- *
- *   return undefined;
  * });
  * ```
  *

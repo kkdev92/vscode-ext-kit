@@ -6,7 +6,7 @@ function loadPresets(logger: Logger): void {
   logger.info('presets loaded');
 }
 
-export const presetsModule = defineModule('presets', (module): undefined => {
+export const presetsModule = defineModule('presets', (module) => {
   module.hostedServices.add({
     id: 'presets.loader',
     inject: { workspace: Workspace },
@@ -26,6 +26,4 @@ export const presetsModule = defineModule('presets', (module): undefined => {
       );
     },
   });
-
-  return undefined;
 });

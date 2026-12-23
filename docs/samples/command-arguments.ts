@@ -8,7 +8,7 @@ export const InsertText = defineCommandContract(
   { args: s.tuple([s.optional(s.object({ text: s.string({ minLength: 1 }) }))]) }
 );
 
-export const insertModule = defineModule('insert', (module): undefined => {
+export const insertModule = defineModule('insert', (module) => {
   module.commands.handle(InsertText, async (context, [options]) => {
     // Checked before this runs: `options` is absent, or has a text in it.
     const text =
@@ -17,6 +17,4 @@ export const insertModule = defineModule('insert', (module): undefined => {
       await context.editors.active?.insertAtCursor(text);
     }
   });
-
-  return undefined;
 });
