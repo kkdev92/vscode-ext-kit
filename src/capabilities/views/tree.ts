@@ -20,6 +20,7 @@ import { createEmitter } from '../../foundation/internal/emitter.js';
 import type { Emitter } from '../../foundation/internal/emitter.js';
 import { TreeItemCollapsible } from '../../foundation/platform/ports.js';
 import type {
+  AccessibilityInformationLike,
   CommandLike,
   TreeItemChecked,
   MarkdownLike,
@@ -41,6 +42,11 @@ export interface TreeItemData<T = unknown> {
   id: string;
   /** Display label. */
   label: string;
+  /**
+   * Parts of the label to highlight, such as what a search matched: for each,
+   * the index of its first character and the index after its last.
+   */
+  highlights?: readonly (readonly [start: number, end: number])[];
   /** Secondary label. */
   description?: string;
   /** Tooltip. A string is plain text; the object form is rendered as markdown. */
@@ -70,6 +76,11 @@ export interface TreeItemData<T = unknown> {
   collapsibleState?: TreeItemCollapsible;
   /** Command to execute on click. */
   command?: CommandLike;
+  /**
+   * What a screen reader says for the item. Left out, that is the tooltip when
+   * it is a string, and the label with the description otherwise.
+   */
+  accessibilityInformation?: AccessibilityInformationLike;
   /** Custom data. */
   data?: T;
 }

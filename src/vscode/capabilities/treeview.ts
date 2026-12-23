@@ -59,7 +59,14 @@ function toIconPath(icon: TreeItemIcon): NonNullable<vscode.TreeItem['iconPath']
  * absent-versus-supplied distinction at the adapter boundary.
  */
 function toTreeItem(row: TreeItemLike): vscode.TreeItem {
-  const item = new vscode.TreeItem(row.label, row.collapsibleState);
+  const label =
+    row.highlights === undefined
+      ? row.label
+      : {
+          label: row.label,
+          highlights: row.highlights.map(([start, end]): [number, number] => [start, end]),
+        };
+  const item = new vscode.TreeItem(label, row.collapsibleState);
 
   item.id = row.id;
   // A fresh TreeItem: skipping an absent field is identical to assigning
@@ -90,6 +97,14 @@ function toTreeItem(row: TreeItemLike): vscode.TreeItem {
       title: row.command.title,
       ...(row.command.tooltip === undefined ? {} : { tooltip: row.command.tooltip }),
       ...(row.command.arguments === undefined ? {} : { arguments: [...row.command.arguments] }),
+    };
+  }
+  if (row.accessibilityInformation !== undefined) {
+    item.accessibilityInformation = {
+      label: row.accessibilityInformation.label,
+      ...(row.accessibilityInformation.role === undefined
+        ? {}
+        : { role: row.accessibilityInformation.role }),
     };
   }
 

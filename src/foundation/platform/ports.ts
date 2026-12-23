@@ -960,6 +960,11 @@ export interface TreeItemLike {
   readonly id: string;
   /** The text shown. */
   readonly label: string;
+  /**
+   * Parts of the label to highlight, such as what a search matched: for each,
+   * the index of its first character and the index after its last.
+   */
+  readonly highlights?: readonly (readonly [start: number, end: number])[] | undefined;
   /** Dimmed text after the label. */
   readonly description?: string | undefined;
   /** Hover text. A string is plain text; the object form is rendered as markdown. */
@@ -979,6 +984,11 @@ export interface TreeItemLike {
   readonly collapsibleState?: TreeItemCollapsible | undefined;
   /** Run when the row is clicked. */
   readonly command?: CommandLike | undefined;
+  /**
+   * What a screen reader says for the row. Left out, that is the tooltip when it
+   * is a string, and the label with the description otherwise.
+   */
+  readonly accessibilityInformation?: AccessibilityInformationLike | undefined;
 }
 
 /**

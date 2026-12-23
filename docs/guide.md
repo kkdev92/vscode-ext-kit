@@ -1450,6 +1450,9 @@ export const viewsModule = defineModule('views', (module) => {
 
 A tree provider is plain logic — no `vscode` import — so it is testable on its
 own, and the adapter turns each row's plain data into the platform's `TreeItem`.
+A row in a list of search results can mark what matched, with `highlights`: for
+each part of the label, where it starts and where it ends. A row that says too
+little when it is read aloud takes an `accessibilityInformation`.
 A view's `options` can also be a function. The host passes it the same services
 as `resolveProvider` once per activation. For example, a favorites tree can use
 `options: ({ favorites }) => ({ dragAndDrop: favorites.dragAndDrop })` to route
