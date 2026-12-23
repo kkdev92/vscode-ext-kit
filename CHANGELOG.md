@@ -34,6 +34,9 @@ case.
 - `diffManifest`, `assertManifestMatches` and `vscode-ext-kit manifest` read a
   `contributes.configuration` that is a list of sections. They reported every
   setting of such a manifest as missing.
+- `replaceSingleton` throws when it is given a second token with the id of a
+  declared one. A replacement applies to the token object, so that fake was never
+  injected and the test ran against the real service.
 
 ## [7.6.0] - 2026-12-14
 

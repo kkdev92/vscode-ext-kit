@@ -99,6 +99,58 @@ describe('createTestHost', () => {
     await host.stop();
   });
 
+  // A token is matched by identity, so a second `serviceToken` call with the
+  // same id names a service nothing injects. The test would go on to exercise
+  // the production service while reading as if it used the fake.
+  it('rejects a replacement for a token that only shares its id with a declared one', () => {
+    const redeclared = serviceToken<Repository>(Repository.id);
+
+    expect(() =>
+      createTestHost({
+        plan,
+        configureServices: (services) => {
+          services.replaceSingleton(redeclared, () => ({ count: () => 99 }));
+        },
+      })
+    ).toThrow(
+      'replaceSingleton was given a different token with the id "projects.repository". ' +
+        'A replacement applies to the token object the plan uses, not to its id, so this one ' +
+        'would never be injected. Import the token from the module that declares it.'
+    );
+  });
+
+  it('rejects one that only shares its id with the token of a declaration', () => {
+    const redeclared = defineSettings({
+      section: 'sample.projects',
+      values: { enabled: setting.boolean({ default: true }) },
+    });
+
+    expect(() =>
+      createTestHost({
+        plan,
+        configureServices: (services) => {
+          services.replaceSingleton(redeclared.token, () => {
+            throw new Error('never created');
+          });
+        },
+      })
+    ).toThrow(`a different token with the id "${ProjectSettings.token.id}"`);
+  });
+
+  it('still adds a singleton under an id the plan does not have', async () => {
+    const Extra = serviceToken<number>('test.extra');
+    const host = createTestHost({
+      plan,
+      configureServices: (services) => {
+        services.replaceSingleton(Extra, () => 1);
+      },
+    });
+
+    await host.start();
+    await expect(host.application.commands.execute(CountProjects)).resolves.toBe(1);
+    await host.stop();
+  });
+
   it('exposes the settings fake so scoped values can be arranged', async () => {
     const host = createTestHost({ plan });
     host.settings._set('sample.projects', 'enabled', 'globalValue', false);

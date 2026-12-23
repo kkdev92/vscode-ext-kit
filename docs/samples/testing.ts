@@ -1,18 +1,11 @@
-import { serviceToken } from '@kkdev92/vscode-ext-kit';
 import { createTestHost } from '@kkdev92/vscode-ext-kit/testing';
 
-import { CountProjects } from './commands-and-services.js';
+import { CountProjects, ProjectIndex } from './commands-and-services.js';
 import { app } from './extension.js';
 
-interface ProjectIndex {
-  count(): number;
-  rebuild(signal: AbortSignal): Promise<number>;
-}
-const ProjectIndex = serviceToken<ProjectIndex>('sample.projectIndex');
-
 // The *production* plan, on fakes. Not a rebuild of it for testing: `app.plan`
-// is the very object the extension host would run, and no VS Code module is
-// loaded to get at it.
+// is the very object the extension host would run, and starting it here reaches
+// no VS Code API.
 
 export async function countsProjects(): Promise<number> {
   const host = createTestHost({ plan: app.plan });
@@ -34,7 +27,8 @@ export async function countsWithAStubbedIndex(): Promise<number> {
   const host = createTestHost({
     plan: app.plan,
     // Replace one singleton; the rest of the graph is untouched, and the plan
-    // itself is not modified.
+    // itself is not modified. The token is the one the module registered, so it
+    // is imported: a second one with the same id would be a different service.
     configureServices: (services) => {
       services.replaceSingleton(ProjectIndex, () => ({
         count: () => 99,

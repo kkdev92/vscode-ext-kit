@@ -159,6 +159,32 @@ export const FRAMEWORK_SERVICES: readonly ServiceToken<unknown>[] = Object.freez
 ]);
 
 /**
+ * Everything the container will be able to resolve.
+ *
+ * `services` is only the part a module registered directly. The framework
+ * builds a descriptor for each declared setting, storage, secret and UI item
+ * too, and synthesises its own services on top — all resolvable, none of them
+ * in `services`. One missing entry here makes preflight reject a perfectly
+ * valid application.
+ */
+export function resolvableTokens(
+  plan: Pick<
+    ApplicationPlan,
+    'services' | 'settings' | 'storage' | 'secrets' | 'statusBarItems' | 'languageStatusItems'
+  >
+): ReadonlySet<ServiceToken<unknown>> {
+  return new Set<ServiceToken<unknown>>([
+    ...plan.services.map((service) => service.token),
+    ...plan.settings.map((registration) => registration.token),
+    ...plan.storage.map((registration) => registration.token),
+    ...plan.secrets.map((registration) => registration.token),
+    ...plan.statusBarItems.map((item) => item.token),
+    ...plan.languageStatusItems.map((item) => item.token),
+    ...FRAMEWORK_SERVICES,
+  ]);
+}
+
+/**
  * The service-graph validator names its findings in its own vocabulary; here
  * they join the rest of preflight's, so a reader of `problems` sees one.
  */
@@ -454,24 +480,14 @@ export function compileApplication(options: CompileApplicationOptions): Applicat
         : undefined,
   });
 
-  /**
-   * Everything the container will be able to resolve.
-   *
-   * `services` is only the part a module registered directly. The framework
-   * builds a descriptor for each declared setting, storage, secret and UI item
-   * too, and synthesises its own services on top — all resolvable, none of them
-   * in `services`. One missing entry here makes preflight reject a perfectly
-   * valid application.
-   */
-  const registered = new Set<ServiceToken<unknown>>([
-    ...services.map((service) => service.token),
-    ...settings.map((registration) => registration.token),
-    ...storage.map((registration) => registration.token),
-    ...secrets.map((registration) => registration.token),
-    ...statusBarItems.map((item) => item.token),
-    ...languageStatusItems.map((item) => item.token),
-    ...FRAMEWORK_SERVICES,
-  ]);
+  const registered = resolvableTokens({
+    services,
+    settings,
+    storage,
+    secrets,
+    statusBarItems,
+    languageStatusItems,
+  });
 
   // The graph is checked against the same set. A service that injects a
   // declared storage or a framework token is ordinary, and the module-registered

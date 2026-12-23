@@ -17,6 +17,7 @@
  */
 import { createApplication } from '../foundation/application/application.js';
 import type { Application, ApplicationInspection } from '../foundation/application/application.js';
+import { resolvableTokens } from '../foundation/application/plan.js';
 import type { ApplicationPlan } from '../foundation/application/plan.js';
 import type { HostDiagnostic } from '../foundation/hosting/application-host.js';
 import { ServiceLifetime } from '../foundation/services/descriptors.js';
@@ -67,6 +68,10 @@ export interface ServiceOverrides {
    * Replaces (or adds) a singleton before the container is built. The
    * replacement is used everywhere that exact token object is injected and
    * never mutates the shared production plan.
+   *
+   * Import the token from the module that declares it. One made by another
+   * `serviceToken` call with the same id is a different token, which nothing
+   * injects, so it throws instead of leaving the real service in place.
    *
    * Use a fresh fake per host. A singleton may be retained until `stop()` and is
    * disposed by the host if it implements the framework's disposable contract.
@@ -232,8 +237,17 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
   const diagnostics: HostDiagnostic[] = [];
 
   const replacements = new Map<ServiceToken<unknown>, ServiceDescriptor>();
+  const resolvable = resolvableTokens(options.plan);
+  const resolvableIds = new Set([...resolvable].map((token) => token.id));
   options.configureServices?.({
     replaceSingleton<T>(token: ServiceToken<T>, create: () => T): void {
+      if (!resolvable.has(token) && resolvableIds.has(token.id)) {
+        throw new Error(
+          `replaceSingleton was given a different token with the id "${token.id}". ` +
+            'A replacement applies to the token object the plan uses, not to its id, so this one ' +
+            'would never be injected. Import the token from the module that declares it.'
+        );
+      }
       replacements.set(token, {
         token: token,
         lifetime: ServiceLifetime.Singleton,
