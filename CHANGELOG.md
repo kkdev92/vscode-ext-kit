@@ -17,6 +17,19 @@ case.
 
 ## [Unreleased]
 
+## [7.8.0] - 2026-12-23
+
+**Tree views, webview views and panels that the extension goes on using once they
+are open, its log as a service, and more to say about a row, a status item, a
+picker and progress.** The VS Code and Node.js requirements are unchanged. No
+export is removed or renamed and no signature is narrowed, but some of the changes
+can make what passed fail. `ManagedWebviewPanel` gains five members, so an object
+written by hand to stand in for one has to follow. `describePlan` lists
+`LogChannel` among the services of the framework, so a test that expects every one
+of them to be used fails until the extension uses it or the test names it. The
+fake panel throws when `reveal` is called after it was closed. The `location` of a
+progress run that a test reads can be an object.
+
 ### Added
 
 - `defineTreeView` declares a tree view that the extension goes on using. Added
@@ -2072,6 +2085,7 @@ platform support, toolchain currency, and release supply chain.
 Initial public release.
 
 [Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.7.0...HEAD
+[7.8.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.7.0...v7.8.0
 [7.7.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.6.0...v7.7.0
 [7.6.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.1...v7.6.0
 [7.5.1]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.0...v7.5.1
