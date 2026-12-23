@@ -51,13 +51,16 @@ import type {
   EditorWatcherOptions,
 } from '../../capabilities/editor/editor-watcher.js';
 import type { EditorWatcherDefinition } from '../../capabilities/editor/watcher-definition.js';
-import type { TreeViewDefinition } from '../../capabilities/views/definition.js';
+import type {
+  TreeViewDefinition,
+  TreeViewRegistration,
+} from '../../capabilities/views/definition.js';
 import type {
   WebviewPanelSerializerDefinition,
   WebviewViewDefinition,
 } from '../../capabilities/views/webview/definition.js';
 import type { ManagedWebview, ManagedWebviewPanel } from '../../capabilities/views/webview/host.js';
-import type { TreeViewOptionsLike, WebviewViewRequest } from '../platform/ports.js';
+import type { TreeDataSource, TreeViewOptionsLike, WebviewViewRequest } from '../platform/ports.js';
 import type {
   FileWatcherEvent,
   FileWatcherOptions,
@@ -363,6 +366,23 @@ export interface EditorWatcherCollection<TUses extends ServiceMap = Record<never
   ): void;
 }
 
+/** Moving rows within a declared tree, or between trees sharing a mime type. */
+export interface InjectedTreeDragAndDrop<T, TInjected> {
+  /** Carries the dragged ids. Convention: `application/vnd.code.tree.<viewid>`. */
+  readonly mimeType: string;
+  /**
+   * Called after a drop with the **ids** of the dragged rows, because ids are
+   * what reliably survive the drag's serialisation. `target` is the row they
+   * were dropped on, or `undefined` below the last one. Redrawing is the
+   * handler's job.
+   */
+  onDrop(
+    sourceIds: readonly string[],
+    target: T | undefined,
+    injected: TInjected
+  ): void | Promise<void>;
+}
+
 /**
  * Records tree views created at activation. Declared dependencies are resolved
  * through the Application container and the provider is created once while the
@@ -370,7 +390,12 @@ export interface EditorWatcherCollection<TUses extends ServiceMap = Record<never
  * The Module RegistrationScope owns the native view and also calls the
  * provider's synchronous `dispose` when the provider exposes one.
  *
- * `resolveProvider` returns a `TreeDataSource`, which a class that extends
+ * There are two ways to add one. A view that is only filled in is described in
+ * place, by its `id` and `resolveProvider`. A view the extension goes on using
+ * is declared with `defineTreeView` first, and added with its provider; the
+ * declaration's token then injects its controller.
+ *
+ * Both take a `TreeDataSource`, which a class that extends
  * `BaseTreeDataProvider` is. A value without `getTreeItem` and `getChildren`
  * fails activation, naming the view.
  *
@@ -379,6 +404,27 @@ export interface EditorWatcherCollection<TUses extends ServiceMap = Record<never
  * the call.
  */
 export interface TreeViewCollection<TUses extends ServiceMap = Record<never, never>> {
+  /** Adds a declared tree view whose provider is built from declared dependencies. */
+  add<T, TMap extends ServiceMap>(
+    view: TreeViewDefinition<T>,
+    registration: {
+      readonly inject: TMap;
+      /** What fills the view in. Resolved once, while the module binds. */
+      readonly provider: (injected: Injected<TUses & TMap>) => TreeDataSource<NoInfer<T>>;
+      /** Moving rows, with the same services the provider is given. */
+      readonly dragAndDrop?: InjectedTreeDragAndDrop<NoInfer<T>, Injected<TUses & TMap>>;
+    }
+  ): void;
+  /** Adds a declared tree view whose provider needs only the module's ambient set. */
+  add<T>(
+    view: TreeViewDefinition<T>,
+    registration: {
+      /** What fills the view in. Resolved once, while the module binds. */
+      readonly provider: (injected: Injected<TUses>) => TreeDataSource<NoInfer<T>>;
+      /** Moving rows, with the module's ambient services. */
+      readonly dragAndDrop?: InjectedTreeDragAndDrop<NoInfer<T>, Injected<TUses>>;
+    }
+  ): void;
   /** Adds a tree view whose provider is built from declared dependencies. */
   add<TMap extends ServiceMap>(definition: {
     readonly id: string;
@@ -613,7 +659,7 @@ export interface ModuleDefinition {
   /** @internal */
   readonly languageStatusItems: readonly LanguageStatusItemDefinition[];
   /** @internal */
-  readonly treeViews: readonly TreeViewDefinition[];
+  readonly treeViews: readonly TreeViewRegistration[];
   /** @internal */
   readonly webviewViews: readonly WebviewViewDefinition[];
   /** @internal */
@@ -777,7 +823,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
   const editorWatchers: EditorWatcherDefinition[] = [];
   const statusBarItems: StatusBarItemDefinition[] = [];
   const languageStatusItems: LanguageStatusItemDefinition[] = [];
-  const treeViews: TreeViewDefinition[] = [];
+  const treeViews: TreeViewRegistration[] = [];
   const webviewViews: WebviewViewDefinition[] = [];
   const webviewSerializers: WebviewPanelSerializerDefinition[] = [];
   const rawRegistrations: RawRegistrationDefinition[] = [];
@@ -1067,12 +1113,18 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
     },
 
     treeViews: {
-      add(definition: {
-        id: string;
-        inject?: ServiceMap;
-        resolveProvider: (injected: Readonly<Record<string, unknown>>) => unknown;
-        options?: TreeViewOptionsLike | NonNullable<TreeViewDefinition['resolveOptions']>;
-      }): void {
+      add(
+        first: TreeViewDefinition<unknown> | InlineTreeView,
+        registration?: DeclaredTreeView
+      ): void {
+        declared(first, `A tree view added to module "${id}"`);
+        // A declaration is known by its token, not by a second argument, so
+        // that one added without its provider is told so.
+        if ('token' in first) {
+          treeViews.push(declaredTreeView(first, registration, ambient, id));
+          return;
+        }
+        const definition = first;
         treeViews.push({
           id: definition.id,
           dependencies: withAmbient(ambient, definition.inject, `Tree view "${definition.id}"`, id),
@@ -1179,6 +1231,55 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
     requires: Object.freeze({ ...options.requires }),
     source: options.source,
   });
+}
+
+/** A tree view described in place, before normalisation. */
+interface InlineTreeView {
+  readonly id: string;
+  readonly inject?: ServiceMap;
+  readonly resolveProvider: (injected: Readonly<Record<string, unknown>>) => unknown;
+  readonly options?: TreeViewOptionsLike | NonNullable<TreeViewRegistration['resolveOptions']>;
+}
+
+/** What a declared tree view is added with, before normalisation. */
+interface DeclaredTreeView {
+  readonly inject?: ServiceMap;
+  readonly provider?: (injected: Readonly<Record<string, unknown>>) => unknown;
+  readonly dragAndDrop?: InjectedTreeDragAndDrop<unknown, Readonly<Record<string, unknown>>>;
+}
+
+/** The registration of a view declared with `defineTreeView`. */
+function declaredTreeView(
+  view: TreeViewDefinition<unknown>,
+  registration: DeclaredTreeView | undefined,
+  ambient: ServiceMap,
+  moduleId: string
+): TreeViewRegistration {
+  const provider = registration?.provider;
+  if (provider === undefined) {
+    throw new TypeError(`Tree view "${view.id}" in module "${moduleId}" has no provider.`);
+  }
+  const { id, token, ...options } = view;
+  const dragAndDrop = registration?.dragAndDrop;
+  return {
+    id,
+    token,
+    dependencies: withAmbient(ambient, registration?.inject, `Tree view "${id}"`, moduleId),
+    resolveProvider: provider,
+    options: frozenCopy(options),
+    ...(dragAndDrop === undefined
+      ? {}
+      : {
+          resolveOptions: (injected) => ({
+            ...options,
+            dragAndDrop: {
+              mimeType: dragAndDrop.mimeType,
+              onDrop: (sourceIds, target) => dragAndDrop.onDrop(sourceIds, target, injected),
+            },
+          }),
+        }),
+    moduleId,
+  };
 }
 
 /**

@@ -174,6 +174,15 @@ try {
     'confirmed: the tree change-event subscription was released with the view\n'
   );
 
+  // The in-host test asserts what a declared tree view does when it is driven;
+  // the marker is how this side knows it got that far.
+  if (index('tree:driven') === -1) {
+    fail('the declared tree view was never driven through its token', markers);
+  }
+  process.stdout.write(
+    'confirmed: a declared tree view goes to a nested row, reports the selection and opens again\n'
+  );
+
   // The timeline provider behind a raw registration. The in-host test has
   // already seen VS Code refuse a second provider under its id; after the stop
   // pipeline the fixture registers under that id again, which VS Code allows

@@ -132,6 +132,14 @@ describe.skipIf(!built)('vscode-ext-kit plan', { timeout: 30_000 }, () => {
     expect(result.stdout).toMatch(/watch_quick_follow"? (?:-\.->|->) "?svc_quick_history\b/u);
   });
 
+  it.each(['mermaid', 'dot'])('points what drives a declared view at the view in %s', (format) => {
+    const result = run('plan', fixture('graph-plan.mjs'), '--format', format);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/watch_quick_reveal"? (?:-\.->|->) "?treeview_quick_list\b/u);
+    // It is the module's own, not something the framework supplied.
+    expect(result.stdout).not.toContain('framework services');
+  });
+
   it('exits 1 on --check when preflight rejects the plan, naming every problem', () => {
     const result = run('plan', fixture('broken-plan.mjs'), '--kit', kit, '--check');
 

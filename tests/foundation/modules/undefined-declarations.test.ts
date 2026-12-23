@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { defineSecret, defineStorage } from '../../../src/capabilities/storage/definition.js';
+import type { TreeViewDefinition } from '../../../src/capabilities/views/definition.js';
 import { compileApplication } from '../../../src/foundation/application/plan.js';
 import { defineCommandContract } from '../../../src/foundation/commands/contract.js';
 import { defineModule } from '../../../src/foundation/modules/definition.js';
@@ -66,6 +67,13 @@ const CASES: readonly {
       module.treeViews.add({ id: 'sample.tree', inject, resolveProvider: () => undefined });
     },
     says: 'Tree view "sample.tree" in module "projects" injects "index", which is undefined.',
+  },
+  {
+    name: 'a tree view declared elsewhere',
+    declare: (module) => {
+      module.treeViews.add(notYet<TreeViewDefinition>(), { provider: notYet<() => never>() });
+    },
+    says: 'A tree view added to module "projects" is undefined.',
   },
   {
     name: 'the contract of a command',

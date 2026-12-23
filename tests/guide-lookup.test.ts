@@ -100,6 +100,8 @@ async function unresolved(entries: readonly string[]): Promise<string[]> {
     values: { enabled: kit.setting.boolean({ default: true }) },
   });
 
+  const View = kit.defineTreeView({ id: 'lookup.view' });
+
   const lookup = kit.defineModule('lookup', (module): undefined => {
     for (const entry of entries) {
       const [root, ...path] = entry.split('.');
@@ -108,8 +110,13 @@ async function unresolved(entries: readonly string[]): Promise<string[]> {
       }
     }
     module.settings.add(Settings);
+    module.treeViews.add(View, { provider: () => new kit.SimpleTreeDataProvider() });
     module.commands.handle(Run, {
-      inject: { ...Object.fromEntries(frameworkTokens), SettingsAccessor: Settings.token },
+      inject: {
+        ...Object.fromEntries(frameworkTokens),
+        SettingsAccessor: Settings.token,
+        ManagedTreeView: View.token,
+      },
       execute: (context, _args, services) => {
         // What a listener for the settings group is handed when it changes.
         let settingsChange: unknown;
@@ -192,9 +199,12 @@ describe('the lookup from a vscode call', () => {
       .split('\r\n')
       .join('\n');
     // A top-level declaration of the `vscode` module, from its opening line to
-    // the brace that closes it at the same depth.
+    // the brace that closes it at the same depth. An interface can take a type
+    // parameter and extend another.
     const block = (opening: string): string | undefined => {
-      const from = typings.indexOf(`\n\texport ${opening} {\n`);
+      const from = typings.search(
+        new RegExp(`\\n\\texport ${opening}(?:<\\w+>)?(?: extends [^{\\n]+)? {\\n`)
+      );
       return from === -1 ? undefined : typings.slice(from, typings.indexOf('\n\t}\n', from));
     };
     const declares = (root: string, name: string): boolean => {

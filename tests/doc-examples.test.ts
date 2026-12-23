@@ -34,6 +34,7 @@ const CONVENTIONS: Readonly<Record<string, string>> = {
   editors: `import('${KIT}').EditorService`,
   extensionContext: `import('vscode').ExtensionContext`,
   l10n: `import('${KIT}').LocalizationService`,
+  list: `import('${KIT}').ManagedTreeView`,
   logger: `import('${KIT}').Logger`,
   module: `import('${KIT}').ModuleBuilder`,
   notify: `import('${KIT}').NotificationService`,

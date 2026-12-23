@@ -128,6 +128,7 @@ export type {
   StatusBarItemHandle,
   TextDocumentChange,
   TextSelectionChange,
+  TreeViewHandle,
   WebviewPanelSurface,
   WebviewViewSurface,
 } from '../foundation/platform/ports.js';

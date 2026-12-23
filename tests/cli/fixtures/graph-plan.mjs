@@ -2,6 +2,7 @@ import {
   defineExtension,
   defineModule,
   defineSettings,
+  defineTreeView,
   serviceToken,
   setting,
 } from '../../../dist/index.js';
@@ -12,6 +13,8 @@ const Config = defineSettings({
   section: 'quick',
   values: { size: setting.integer({ default: 5 }) },
 });
+
+const List = defineTreeView({ id: 'quick.list' });
 
 const module = defineModule('quick', (m) => {
   m.settings.add(Config);
@@ -26,6 +29,13 @@ const module = defineModule('quick', (m) => {
     id: 'quick.follow',
     events: ['save'],
     inject: { history: History },
+    handle: () => undefined,
+  });
+  m.treeViews.add(List, { provider: () => ({}) });
+  m.editorWatchers.add({
+    id: 'quick.reveal',
+    events: ['active'],
+    inject: { list: List.token },
     handle: () => undefined,
   });
   return undefined;

@@ -9,14 +9,18 @@
 import * as vscode from 'vscode';
 
 import type {
-  PlatformRegistration,
   TreeDataSource,
   TreeItemIcon,
   TreeItemLike,
+  TreeRevealOptions,
   TreeViewCapability,
+  TreeViewFields,
+  TreeViewHandle,
   TreeViewOptionsLike,
+  ViewShowOptions,
 } from '../../foundation/platform/ports.js';
 import { toNativeTooltip } from './markdown.js';
+import { openView } from './view.js';
 
 /**
  * The real tree view surface, backed by `vscode.window.createTreeView`.
@@ -26,8 +30,8 @@ import { toNativeTooltip } from './markdown.js';
  * those two meet, and it is the only file in the tree stack that imports
  * `vscode`.
  *
- * Ownership: the registration returned by `create` releases everything this
- * adapter built for a view — the native view, the checkbox listener and the
+ * Ownership: the handle returned by `create` releases everything this adapter
+ * built for a view — the native view, the checkbox listener and the
  * change-event bridge — and nothing else. The source itself belongs to whoever
  * resolved it; for a module-declared view that is the module scope, which owns
  * the provider ahead of the view so the view unwinds first.
@@ -214,7 +218,7 @@ export function createVSCodeTreeViewCapability(): TreeViewCapability {
       viewId: string,
       source: TreeDataSource<never>,
       options: TreeViewOptionsLike
-    ): PlatformRegistration {
+    ): TreeViewHandle {
       const typed = source as TreeDataSource<{ id: string }>;
       const dataProvider = toTreeDataProvider(typed);
 
@@ -252,12 +256,73 @@ export function createVSCodeTreeViewCapability(): TreeViewCapability {
               );
             });
 
-      // Everything this adapter created, and nothing it did not. The source is
-      // deliberately left alone: the port makes provider disposal the caller's
-      // responsibility, and the application already owns the provider in the
-      // module scope — disposing it here as well made every provider go twice.
+      // The platform reads the name out of package.json for us, and offers no
+      // other way back to it.
+      const declaredTitle = treeView.title ?? '';
+
       let disposed = false;
       return {
+        get visible(): boolean {
+          return !disposed && treeView.visible;
+        },
+        get selection(): readonly unknown[] {
+          return disposed ? [] : treeView.selection;
+        },
+        // The platform goes on accepting these after it has let go of the view,
+        // and passes them to whichever view has the id by then.
+        patch(fields: TreeViewFields): void {
+          if (disposed) {
+            return;
+          }
+          if (fields.title !== undefined) {
+            treeView.title = fields.title ?? declaredTitle;
+          }
+          if (fields.description !== undefined) {
+            treeView.description = fields.description ?? '';
+          }
+          if (fields.message !== undefined) {
+            treeView.message = fields.message ?? '';
+          }
+          if (fields.badge !== undefined) {
+            treeView.badge = fields.badge ?? undefined;
+          }
+        },
+        async reveal(element: unknown, reveal: TreeRevealOptions = {}): Promise<void> {
+          if (disposed) {
+            return;
+          }
+          await treeView.reveal(element as { id: string }, {
+            ...(reveal.select === undefined ? {} : { select: reveal.select }),
+            ...(reveal.focus === undefined ? {} : { focus: reveal.focus }),
+            ...(reveal.expand === undefined ? {} : { expand: reveal.expand }),
+          });
+        },
+        async show(show?: ViewShowOptions): Promise<void> {
+          if (!disposed) {
+            await openView(viewId, show);
+          }
+        },
+        onDidChangeVisibility: (listener) =>
+          treeView.onDidChangeVisibility((event) => {
+            listener(event.visible);
+          }),
+        onDidChangeSelection: (listener) =>
+          treeView.onDidChangeSelection((event) => {
+            listener(event.selection);
+          }),
+        onDidExpandElement: (listener) =>
+          treeView.onDidExpandElement((event) => {
+            listener(event.element);
+          }),
+        onDidCollapseElement: (listener) =>
+          treeView.onDidCollapseElement((event) => {
+            listener(event.element);
+          }),
+        // Everything this adapter created, and nothing it did not. The source
+        // is deliberately left alone: the port makes provider disposal the
+        // caller's responsibility, and the application already owns the
+        // provider in the module scope — disposing it here as well made every
+        // provider go twice.
         dispose(): void {
           if (disposed) {
             return;

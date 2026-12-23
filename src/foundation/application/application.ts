@@ -84,6 +84,9 @@ import { Editors, createEditorService, toActiveEditor } from '../../capabilities
 import { createManagedEditorWatcher } from '../../capabilities/editor/editor-watcher.js';
 import { Secrets, createSecretStore } from '../../capabilities/secrets/secrets.js';
 import { StatusBar, createStatusBarService } from '../../capabilities/ui/status-bar-service.js';
+import type { TreeViewRegistration } from '../../capabilities/views/definition.js';
+import { createTreeViewController } from '../../capabilities/views/tree-view.js';
+import type { TreeViewController } from '../../capabilities/views/tree-view.js';
 import {
   Webviews,
   createWebviewService,
@@ -845,6 +848,28 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         }
       );
 
+      // A declared tree view's controller is made here and given its view when
+      // the module binds: a service may ask for one before the view exists, and
+      // the provider of that very view is the likeliest to.
+      const treeViewControllers = new Map<string, TreeViewController>();
+      const treeViewDescriptors: ServiceDescriptor[] = plan.treeViews.flatMap((view) => {
+        if (view.token === undefined) {
+          return [];
+        }
+        const controller = createTreeViewController();
+        treeViewControllers.set(view.id, controller);
+        resources.defer(() => {
+          controller.close();
+        });
+        return {
+          token: view.token,
+          lifetime: ServiceLifetime.Singleton,
+          dependencies: {},
+          create: () => controller.view,
+          moduleId: 'framework.treeViews',
+        };
+      });
+
       const activeContainer = createServiceContainer({
         descriptors: [
           ...plan.services,
@@ -866,6 +891,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           operationsDescriptor,
           ...statusBarDescriptors,
           ...languageStatusDescriptors,
+          ...treeViewDescriptors,
           // The container keeps the last descriptor for each token.
           ...(options.overrides?.values() ?? []),
         ],
@@ -1003,8 +1029,14 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             if (typeof provider?.dispose === 'function' && !activeContainer.owns(provider)) {
               moduleRegistrations.own(provider as { dispose(): void });
             }
-            const source = toTreeDataSource(provider, view.id, module.id);
-            moduleRegistrations.own(capability.create(view.id, source, viewOptions));
+            const source = toTreeDataSource(provider, view);
+            const native = capability.create(view.id, source, viewOptions);
+            moduleRegistrations.own(native);
+            const controller = treeViewControllers.get(view.id);
+            if (controller !== undefined) {
+              // Owned after the view, so that it lets go of it first.
+              moduleRegistrations.own(controller.attach(native));
+            }
           }
 
           for (const watcher of module.fileWatchers) {
@@ -1252,33 +1284,30 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
 }
 
 /**
- * Takes what a tree view's `resolveProvider` returned as the source of its rows.
+ * Takes what a tree view's provider callback returned as the source of its rows.
  *
- * Declared as `unknown` there, because no one element type fits every view. A
+ * Declared as `unknown` for a view described in place, because no one element
+ * type fits every view, and only as good as its types for a declared one. A
  * value without the two methods would register fine and leave the view empty:
  * VS Code calls them later, and the failure would be its own.
  */
-function toTreeDataSource(
-  provider: unknown,
-  viewId: string,
-  moduleId: string
-): TreeDataSource<never> {
-  const owner = `Tree view "${viewId}" in module "${moduleId}"`;
+function toTreeDataSource(provider: unknown, view: TreeViewRegistration): TreeDataSource<never> {
+  const owner = `Tree view "${view.id}" in module "${view.moduleId}"`;
+  // Under the name its author wrote.
+  const callback = view.token === undefined ? 'resolveProvider' : 'provider';
   if (isThenable(provider)) {
     claimRejection(provider);
-    throw new AsyncCallbackError('resolveProvider', owner);
+    throw new AsyncCallbackError(callback, owner);
   }
   if (provider === undefined || provider === null) {
-    throw new TypeError(`${owner}: resolveProvider returned ${String(provider)}.`);
+    throw new TypeError(`${owner}: ${callback} returned ${String(provider)}.`);
   }
   const methods = provider as Partial<TreeDataSource<never>>;
   const missing = (['getTreeItem', 'getChildren'] as const).filter(
     (name) => typeof methods[name] !== 'function'
   );
   if (missing.length > 0) {
-    throw new TypeError(
-      `${owner}: resolveProvider returned a value without ${missing.join(' and ')}.`
-    );
+    throw new TypeError(`${owner}: ${callback} returned a value without ${missing.join(' and ')}.`);
   }
   return provider as TreeDataSource<never>;
 }

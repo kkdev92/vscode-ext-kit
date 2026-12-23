@@ -259,7 +259,7 @@ from a `vscode` call instead, the guide has
 | `module.fileWatchers.add`                            | a debounced, batched watcher                                    |
 | `module.editorWatchers.add`                          | the same for editors and documents: focus, selection, changes   |
 | `module.statusBar.add` / `module.languageStatus.add` | a declared UI item                                              |
-| `module.treeViews.add`                               | a tree view with static or dependency-injected options          |
+| `module.treeViews.add`                               | a tree view, or a `defineTreeView` whose token drives it        |
 | `module.webviews.addView` / `.restorePanel`          | a webview view, or a panel restorer                             |
 | `module.raw.register`                                | any VS Code API with no model here, still owned and rolled back |
 

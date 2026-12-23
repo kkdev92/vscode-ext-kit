@@ -53,6 +53,11 @@
         "category": "Ext Kit Fixture"
       },
       {
+        "command": "extKitFixture.treeReport",
+        "title": "Tree Report",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.viewReport",
         "title": "View Report",
         "category": "Ext Kit Fixture"
@@ -92,6 +97,10 @@
         {
           "id": "extKitFixture.tree",
           "name": "Ext Kit Tree"
+        },
+        {
+          "id": "extKitFixture.nested",
+          "name": "Ext Kit Nested"
         }
       ]
     }

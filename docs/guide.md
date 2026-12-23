@@ -148,14 +148,17 @@ which a raw registration keeps until the application stops.
 
 ### Views
 
-| With `vscode`                                              | Here                                                  |
-| ---------------------------------------------------------- | ----------------------------------------------------- |
-| `window.createTreeView`, `window.registerTreeDataProvider` | `module.treeViews.add`, over a `BaseTreeDataProvider` |
-| `window.registerWebviewViewProvider`                       | `module.webviews.addView`                             |
-| `window.createWebviewPanel`                                | `Webviews.openPanel`                                  |
-| `window.registerWebviewPanelSerializer`                    | `module.webviews.restorePanel`                        |
+| With `vscode`                                                                  | Here                                                                                                                              |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `window.createTreeView`, `window.registerTreeDataProvider`                     | `module.treeViews.add`, over a `BaseTreeDataProvider`                                                                             |
+| `TreeView.reveal`, `TreeView.selection`, `TreeView.visible`                    | `ManagedTreeView.reveal`, `ManagedTreeView.selection`, `ManagedTreeView.visible`, injected with the `token` of a `defineTreeView` |
+| `TreeView.title`, `TreeView.description`, `TreeView.message`, `TreeView.badge` | `ManagedTreeView.patch`                                                                                                           |
+| `window.registerWebviewViewProvider`                                           | `module.webviews.addView`                                                                                                         |
+| `window.createWebviewPanel`                                                    | `Webviews.openPanel`                                                                                                              |
+| `window.registerWebviewPanelSerializer`                                        | `module.webviews.restorePanel`                                                                                                    |
 
-See [Views: trees and webviews](#views-trees-and-webviews).
+See [Views: trees and webviews](#views-trees-and-webviews), and
+[Using a tree view](#using-a-tree-view) for the second and third rows.
 
 ### Language, lifecycle and the rest
 
@@ -1383,6 +1386,105 @@ drops to the provider that owns this view's ordering.
 A webview view is registered at activation and resolved lazily; a panel comes
 from the injected service, which the container owns, so a panel still open at
 shutdown closes with everything else.
+
+### Using a tree view
+
+Added by its `id`, a tree view is filled in and that is all. To go to a row of
+it, to put a number on its icon or to read what the user has selected, declare it
+with `defineTreeView`, add it with its provider, and inject its `token`:
+
+<!-- sample: docs/samples/tree-view.ts -->
+
+```ts
+import {
+  defineCommandContract,
+  defineModule,
+  defineTreeView,
+  serviceToken,
+  SimpleTreeDataProvider,
+  type ManagedTreeView,
+  type TreeItemData,
+} from '@kkdev92/vscode-ext-kit';
+
+interface Task extends TreeItemData {
+  children?: Task[];
+}
+
+class Tasks extends SimpleTreeDataProvider<Task> {}
+
+// The type of a row is given here once. The provider, the row that `reveal`
+// takes and the rows in `selection` are all held to it.
+const TaskList = defineTreeView<Task>({ id: 'sample.tasks', canSelectMany: true });
+
+const TaskRows = serviceToken<Tasks>('sample.taskRows');
+
+export const AddTask = defineCommandContract<readonly [], void>({ id: 'sample.addTask' });
+export const FinishTasks = defineCommandContract<readonly [], void>({ id: 'sample.finishTasks' });
+
+function showCount(tasks: Tasks, list: ManagedTreeView<Task>): void {
+  const open = tasks.getRoots().length;
+  // `null` takes the number off the icon again. A field left out stays as it is.
+  list.patch({ badge: open === 0 ? null : { value: open, tooltip: `${String(open)} open` } });
+}
+
+export const tasksModule = defineModule('tasks', (module) => {
+  module.services.singleton(TaskRows, () => new Tasks());
+
+  module.treeViews.add(TaskList, {
+    inject: { tasks: TaskRows },
+    provider: ({ tasks }) => tasks,
+  });
+
+  module.commands.handle(AddTask, {
+    inject: { tasks: TaskRows, list: TaskList.token },
+    execute: async (context, _args, { tasks, list }) => {
+      const label = await context.ask.text({ prompt: 'What is there to do?' });
+      if (label === undefined) {
+        return;
+      }
+      const task: Task = { id: label, label };
+      tasks.addItem(task);
+      showCount(tasks, list);
+      // Opens the view if it is closed, and goes to the row.
+      await list.reveal(task, { focus: true });
+    },
+  });
+
+  module.commands.handle(FinishTasks, {
+    inject: { tasks: TaskRows, list: TaskList.token },
+    execute: (_context, _args, { tasks, list }) => {
+      for (const task of list.selection) {
+        tasks.removeItem(task.id);
+      }
+      showCount(tasks, list);
+    },
+  });
+});
+```
+
+The token injects a `ManagedTreeView`:
+
+- `patch` changes the title, the dimmed description after it, the line of text
+  above the rows and the badge. A title taken away with `null` goes back to the
+  name in `package.json`
+- `reveal` opens the view, brings a row into sight and selects it. To find a row
+  that has not been on screen yet, VS Code asks the provider for its parent, so a
+  provider of your own with nested rows needs `getParentOf`. Without it, `reveal`
+  rejects for such a row. `SimpleTreeDataProvider` has it
+- `show` opens the view without going to a row. With `{ preserveFocus: true }` the
+  user goes on typing where they were
+- `visible` and `selection` say what is on screen and selected now, and
+  `onDidChangeVisibility`, `onDidChangeSelection`, `onDidExpandElement` and
+  `onDidCollapseElement` tell when that changes. A subscription is yours to
+  release: `context.resources.own(list.onDidChangeSelection(…))`
+
+The provider of a view can inject the token of that same view. What it says
+before the view exists is remembered, and shown once it does. After the
+extension has stopped, every method does nothing, so work that finishes late has
+nothing to check.
+
+In a test, `host.treeViews.views` holds what each view was told, and its
+`_select` and `_setVisible` act as the user.
 
 ## Testing
 
