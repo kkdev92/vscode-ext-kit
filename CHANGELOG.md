@@ -37,6 +37,13 @@ case.
 - `replaceSingleton` throws when it is given a second token with the id of a
   declared one. A replacement applies to the token object, so that fake was never
   injected and the test ran against the real service.
+- `ignorePatterns` of a file watcher reads `{a,b}`, `?`, `[a-c]` and `[!a-c]`,
+  the rest of the syntax VS Code documents for a glob. In an entry such as
+  `**/*.{log,tmp}` they were ordinary characters, so it ignored nothing. An entry
+  that ends in `/**` now covers the folder itself, one written with `/` and no
+  `*` matches on Windows, and an empty one no longer ignores every file.
+- The Test Host's file watchers read the same syntax in `patterns`: an event for
+  `src/a.tsx` reaches a watcher on `**/*.{ts,tsx}`.
 
 ## [7.6.0] - 2026-12-14
 

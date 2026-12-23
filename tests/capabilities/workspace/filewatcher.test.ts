@@ -163,6 +163,27 @@ describe('createManagedFileWatcher', () => {
     watcher.dispose();
   });
 
+  it('reads the same syntax in an ignore pattern as in a watched one', () => {
+    vi.useFakeTimers();
+    const capability = createFakeFileWatchers();
+    const watcher = createManagedFileWatcher(capability, {
+      patterns: '**/*.{ts,tsx,log}',
+      ignorePatterns: ['**/{dist,out}/**', '*.[lt]og'],
+    });
+    const { batches, push } = collect();
+    watcher.onDidChange(push);
+
+    capability._emit('change', '/project/dist/a.ts'); // ignored
+    capability._emit('change', '/project/out/a.tsx'); // ignored
+    capability._emit('change', '/project/app.log'); // ignored
+    capability._emit('change', '/project/readme.md'); // not watched
+    capability._emit('change', '/project/src/a.tsx');
+    vi.advanceTimersByTime(100);
+
+    expect(batches[0]?.map((event) => event.uri.fsPath)).toEqual(['/project/src/a.tsx']);
+    watcher.dispose();
+  });
+
   it('delivers to a listener snapshot even when one unsubscribes mid-delivery', () => {
     vi.useFakeTimers();
     const capability = createFakeFileWatchers();

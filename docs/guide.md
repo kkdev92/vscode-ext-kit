@@ -646,6 +646,12 @@ export const backgroundModule = defineModule('background', (module): undefined =
 the user just types, inject `FileWatchers` and call `watch` — same ability, one
 entry for each of the two moments you can know the pattern.
 
+`patterns` goes to VS Code as it is, and `ignorePatterns` filters what comes back.
+It reads the same syntax (`*`, `?`, `**`, `{a,b}`, `[a-c]`, `[!a-c]`) and compares
+it with the end of the path, so `*.log` leaves out every log file. An entry with
+no `*` and no `?` is text: `dist` leaves out every path with those letters in it,
+`src/distance.ts` too, while `dist/**` leaves out only folders of that name.
+
 A hosted service is for work that runs: an initialisation activation waits for,
 or a loop. A provider or an event subscription on the raw API has nothing to
 run. It only has to exist until deactivation, and `module.raw.register` owns it
