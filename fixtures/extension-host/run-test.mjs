@@ -195,6 +195,12 @@ try {
   process.stdout.write(
     'confirmed: a panel opened beside an editor is renamed, moved and closed from its handle\n'
   );
+  if (index('log:opened') === -1) {
+    fail("the extension's log was never opened through the LogChannel service", markers);
+  }
+  process.stdout.write(
+    "confirmed: the extension's log is opened in the Output panel, with the lines written to it\n"
+  );
 
   // The timeline provider behind a raw registration. The in-host test has
   // already seen VS Code refuse a second provider under its id; after the stop

@@ -15,6 +15,7 @@ const vscodeMock = vi.hoisted(() => {
     name: string;
     disposed: boolean;
     lines: string[];
+    shows: unknown[][];
     dispose(): void;
   }[] = [];
 
@@ -29,6 +30,10 @@ const vscodeMock = vi.hoisted(() => {
       name,
       disposed: false,
       lines: [] as string[],
+      shows: [] as unknown[][],
+      show(...given: unknown[]): void {
+        channel.shows.push(given);
+      },
       trace: log,
       debug: log,
       info: log,
@@ -59,6 +64,9 @@ const vscodeMock = vi.hoisted(() => {
 vi.mock('vscode', () => vscodeMock.module);
 
 const { defineExtension } = await import('../../../src/vscode/foundation/extension.js');
+const { LogChannel } = await import('../../../src/capabilities/ui/log-channel.js');
+const { Log } = await import('../../../src/foundation/logging/token.js');
+const { defineModule } = await import('../../../src/foundation/modules/definition.js');
 
 function makeContext() {
   const subscriptions: { dispose(): unknown }[] = [];
@@ -103,9 +111,37 @@ describe('defineExtension boundary', () => {
     await expect(app.deactivate()).resolves.toBeUndefined();
   });
 
+  it('opens the channel it writes to, and creates no other', async () => {
+    vscodeMock.channels.length = 0;
+    const app = defineExtension({
+      name: 'Sample',
+      modules: [
+        defineModule('sample', (module) => {
+          module.hostedServices.add({
+            id: 'sample.reader',
+            inject: { channel: LogChannel, log: Log },
+            start: (_context, { channel, log }) => {
+              log.info('written');
+              channel.show({ preserveFocus: true });
+            },
+          });
+        }),
+      ],
+    });
+
+    await app.activate(makeContext());
+
+    expect(vscodeMock.channels).toHaveLength(1);
+    const [channel] = vscodeMock.channels;
+    expect(channel?.name).toBe('Sample');
+    expect(channel?.lines).toContainEqual(expect.stringMatching(/^written/u));
+    expect(channel?.shows).toEqual([[true]]);
+
+    await app.deactivate();
+  });
+
   it('disposes the channel when activation fails', async () => {
     vscodeMock.channels.length = 0;
-    const { defineModule } = await import('../../../src/foundation/modules/definition.js');
     const bad = defineModule('bad', (builder): undefined => {
       builder.raw.register({
         id: 'bad.bind',
@@ -132,7 +168,6 @@ describe('defineExtension boundary', () => {
  * module variable filled by a hosted service and read afterwards. That is the
  * shape this replaces.
  */
-const { defineModule } = await import('../../../src/foundation/modules/definition.js');
 const { serviceToken } = await import('../../../src/foundation/services/token.js');
 const { FrameworkError } = await import('../../../src/foundation/operations/errors.js');
 

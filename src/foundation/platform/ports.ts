@@ -597,6 +597,17 @@ export interface ClipboardCapability {
 }
 
 /**
+ * The channel the application's log goes to, as something to open.
+ *
+ * Entries do not pass through here: they reach the channel through the log sink
+ * the application was given.
+ */
+export interface LogChannelCapability {
+  /** Opens the Output panel on the channel. Nothing reports when it is open. */
+  show(options?: ViewShowOptions): void;
+}
+
+/**
  * The structural subset of `vscode.Memento` the framework needs. A real
  * `globalState`/`workspaceState` satisfies it.
  */
@@ -1037,7 +1048,7 @@ export interface ViewFields {
   readonly badge?: ViewBadge | null | undefined;
 }
 
-/** How a view is brought up. */
+/** How a view, a panel or the extension's log is brought up. */
 export interface ViewShowOptions {
   /** Leaves the focus where it is (default: `false`). */
   readonly preserveFocus?: boolean | undefined;

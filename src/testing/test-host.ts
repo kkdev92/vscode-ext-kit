@@ -31,6 +31,8 @@ import { createFakeSettings } from './fakes/fake-settings.js';
 import type { FakeSettings } from './fakes/fake-settings.js';
 import { createFakeClipboard } from './fakes/fake-clipboard.js';
 import type { FakeClipboard } from './fakes/fake-clipboard.js';
+import { createFakeLogChannel } from './fakes/fake-log-channel.js';
+import type { FakeLogChannel } from './fakes/fake-log-channel.js';
 import { createFakeFileWatchers } from './fakes/fake-filewatcher.js';
 import type { FakeFileWatchers } from './fakes/fake-filewatcher.js';
 import { createFakeSecrets, createFakeStorage } from './fakes/fake-storage.js';
@@ -142,6 +144,8 @@ export interface TestHost {
   readonly workspace: FakeWorkspace;
   /** The fake clipboard behind the Clipboard service, empty to begin with. */
   readonly clipboard: FakeClipboard;
+  /** The fake log channel behind the LogChannel service, which records each `show`. */
+  readonly logChannel: FakeLogChannel;
   /** Everything the application logged. */
   readonly logs: RecordingLogSink;
   /** Lifecycle and operation diagnostics, in order. */
@@ -233,6 +237,7 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
   // and the Workspace service reads this. They start out agreeing.
   const workspace = createFakeWorkspace(undefined, { trusted: environment.read().isTrusted });
   const clipboard = createFakeClipboard();
+  const logChannel = createFakeLogChannel();
   const logs = createRecordingLogSink();
   const diagnostics: HostDiagnostic[] = [];
 
@@ -279,6 +284,7 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
       webviews,
       workspace,
       clipboard,
+      logChannel,
     },
     logSink: logs.sink,
     onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
@@ -308,6 +314,7 @@ export function createTestHost(options: CreateTestHostOptions): TestHost {
     webviews,
     workspace,
     clipboard,
+    logChannel,
     logs,
     get diagnostics(): readonly HostDiagnostic[] {
       return diagnostics;

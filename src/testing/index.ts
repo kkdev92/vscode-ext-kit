@@ -78,6 +78,9 @@ export type {
 export { createFakeClipboard } from './fakes/fake-clipboard.js';
 export type { FakeClipboard } from './fakes/fake-clipboard.js';
 
+export { createFakeLogChannel } from './fakes/fake-log-channel.js';
+export type { FakeLogChannel } from './fakes/fake-log-channel.js';
+
 export { createFakeTreeViews } from './fakes/fake-treeview.js';
 export type { FakeTreeView, FakeTreeViews } from './fakes/fake-treeview.js';
 

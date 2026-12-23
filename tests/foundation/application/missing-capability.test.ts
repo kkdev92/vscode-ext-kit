@@ -14,6 +14,7 @@ import { defineModule } from '../../../src/foundation/modules/definition.js';
 import type { ServiceToken } from '../../../src/foundation/services/token.js';
 import { Clipboard } from '../../../src/capabilities/clipboard/clipboard.js';
 import { Editors } from '../../../src/capabilities/editor/editor.js';
+import { LogChannel } from '../../../src/capabilities/ui/log-channel.js';
 import { Localization } from '../../../src/capabilities/l10n/localization.js';
 import { Secrets } from '../../../src/capabilities/secrets/secrets.js';
 import { Notifications } from '../../../src/capabilities/ui/notifications.js';
@@ -36,6 +37,7 @@ const cases: readonly (readonly [string, ServiceToken<unknown>, string])[] = [
   ['FileWatchers', FileWatchers, 'The FileWatchers service needs a fileWatchers capability'],
   ['Workspace', Workspace, 'The Workspace service needs a workspace capability'],
   ['Clipboard', Clipboard, 'The Clipboard service needs a clipboard capability'],
+  ['LogChannel', LogChannel, 'The LogChannel service needs a logChannel capability'],
 ];
 
 describe('a framework service without its capability', () => {

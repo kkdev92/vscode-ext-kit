@@ -35,6 +35,7 @@ import { createVSCodeWorkspaceCapability } from '../capabilities/workspace.js';
 import { createVSCodeClipboardCapability } from '../capabilities/clipboard.js';
 import { createVSCodeLanguageStatusCapability } from '../capabilities/language-status.js';
 import { createVSCodeLocalizationCapability } from '../capabilities/l10n.js';
+import { createVSCodeLogChannelCapability } from '../capabilities/log-channel.js';
 import { createVSCodeNotificationCapability } from '../capabilities/notifications.js';
 import { createVSCodeProgressCapability } from '../capabilities/progress.js';
 import { createVSCodeQuickInputCapability } from '../capabilities/quick-input.js';
@@ -237,6 +238,7 @@ export function defineExtension(
           fileWatchers: createVSCodeFileWatcherCapability(),
           workspace: createVSCodeWorkspaceCapability(),
           clipboard: createVSCodeClipboardCapability(),
+          logChannel: createVSCodeLogChannelCapability(channel),
           notifications: createVSCodeNotificationCapability(),
           progress: createVSCodeProgressCapability(),
           statusBar: createVSCodeStatusBarCapability(),

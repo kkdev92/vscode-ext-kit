@@ -280,6 +280,7 @@ from a `vscode` call instead, the guide has
 | `Clipboard`                 | `readText` `writeText` — the system clipboard, as text                    |
 | `Operations`                | `run`, for work that did not start in a handler                           |
 | `Log`                       | a logger for a service, which has no operation to borrow one from         |
+| `LogChannel`                | `show` — opens the extension's log in the Output panel                    |
 | a definition's own `.token` | the settings accessor, typed storage, secret or UI controller it declared |
 
 `notify`, `ask`, `l10n`, `editors`, `commands` and `status` are on every
