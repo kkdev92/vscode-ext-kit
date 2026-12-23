@@ -31,6 +31,9 @@ case.
 - `Notifications.confirm` no longer shows a Cancel button next to No. VS Code
   adds one to a modal in which no button closes it, and both answered `false`.
   No is now the button that Escape and the dialog's close button press.
+- `diffManifest`, `assertManifestMatches` and `vscode-ext-kit manifest` read a
+  `contributes.configuration` that is a list of sections. They reported every
+  setting of such a manifest as missing.
 
 ## [7.6.0] - 2026-12-14
 

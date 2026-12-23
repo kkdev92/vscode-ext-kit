@@ -132,6 +132,14 @@ export interface ManifestMismatch {
   readonly paste?: string;
 }
 
+/** The properties of one `contributes.configuration` entry, by setting key. */
+type ManifestSettings = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
+/** One category of the Settings editor, as the manifest writes it. */
+interface ConfigurationSection {
+  readonly properties?: ManifestSettings;
+}
+
 /**
  * The narrow `package.json` projection this assertion reads.
  * Unknown contribution points and human-facing fields are deliberately ignored
@@ -140,9 +148,7 @@ export interface ManifestMismatch {
 interface Manifest {
   readonly contributes?: {
     readonly commands?: readonly { readonly command?: unknown }[];
-    readonly configuration?: {
-      readonly properties?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-    };
+    readonly configuration?: ConfigurationSection | readonly ConfigurationSection[];
     readonly views?: Readonly<Record<string, readonly { readonly id?: unknown }[]>>;
     readonly keybindings?: readonly { readonly command?: unknown }[];
   };
@@ -221,6 +227,22 @@ function viewIds(manifest: Manifest): readonly string[] {
     .filter((id): id is string => typeof id === 'string');
 }
 
+/**
+ * Every setting the manifest contributes.
+ *
+ * `contributes.configuration` is one section or a list of them, a category of
+ * the Settings editor each. Which one a setting sits in is presentation, so the
+ * comparison reads them as one.
+ */
+function manifestSettings(manifest: Manifest): ManifestSettings {
+  const configuration = manifest.contributes?.configuration ?? [];
+  const sections: readonly ConfigurationSection[] =
+    configuration instanceof Array ? configuration : [configuration];
+  return Object.fromEntries(
+    sections.flatMap((section) => Object.entries(section.properties ?? {}))
+  );
+}
+
 function boundCommandIds(manifest: Manifest): readonly string[] {
   return (manifest.contributes?.keybindings ?? [])
     .map((entry) => entry.command)
@@ -263,7 +285,7 @@ function checkSettings(manifest: Manifest, declared: DeclaredContributions): Man
   if (declared.settings === undefined) {
     return [];
   }
-  const properties = manifest.contributes?.configuration?.properties ?? {};
+  const properties = manifestSettings(manifest);
   const mismatches: ManifestMismatch[] = [];
   const expected = new Set<string>();
   const drift = (id: string, summary: string): ManifestMismatch => ({
