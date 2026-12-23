@@ -52,7 +52,8 @@ case.
   `Invalid arguments for "sample.refresh" (args[0].force: must be a boolean).`
   It is all that the Command Palette and a keybinding show.
 - A tree view whose `resolveProvider` returns something other than a tree fails
-  activation with the view's id. It used to register and stay empty.
+  activation with the view's id. It used to register and stay empty, and opening
+  it showed `source.getChildren is not a function`.
 
 ## [7.6.0] - 2026-12-14
 
