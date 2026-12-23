@@ -103,7 +103,9 @@ export interface CommandContractOptions<TArgs extends readonly unknown[]> {
    * Validates the argument tuple before the handler runs.
    *
    * Worth adding for commands reachable from menus, keybindings or other
-   * extensions, where TypeScript guarantees nothing.
+   * extensions, where TypeScript guarantees nothing. The first problem it
+   * reports becomes part of the error's message, which is what the Command
+   * Palette and a keybinding show.
    */
   readonly args?: ArgumentsValidator<TArgs>;
 }

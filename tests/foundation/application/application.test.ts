@@ -381,6 +381,57 @@ describe('createApplication', () => {
 
       await expect(app.commands.execute(Validated, true)).resolves.toBe(1);
     });
+
+    // The Command Palette and a keybinding show the message and nothing else.
+    it.each([
+      {
+        name: 'the first problem and where it is',
+        issues: [{ message: 'must be a boolean', path: [0, 'force'] }],
+        says: 'Invalid arguments for "sample.validated" (args[0].force: must be a boolean).',
+      },
+      {
+        name: 'a key that is not an identifier',
+        issues: [{ message: 'must be a string', path: [1, 'file name', 2] }],
+        says: 'Invalid arguments for "sample.validated" (args[1]["file name"][2]: must be a string).',
+      },
+      {
+        name: 'a problem without a place',
+        issues: [{ message: 'expected one argument' }],
+        says: 'Invalid arguments for "sample.validated" (expected one argument).',
+      },
+      {
+        name: 'how many more there are',
+        issues: [
+          { message: 'must be a boolean', path: [0] },
+          { message: 'must be a string', path: [1] },
+          { message: 'must be a string', path: [2] },
+        ],
+        says: 'Invalid arguments for "sample.validated" (args[0]: must be a boolean; 2 more).',
+      },
+      {
+        name: 'nothing for a validator that gave no reason',
+        issues: [],
+        says: 'Invalid arguments for "sample.validated".',
+      },
+    ])('says in the message $name', async ({ issues, says }) => {
+      const Validated = defineCommandContract<readonly [], void>(
+        { id: 'sample.validated' },
+        { args: { validate: () => ({ ok: false, issues }) } }
+      );
+      const module = defineModule('projects', (builder): undefined => {
+        builder.commands.handle(Validated, () => undefined);
+        return undefined;
+      });
+      const { app, commands } = build([module]);
+      await app.activate(subscriptions());
+
+      await expect(commands.execute('sample.validated')).rejects.toMatchObject({
+        code: 'COMMAND_ARGUMENTS_INVALID',
+        message: says,
+        details: { commandId: 'sample.validated', issues },
+      });
+      await app.deactivate();
+    });
   });
 });
 

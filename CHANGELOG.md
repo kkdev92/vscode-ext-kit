@@ -48,6 +48,9 @@ case.
   under a key of `inject` or `uses`, a contract, a handler, a definition, a
   module in the list. A bundle of files that import each other produces one, and
   it used to end in `Cannot read properties of undefined (reading 'id')`.
+- The message of the error for invalid command arguments says what was wrong,
+  `Invalid arguments for "sample.refresh" (args[0].force: must be a boolean).`
+  It is all that the Command Palette and a keybinding show.
 
 ## [7.6.0] - 2026-12-14
 
