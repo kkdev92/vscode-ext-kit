@@ -17,6 +17,22 @@ case.
 
 ## [Unreleased]
 
+## [7.7.0] - 2026-12-23
+
+**A starter project to copy, answers that a test queues for a picker or an input
+box, a schema for the arguments of a command, `update` for a stored value, and
+errors that say what was wrong.** The VS Code and Node.js requirements are
+unchanged. No export is removed or renamed and no signature is narrowed, but some
+of the changes can make what passed fail. `replaceSingleton` throws for a second
+token with the id of a declared one, a tree view whose provider is not a tree
+fails activation, and a picker rejects when what it was given is not a list. An
+`ignorePatterns` entry with `{`, `?` or `[` is now a pattern, and can ignore
+files it used to let through. The error for invalid command arguments has a
+longer message, and the confirmation dialog has one button less. `TypedStorage`
+and `HostedServiceContext` gain a member, and the methods of
+`NotificationService` an overload, so an object written by hand to stand in for
+one has to follow.
+
 ### Added
 
 - `plainText` keeps a message from turning into a link. VS Code draws
@@ -1982,7 +1998,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.6.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.7.0...HEAD
+[7.7.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.6.0...v7.7.0
 [7.6.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.1...v7.6.0
 [7.5.1]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.0...v7.5.1
 [7.5.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.4.0...v7.5.0
