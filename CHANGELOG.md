@@ -30,6 +30,23 @@ case.
   Using a tree view.
 - `host.treeViews.views` in a test records what each view was told, and has
   `_select`, `_setVisible`, `_expand` and `_collapse` to act as the user.
+- A webview panel can be used after it is open. `patch` changes the title and the
+  icon of its tab, `active`, `visible` and `column` say where it is, and
+  `onDidChangeViewState` tells when that changes. `openPanel` takes an `icon` and
+  `preserveFocus`, and `reveal` takes `{ preserveFocus }`. A panel that VS Code
+  brings back has the same members. The guide has a section on it, Using a panel.
+- `restorePanel` takes `options`, which replace the content options that VS Code
+  saved with the panel. Those are the ones it was opened with, so a panel opened
+  by an earlier version of the extension came back with what that version asked
+  for, even when the installed one needs something else.
+- `host.webviews.panels` in a test has the `title`, the `icon` and the place of each
+  panel now, its `revealed`, and `_setViewState` to move it.
+
+### Fixed
+
+- The fake panel throws when `reveal` is called after it was closed, as a panel in
+  VS Code does. A test could pass over code that fails for a user who has closed
+  the tab.
 
 ## [7.7.0] - 2026-12-23
 

@@ -7,6 +7,7 @@ import {
   Editors,
   SettingsTarget,
   TreeItemCollapsible,
+  Webviews,
   Workspace,
   defineCommandContract,
   defineExtension,
@@ -55,6 +56,11 @@ const ViewReport = defineCommandContract<readonly [], string>({
 const TreeReport = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.treeReport',
   title: 'Tree Report',
+});
+
+const PanelReport = defineCommandContract<readonly [], string>({
+  id: 'extKitFixture.panelReport',
+  title: 'Panel Report',
 });
 
 const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
@@ -351,6 +357,57 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         hidden,
         shownAgain,
         reported,
+      });
+    },
+  });
+
+  // A panel, from opening it beside an editor to using it after it is closed.
+  // What its tab says is read from the tabs of the window, not from the panel.
+  module.commands.handle(PanelReport, {
+    inject: { webviews: Webviews },
+    execute: async (_context, _args, { webviews }) => {
+      const labels = (): string[] =>
+        vscode.window.tabGroups.all.flatMap((group) => group.tabs.map((tab) => tab.label));
+      const panel = webviews.openPanel({
+        viewType: 'extKitFixture.panel',
+        title: 'Ext Kit Panel',
+        icon: 'beaker',
+        column: vscode.ViewColumn.Beside,
+        preserveFocus: true,
+      });
+      const states: string[] = [];
+      panel.onDidChangeViewState((state) => {
+        states.push(`${String(state.active)} ${String(state.visible)} ${String(state.column)}`);
+      });
+      const columnAtOnce = panel.column ?? null;
+      const opened = await within(5000, () => labels().includes('Ext Kit Panel'));
+      // Opened beside an editor that kept the focus: placed, and not active.
+      const beside = await within(5000, () => panel.column === 2 && !panel.active);
+
+      panel.patch({ title: 'Ext Kit Panel (2)', icon: null });
+      const renamed = await within(5000, () => labels().includes('Ext Kit Panel (2)'));
+      panel.reveal(vscode.ViewColumn.One);
+      const moved = await within(5000, () => panel.column === 1 && panel.active && panel.visible);
+
+      panel.dispose();
+      const gone = await within(5000, () => !labels().includes('Ext Kit Panel (2)'));
+      panel.patch({ title: 'Late' });
+      let reveal = 'returned';
+      try {
+        panel.reveal();
+      } catch (error) {
+        reveal = error instanceof Error ? error.message : String(error);
+      }
+      return JSON.stringify({
+        columnAtOnce,
+        opened,
+        beside,
+        renamed,
+        moved,
+        gone,
+        closed: [panel.active, panel.visible, panel.column ?? null],
+        reveal,
+        reported: states.length > 0,
       });
     },
   });

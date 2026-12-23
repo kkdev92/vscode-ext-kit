@@ -183,6 +183,13 @@ try {
     'confirmed: a declared tree view goes to a nested row, reports the selection and opens again\n'
   );
 
+  if (index('panel:driven') === -1) {
+    fail('the webview panel was never driven after it was opened', markers);
+  }
+  process.stdout.write(
+    'confirmed: a panel opened beside an editor is renamed, moved and closed from its handle\n'
+  );
+
   // The timeline provider behind a raw registration. The in-host test has
   // already seen VS Code refuse a second provider under its id; after the stop
   // pipeline the fixture registers under that id again, which VS Code allows

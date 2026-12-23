@@ -63,6 +63,9 @@ What it settles, and nothing else can:
   view has not shown yet needs the row's parent, and fails without it. Going to a
   row selects it, and a view that was hidden opens again without a row being
   named.
+- **Where a panel is, and when VS Code knows.** A panel opened beside an editor
+  has no column at first. A title given later is the one on the tab. Once the
+  panel is closed, bringing it back is what fails.
 - **The order VS Code reports editor and document events in**, which is what
   the editor fake fires. Edits applied together are one change with its spans
   last in the document first; a document turning unsaved, or saved, is a change

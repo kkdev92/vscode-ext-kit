@@ -1,5 +1,18 @@
+import { frozenCopy, frozenIfArray } from '../../../foundation/internal/immutable.js';
 import type { ServiceMap } from '../../../foundation/services/token.js';
-import type { WebviewViewRequest } from '../../../foundation/platform/ports.js';
+import type {
+  WebviewContentOptions,
+  WebviewViewRequest,
+} from '../../../foundation/platform/ports.js';
+
+/** Copies and freezes what a webview may do, the list of folders in it included. */
+export function sealedContentOptions<T extends WebviewContentOptions>(options: T): T {
+  return frozenCopy(
+    options.localResourceRoots === undefined
+      ? options
+      : { ...options, localResourceRoots: frozenIfArray(options.localResourceRoots) }
+  );
+}
 
 /**
  * A module-registered webview view.
@@ -47,6 +60,8 @@ export interface WebviewPanelSerializerDefinition {
     state: unknown,
     injected: Readonly<Record<string, unknown>>
   ) => unknown;
+  /** Content options for the restored panel, in place of the ones saved with it. */
+  readonly options?: WebviewContentOptions;
   /** Module that registered this restorer. */
   readonly moduleId: string;
 }

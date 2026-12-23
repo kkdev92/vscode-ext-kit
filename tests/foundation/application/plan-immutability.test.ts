@@ -135,6 +135,24 @@ describe('ApplicationPlan immutability', () => {
 
     expect(plan.treeViews[0]?.options.showCollapseAll).toBe(true);
   });
+
+  it('snapshots what a webview may load, with the list of folders', () => {
+    const options = { enableScripts: false, localResourceRoots: ['media'] };
+    const module = defineModule('m', (builder): undefined => {
+      builder.webviews.addView({ id: 'v', resolve: () => undefined, options });
+      builder.webviews.restorePanel({ viewType: 'p', restore: () => undefined, options });
+      return undefined;
+    });
+    const plan = compileApplication({ name: 'app', modules: [module] });
+
+    options.enableScripts = true;
+    options.localResourceRoots.push('elsewhere');
+
+    for (const declared of [plan.webviewViews[0], plan.webviewSerializers[0]]) {
+      expect(declared?.options).toEqual({ enableScripts: false, localResourceRoots: ['media'] });
+      expect(Object.isFrozen(declared?.options?.localResourceRoots)).toBe(true);
+    }
+  });
 });
 
 describe('framework services satisfy preflight', () => {

@@ -352,7 +352,14 @@ export {
   generateNonce,
 } from './capabilities/views/webview/html.js';
 export type { CSPOptions } from './capabilities/views/webview/html.js';
-export type { WebviewPanelRequest, WebviewViewRequest } from './foundation/platform/ports.js';
+export type {
+  WebviewContentOptions,
+  WebviewPanelFields,
+  WebviewPanelIcon,
+  WebviewPanelRequest,
+  WebviewPanelViewState,
+  WebviewViewRequest,
+} from './foundation/platform/ports.js';
 
 // --- Results and validation -----------------------------------------------
 export { err, mapResult, mapResultErr, ok, unwrap, unwrapOr } from './capabilities/core/result.js';

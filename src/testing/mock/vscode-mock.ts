@@ -933,6 +933,7 @@ export function createMockWebviewPanel(
   return {
     viewType,
     title,
+    iconPath: undefined as unknown,
     webview,
     options: {},
     viewColumn: ViewColumn.One as number,
