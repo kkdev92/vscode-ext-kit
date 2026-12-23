@@ -28,14 +28,16 @@ import type { ServiceToken } from '../../foundation/services/token.js';
  * ```ts
  * module.commands.handle(Export, {
  *   inject: { workspace: Workspace },
- *   execute: async (context, [target], { workspace }) => {
+ *   execute: (context, [target], { workspace }) => {
  *     if (workspace.folderOf(target) === undefined) {
- *       await context.notify.warn(context.l10n.t('Choose a folder inside the workspace.'));
+ *       context.notify.warn(context.l10n.t('Choose a folder inside the workspace.'), {
+ *         wait: false,
+ *       });
  *       return;
  *     }
- *     await context.notify.info(
- *       context.l10n.t('Exported to {0}', workspace.relativePath(target))
- *     );
+ *     context.notify.info(context.l10n.t('Exported to {0}', workspace.relativePath(target)), {
+ *       wait: false,
+ *     });
  *   },
  * });
  * ```

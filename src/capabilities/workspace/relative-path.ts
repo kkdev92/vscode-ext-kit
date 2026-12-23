@@ -28,7 +28,9 @@ export type RelativePathProblem = 'empty' | 'absolute' | 'parent';
  * ```ts
  * const problem = checkRelativePath(settings.read().values.saveDirectory);
  * if (problem !== undefined) {
- *   await notify.warn(l10n.t('The save directory must be a folder inside the workspace.'));
+ *   notify.warn(l10n.t('The save directory must be a folder inside the workspace.'), {
+ *     wait: false,
+ *   });
  * }
  * ```
  */

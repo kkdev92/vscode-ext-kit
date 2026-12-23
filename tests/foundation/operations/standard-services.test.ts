@@ -3,7 +3,7 @@
  * They protect zero-declaration access, non-enumerability and identity with
  * explicit DI tokens; individual capability behavior is tested elsewhere.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Notifications } from '../../../src/capabilities/ui/notifications.js';
 import { compileApplication } from '../../../src/foundation/application/plan.js';
@@ -36,6 +36,32 @@ describe('standard services on the operation context', () => {
     try {
       await expect(host.application.commands.execute(Ask)).resolves.toBe('en');
       expect(host.notifications.shown.map((entry) => entry.message)).toEqual(['hello']);
+    } finally {
+      await host.stop();
+    }
+  });
+
+  it('log a notification that failed after its command went on', async () => {
+    const module = defineModule('sample', (builder): undefined => {
+      builder.commands.handle(Quiet, (context) => {
+        context.notify.error('Could not save.', { wait: false });
+        return 'went on';
+      });
+      return undefined;
+    });
+
+    const host = createTestHost({
+      plan: compileApplication({ name: 'sample', modules: [module] }),
+    });
+    await host.start();
+    try {
+      host.notifications._failNext(new Error('no window'));
+      await expect(host.application.commands.execute(Quiet)).resolves.toBe('went on');
+      await vi.waitFor(() => {
+        expect(host.logs.at('error').map((entry) => entry.message)).toEqual([
+          'could not show a notification',
+        ]);
+      });
     } finally {
       await host.stop();
     }

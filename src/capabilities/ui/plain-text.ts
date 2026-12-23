@@ -17,7 +17,7 @@
  *
  * @example
  * ```ts
- * await context.notify.warn(plainText(`${fileName} could not be read.`));
+ * context.notify.warn(plainText(`${fileName} could not be read.`), { wait: false });
  * ```
  */
 export function plainText(message: string): string {

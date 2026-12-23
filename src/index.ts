@@ -229,6 +229,7 @@ export type {
   NotificationService,
   NotifyAction,
   NotifyOptions,
+  NotifyWithoutWaitingOptions,
 } from './capabilities/ui/notifications.js';
 export { plainText } from './capabilities/ui/plain-text.js';
 export { QuickInput } from './capabilities/ui/quick-input-service.js';
