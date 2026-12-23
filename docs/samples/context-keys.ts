@@ -26,14 +26,13 @@ export const contextModule = defineModule('context', (module): undefined => {
         commands.execute('setContext', 'sample.hasProjects', projects.count() > 0);
       // Awaited, so the key is in place before activation reports done.
       await publish();
-      const subscription = projects.onDidChange(() => {
-        publish().catch((error: unknown) => {
-          context.logger.warn('could not set sample.hasProjects', { error: String(error) });
-        });
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        projects.onDidChange(() => {
+          publish().catch((error: unknown) => {
+            context.logger.warn('could not set sample.hasProjects', { error: String(error) });
+          });
+        })
+      );
     },
   });
 

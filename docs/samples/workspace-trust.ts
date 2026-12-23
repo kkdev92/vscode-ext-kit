@@ -19,12 +19,11 @@ export const presetsModule = defineModule('presets', (module): undefined => {
       }
       // Trust can be granted while the extension is running. This is where it
       // does what it held back.
-      const subscription = workspace.onDidGrantTrust(() => {
-        loadPresets(context.logger);
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        workspace.onDidGrantTrust(() => {
+          loadPresets(context.logger);
+        })
+      );
     },
   });
 

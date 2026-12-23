@@ -56,15 +56,14 @@ export const outlineModule = defineModule('outline', (module): undefined => {
     id: 'outline.shift',
     inject: { editors: Editors, outline: Outline },
     start: (context, { editors, outline }) => {
-      const subscription = editors.onDidChangeDocument(({ document, changes }) => {
-        // A document that only became unsaved, or saved, reports no spans.
-        if (changes.length > 0 && document.languageId === 'markdown') {
-          outline.shift(document, changes);
-        }
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-      });
+      context.resources.own(
+        editors.onDidChangeDocument(({ document, changes }) => {
+          // A document that only became unsaved, or saved, reports no spans.
+          if (changes.length > 0 && document.languageId === 'markdown') {
+            outline.shift(document, changes);
+          }
+        })
+      );
     },
   });
 

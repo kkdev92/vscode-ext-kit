@@ -25,9 +25,9 @@ export const app = defineExtension({
  *
  * It means the stop budget ran out and the remaining work was abandoned rather
  * than awaited. `details` says which phase ran out, how long it waited, which
- * hosted service was inside its `stop`, which operations never settled, and
- * which resource scopes still held entries — ids and counts, never arguments
- * or payloads.
+ * hosted service was being stopped, which operations never settled, and which
+ * resource scopes still held entries — ids and counts, never arguments or
+ * payloads.
  */
 export function unfinishedAtShutdown(): readonly HostDiagnostic[] {
   return recent.filter((diagnostic) => diagnostic.event === 'application.shutdownTimeout');

@@ -52,33 +52,32 @@ export const settingsModule = defineModule('settings', (module): undefined => {
     },
   });
 
-  // A subscription a hosted service makes is released through its signal,
-  // which aborts when the application stops and when activation ends early.
-  // Releasing it in `stop` instead would need a variable that `start` and
-  // `stop` share, outside both -- and so shared by every application built
-  // from this module.
+  // What a hosted service opens goes into its own `resources`, released when
+  // the application stops and when activation ends early. Releasing it in
+  // `stop` instead would need a variable that `start` and `stop` share,
+  // outside both -- and so shared by every application built from this module.
   module.hostedServices.add({
     id: 'settings.watcher',
     inject: { settings: ProjectSettings.token },
     start: (context, { settings }) => {
       // Fires only when *this* key's effective value actually changed — a
       // sibling key moving in the same section does not wake it.
-      const subscription = settings.watch('enabled', undefined, (enabled) => {
-        context.logger.info('projects toggled', { enabled });
-      });
+      context.resources.own(
+        settings.watch('enabled', undefined, (enabled) => {
+          context.logger.info('projects toggled', { enabled });
+        })
+      );
       // `watch` follows what one scope reads. `enabled` can also be set for a
       // single folder, which moves nothing a read without a scope returns. A
       // change event says which keys it is about wherever they were written,
       // and the listener reads again for the resources it cares about.
-      const changes = settings.onDidChange((event) => {
-        if (event.affectsKey('enabled') || event.affectsKey('exclude')) {
-          context.logger.info('which projects are listed may have changed');
-        }
-      });
-      context.signal.addEventListener('abort', () => {
-        subscription.dispose();
-        changes.dispose();
-      });
+      context.resources.own(
+        settings.onDidChange((event) => {
+          if (event.affectsKey('enabled') || event.affectsKey('exclude')) {
+            context.logger.info('which projects are listed may have changed');
+          }
+        })
+      );
     },
   });
 
