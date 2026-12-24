@@ -3,7 +3,7 @@ import type { TimerHandle } from '../internal/timer.js';
 import type { Logger } from '../logging/logger.js';
 import type { ProgressCapability } from '../platform/ports.js';
 import type { ResourceScope } from '../resources/resource-scope.js';
-import type { ServiceContainer } from '../services/container.js';
+import type { ServiceContainer, ServiceResolver } from '../services/container.js';
 import type { ServiceToken } from '../services/token.js';
 import {
   CancellationReason,
@@ -15,6 +15,19 @@ import { nextOperationId } from './context.js';
 import type { OperationContext } from './context.js';
 import { ErrorKind, classifyError } from './errors.js';
 import { createOperationProgress } from './progress.js';
+
+/**
+ * The services every handler gets on its context without declaring them, keyed by
+ * the name they appear under: the token each is resolved by, or a function that
+ * makes one for this operation alone, out of the application's services and the
+ * operation's own signal.
+ */
+export type StandardServices = Readonly<
+  Record<
+    string,
+    ServiceToken<unknown> | ((services: ServiceResolver, signal: AbortSignal) => unknown)
+  >
+>;
 
 /** Options for {@link runOperation}. */
 export interface RunOperationOptions {
@@ -51,13 +64,12 @@ export interface RunOperationOptions {
   readonly onDiagnostic?:
     ((event: string, details: Readonly<Record<string, unknown>>) => void) | undefined;
   /**
-   * The services every handler gets on its context without declaring them,
-   * keyed by the name they appear under.
+   * The services every handler gets on its context without declaring them.
    *
    * Passed in as data rather than imported: the tokens live in the capability
    * layer, and only the application is allowed to reach into it.
    */
-  readonly standard?: Readonly<Record<string, ServiceToken<unknown>>> | undefined;
+  readonly standard?: StandardServices | undefined;
 }
 
 /**
@@ -138,9 +150,13 @@ export async function runOperation<T>(
   // build a notifier, and one whose capability is absent should only find out
   // if it asks. Non-enumerable also keeps an accidental spread of the context
   // from resolving all of them at once.
-  for (const [name, token] of Object.entries(options.standard ?? {})) {
+  for (const [name, source] of Object.entries(options.standard ?? {})) {
+    let made: unknown;
     Object.defineProperty(context, name, {
-      get: () => resolver.get(token),
+      get:
+        typeof source === 'function'
+          ? () => (made ??= source(resolver, combined.signal))
+          : () => resolver.get(source),
       enumerable: false,
       configurable: true,
     });

@@ -3,7 +3,8 @@ import { serviceToken } from '../../foundation/services/token.js';
 import type { ServiceToken } from '../../foundation/services/token.js';
 import { inputText, pickMany, pickOne } from './quick-input.js';
 import type { InputTextOptions, PickOptions, PickSeparator } from './quick-input.js';
-import { createWizard } from './wizard.js';
+import { eitherSignal } from './quick-session.js';
+import { createWizard, wizardUntil } from './wizard.js';
 import type { WizardBuilder } from './wizard.js';
 
 /**
@@ -14,23 +15,21 @@ import type { WizardBuilder } from './wizard.js';
  * same platform surface, and threading it through each call is bookkeeping the
  * caller should not be doing.
  *
- * Every interactive call accepts the operation's signal (wizard calls take it
- * at `run()`), so a control can close when the command is cancelled or the
- * application stops — not only when the user presses Escape.
+ * In a handler it is `context.ask`, which closes what it opened when the
+ * operation is cancelled or the application stops, and not only when the user
+ * presses Escape. Injected, the service belongs to no operation. Each of its calls
+ * takes a `signal` for that, a wizard at `run()`.
  *
  * @example
  * ```ts
- * module.commands.handle(Sync, {
- *   inject: { ask: QuickInput },
- *   execute: async (context, _args, { ask }) => {
- *     const items = [
- *       toPickItem('all', { label: 'Everything' }),
- *       toPickItem('changed', { label: 'Changed only' }),
- *     ];
- *     const target = await ask.one(items, { title: 'Sync what?', signal: context.signal });
- *     if (target === undefined) return false;
- *     return sync(target.value);
- *   },
+ * module.commands.handle(Sync, async (context) => {
+ *   const items = [
+ *     toPickItem('all', { label: 'Everything' }),
+ *     toPickItem('changed', { label: 'Changed only' }),
+ *   ];
+ *   const target = await context.ask.one(items, { title: 'Sync what?' });
+ *   if (target === undefined) return false;
+ *   return sync(target.value);
  * });
  * ```
  */
@@ -71,7 +70,7 @@ export interface QuickInputService {
    *   .wizard()
    *   .step('name', inputStep({ prompt: 'Project name' }))
    *   .step('kind', quickpickStep({ items: kinds }))
-   *   .run({ title: 'New project', signal: context.signal });
+   *   .run({ title: 'New project' });
    * ```
    */
   wizard(): WizardBuilder<Record<never, never>>;
@@ -105,5 +104,25 @@ export function createQuickInputService(capability: QuickInputCapability): Quick
     many: (items, options) => pickMany(capability, items, options),
     text: (options) => inputText(capability, options),
     wizard: () => createWizard(capability),
+  };
+}
+
+/**
+ * The service as one operation has it: what is asked through it also closes when
+ * `signal` aborts.
+ *
+ * @internal
+ */
+export function quickInputUntil(
+  service: QuickInputService,
+  signal: AbortSignal
+): QuickInputService {
+  const until = <T extends { readonly signal?: AbortSignal }>(options: T | undefined): T =>
+    ({ ...options, signal: eitherSignal(options?.signal, signal) }) as T;
+  return {
+    one: (items, options) => service.one(items, until(options)),
+    many: (items, options) => service.many(items, until(options)),
+    text: (options) => service.text(until(options)),
+    wizard: () => wizardUntil(service.wizard(), signal),
   };
 }

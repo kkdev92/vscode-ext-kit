@@ -29,6 +29,17 @@ const VALIDATE_DEBOUNCE_MS = 100;
 /** `vscode.QuickPickItemKind.Separator` — a stable public API constant. */
 export const SEPARATOR_KIND = -1;
 
+/** A signal that aborts when either of two does, or the one that there is. */
+export function eitherSignal(
+  one: AbortSignal | undefined,
+  other: AbortSignal | undefined
+): AbortSignal | undefined {
+  if (one === undefined || other === undefined || one === other) {
+    return one ?? other;
+  }
+  return AbortSignal.any([one, other]);
+}
+
 /** The lifetime of one widget shown for one answer. */
 export interface QuickSession {
   /** Whether the interaction has produced its outcome. */

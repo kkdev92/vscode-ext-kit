@@ -1,5 +1,6 @@
 import type { Logger } from '../logging/logger.js';
 import { runOperation } from '../operations/executor.js';
+import type { StandardServices } from '../operations/executor.js';
 import { OperationKind } from '../operations/context.js';
 import type { OperationContext } from '../operations/context.js';
 import { validationError } from '../operations/errors.js';
@@ -7,7 +8,6 @@ import type { ActiveTextEditor, CommandCapability, ProgressCapability } from '..
 import type { RegistrationScope } from '../resources/registration-scope.js';
 import type { ResourceScope } from '../resources/resource-scope.js';
 import type { ServiceContainer } from '../services/container.js';
-import type { ServiceToken } from '../services/token.js';
 import { resolveInjected } from '../services/container.js';
 import { describeIssues, toValidator } from './contract.js';
 import type { CommandContract } from './contract.js';
@@ -48,7 +48,7 @@ export interface BindCommandsOptions {
    */
   readonly toEditor: (editor: ActiveTextEditor) => unknown;
   /** The services every handler's context carries without being asked. */
-  readonly standard?: Readonly<Record<string, ServiceToken<unknown>>> | undefined;
+  readonly standard?: StandardServices | undefined;
 }
 
 /**
