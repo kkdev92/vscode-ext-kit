@@ -191,6 +191,33 @@ describe('pickOne / pickMany', () => {
       expect(quickPick.selectedItems).toEqual([items[1]]);
     });
 
+    it('keeps only rows of the list as the highlighted ones, too', () => {
+      const quickPick = createFakeQuickInput().createQuickPick<PickItem<string>>();
+      quickPick.items = items;
+
+      quickPick.activeItems = [{ label: 'Stranger', value: 'x' }, items[1] as PickItem<string>];
+      expect(quickPick.activeItems).toEqual([items[1]]);
+
+      quickPick.dispose();
+      quickPick.activeItems = items;
+      expect(quickPick.activeItems).toEqual([items[1]]);
+    });
+
+    it('takes the highlighted row on Enter where one can be picked', async () => {
+      const ui = createFakeQuickInput();
+      const chosen = pickOne(ui, items);
+      const ticked = pickMany(ui, items);
+
+      for (const picker of ui.quickPicks) {
+        picker._setActive([items[1] as PickItem<string>]);
+        picker._accept();
+      }
+
+      await expect(chosen).resolves.toBe(items[1]);
+      // Where several can be, Enter takes what is ticked.
+      await expect(ticked).resolves.toEqual([]);
+    });
+
     it('ignores an assignment after disposal', () => {
       const quickPick = createFakeQuickInput().createQuickPick<PickItem<string>>();
       quickPick.items = items;

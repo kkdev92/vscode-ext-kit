@@ -34,6 +34,8 @@ export const branchModule = defineModule('branch', (module) => {
           prompt: 'Name of the branch',
           // A step knows the answers before it.
           value: ({ kind, issue }) => (issue === undefined ? `${kind}/` : `${kind}/${issue}-`),
+          // The cursor goes to the end. All of it is selected otherwise, and typing replaces it.
+          valueSelection: (name) => [name.length, name.length],
           validate: (name) =>
             name.includes(' ') ? 'A branch has no space in its name.' : undefined,
         })

@@ -78,6 +78,11 @@
         "category": "Ext Kit Fixture"
       },
       {
+        "command": "extKitFixture.wizardReport",
+        "title": "Wizard Report",
+        "category": "Ext Kit Fixture"
+      },
+      {
         "command": "extKitFixture.workspaceReport",
         "title": "Workspace Report",
         "category": "Ext Kit Fixture"

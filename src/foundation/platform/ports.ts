@@ -862,7 +862,11 @@ export interface QuickPickLike<T extends QuickPickItemLike> {
   prompt: string | undefined;
   value: string;
   items: readonly T[];
-  readonly activeItems: readonly T[];
+  /**
+   * The highlighted item, as a list of one. Assigned after `items`, it moves the
+   * highlight there and scrolls to it.
+   */
+  activeItems: readonly T[];
   /**
    * The ticked items. The framework assigns them, after `items`, to open a
    * multiple picker with its `picked` items ticked.

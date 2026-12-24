@@ -122,12 +122,19 @@ export function onPickAccepted<T extends QuickPickItemLike, R>(
 }
 
 /**
- * Puts a list in a picker and, where several items can be picked, ticks the
- * ones marked `picked`.
+ * Says of a row whether the picker opens with it marked: ticked where several
+ * can be picked, highlighted where one can.
+ */
+export type MarkRow<T> = (item: T) => boolean;
+
+/**
+ * Puts a list in a picker and marks the rows it opens with. Without `marks`
+ * those are the ones that say `picked`, where several can be picked.
  *
  * The platform reads `picked` only in its one-call picker. A picker built
- * piece by piece takes its initial ticks through `selectedItems`, which keeps
- * only items already in the list, hence the order.
+ * piece by piece takes its initial ticks through `selectedItems` and its
+ * highlight through `activeItems`. Both keep only items already in the list,
+ * hence the order.
  *
  * Throws for something that is not a list, which an endpoint can answer in
  * place of one. The platform would throw as well, and say that it cannot read
@@ -135,19 +142,23 @@ export function onPickAccepted<T extends QuickPickItemLike, R>(
  */
 function fillPicker<T extends QuickPickItemLike>(
   quickPick: QuickPickLike<T>,
-  items: readonly T[]
+  items: readonly T[],
+  marks: MarkRow<T> | undefined
 ): void {
   const given: unknown = items;
   if (!Array.isArray(given)) {
     throw new TypeError(`A picker takes a list of items, not ${String(given)}.`);
   }
   quickPick.items = items;
-  if (!quickPick.canSelectMany) {
+  const isMarked = marks ?? ((item: T): boolean => quickPick.canSelectMany && item.picked === true);
+  const marked = items.filter((item) => item.kind !== SEPARATOR_KIND && isMarked(item));
+  if (marked.length === 0) {
     return;
   }
-  const picked = items.filter((item) => item.picked === true && item.kind !== SEPARATOR_KIND);
-  if (picked.length > 0) {
-    quickPick.selectedItems = picked;
+  if (quickPick.canSelectMany) {
+    quickPick.selectedItems = marked;
+  } else {
+    quickPick.activeItems = marked.slice(0, 1);
   }
 }
 
@@ -164,10 +175,11 @@ export function showPickItems<T extends QuickPickItemLike>(
   quickPick: QuickPickLike<T>,
   items: readonly T[] | Thenable<readonly T[]>,
   session: QuickSession,
-  fail: (error: unknown) => void
+  fail: (error: unknown) => void,
+  marks?: MarkRow<T>
 ): void {
   if (!isThenable(items)) {
-    fillPicker(quickPick, items);
+    fillPicker(quickPick, items, marks);
     quickPick.show();
     return;
   }
@@ -179,7 +191,7 @@ export function showPickItems<T extends QuickPickItemLike>(
       if (session.settled) {
         return;
       }
-      fillPicker(quickPick, resolved);
+      fillPicker(quickPick, resolved, marks);
       quickPick.busy = false;
     })
     .then(undefined, fail);
