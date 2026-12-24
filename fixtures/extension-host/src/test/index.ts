@@ -19,6 +19,7 @@ export async function run(): Promise<void> {
   assert.deepEqual(api, {
     migrated: 'legacy',
     active: 'retained',
+    everywhere: 'kept',
     shared: true,
     creations: 1,
     subscriptions: 1,
