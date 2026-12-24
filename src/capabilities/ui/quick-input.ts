@@ -37,23 +37,33 @@ export interface PickItem<T> extends QuickPickItemLike {
 }
 
 /**
+ * A row that only groups the ones below it. Nobody can choose it, so it is part
+ * of the list and of no answer. Build one with {@link toPickSeparator}.
+ */
+export interface PickSeparator extends QuickPickItemLike {
+  readonly kind: -1;
+}
+
+/**
  * Creates a non-selectable separator for grouping items in a QuickPick list.
- * Mix these into the array passed to `pickOne`/`pickMany`.
+ * Mix these into the list of a picker, or of a step of a wizard. What was chosen
+ * still has the type of the other rows.
  *
  * @param label - Text shown on the separator (default: empty)
  * @returns An item that renders as a visual group divider
  *
  * @example
  * ```ts
- * const items = [
+ * const chosen = await ask.one([
  *   toPickSeparator('Recent'),
  *   toPickItem('a', { label: 'A' }),
  *   toPickSeparator('All'),
  *   toPickItem('b', { label: 'B' }),
- * ];
+ * ]);
+ * chosen?.value; // 'a' or 'b'
  * ```
  */
-export function toPickSeparator(label = ''): QuickPickItemLike {
+export function toPickSeparator(label = ''): PickSeparator {
   return { label, kind: SEPARATOR_KIND };
 }
 
@@ -83,7 +93,7 @@ export interface PickOptions<T extends QuickPickItemLike = QuickPickItemLike> {
    * event callback: handle expected errors locally, because a thrown exception
    * is not converted into a rejected pick promise.
    */
-  readonly onDidSelectItem?: (item: T) => unknown;
+  readonly onDidSelectItem?: (item: Exclude<T, PickSeparator>) => unknown;
   /**
    * Buttons shown in the picker's title bar. Build them with `toPickButton`
    * and handle presses with {@link onTriggerButton}.
@@ -116,7 +126,7 @@ export interface PickOptions<T extends QuickPickItemLike = QuickPickItemLike> {
    */
   readonly onTriggerItemButton?: (
     button: QuickInputButtonLike,
-    item: T,
+    item: Exclude<T, PickSeparator>,
     picker: QuickPickLike<T>
   ) => void;
   /**
@@ -125,6 +135,14 @@ export interface PickOptions<T extends QuickPickItemLike = QuickPickItemLike> {
    * the operation that showed it.
    */
   readonly signal?: AbortSignal;
+}
+
+/**
+ * A row that the platform reported as chosen, highlighted or pressed on. It never
+ * reports a separator as any of these, which the type of the list cannot say.
+ */
+function asRow<T extends QuickPickItemLike>(item: T): Exclude<T, PickSeparator> {
+  return item as Exclude<T, PickSeparator>;
 }
 
 /**
@@ -140,7 +158,7 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
   items: readonly T[] | Thenable<readonly T[]>,
   opts: PickOptions<T> | undefined,
   many: boolean
-): Promise<T | T[] | undefined> {
+): Promise<Exclude<T, PickSeparator> | Exclude<T, PickSeparator>[] | undefined> {
   if (opts?.signal?.aborted === true) {
     return Promise.resolve(undefined);
   }
@@ -164,16 +182,11 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
     }
 
     session.own(
-      onPickAccepted(
-        quickPick,
-        many,
-        (item) => item,
-        (answer) => {
-          session.settle(() => {
-            resolve(answer);
-          });
-        }
-      ),
+      onPickAccepted(quickPick, many, asRow, (answer) => {
+        session.settle(() => {
+          resolve(answer);
+        });
+      }),
       quickPick.onDidHide(() => {
         session.settle(() => {
           resolve(undefined);
@@ -195,7 +208,7 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
     if (onTriggerItemButton !== undefined) {
       session.own(
         quickPick.onDidTriggerItemButton((event) => {
-          onTriggerItemButton(event.button, event.item, quickPick);
+          onTriggerItemButton(event.button, asRow(event.item), quickPick);
         })
       );
     }
@@ -203,7 +216,7 @@ function pickFromQuickPick<T extends QuickPickItemLike>(
       session.own(
         quickPick.onDidChangeActive((active) => {
           if (active[0] !== undefined) {
-            onDidSelectItem(active[0]);
+            onDidSelectItem(asRow(active[0]));
           }
         })
       );
@@ -247,8 +260,9 @@ export async function pickOne<T extends QuickPickItemLike>(
   capability: QuickInputCapability,
   items: readonly T[] | Thenable<readonly T[]>,
   opts?: PickOptions<T>
-): Promise<T | undefined> {
-  return (await pickFromQuickPick(capability, items, opts, false)) as T | undefined;
+): Promise<Exclude<T, PickSeparator> | undefined> {
+  return (await pickFromQuickPick(capability, items, opts, false)) as
+    Exclude<T, PickSeparator> | undefined;
 }
 
 /**
@@ -272,8 +286,9 @@ export async function pickMany<T extends QuickPickItemLike>(
   capability: QuickInputCapability,
   items: readonly T[] | Thenable<readonly T[]>,
   opts?: PickOptions<T>
-): Promise<T[] | undefined> {
-  return (await pickFromQuickPick(capability, items, opts, true)) as T[] | undefined;
+): Promise<Exclude<T, PickSeparator>[] | undefined> {
+  return (await pickFromQuickPick(capability, items, opts, true)) as
+    Exclude<T, PickSeparator>[] | undefined;
 }
 
 /** Options for `inputText`. */

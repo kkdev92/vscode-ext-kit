@@ -245,6 +245,7 @@ export type {
   PickItem,
   PickItemDisplay,
   PickOptions,
+  PickSeparator,
 } from './capabilities/ui/quick-input.js';
 export { Localization } from './capabilities/l10n/localization.js';
 export type { LocalizationService } from './capabilities/l10n/localization.js';
