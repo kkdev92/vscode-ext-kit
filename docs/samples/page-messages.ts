@@ -1,6 +1,8 @@
 import {
   defineCommandContract,
   defineModule,
+  defineWebviewProtocol,
+  s,
   Webviews,
   type WebviewRpcSchema,
 } from '@kkdev92/vscode-ext-kit';
@@ -13,6 +15,11 @@ export interface ProjectMessages extends WebviewRpcSchema {
   hostEvents: { counted: number };
 }
 
+/** The same, with a check on what the page sends. */
+const ProjectProtocol = defineWebviewProtocol<ProjectMessages>({
+  hostRequests: { rebuild: s.object({ force: s.boolean() }) },
+});
+
 export const OpenProjects = defineCommandContract<readonly [], void>({
   id: 'sample.openProjects',
 });
@@ -21,10 +28,11 @@ export const projectPageModule = defineModule('projectPage', (module) => {
   module.commands.handle(OpenProjects, {
     inject: { webviews: Webviews, index: ProjectIndex },
     execute: async (_context, _args, { webviews, index }) => {
-      const panel = webviews.openPanel<ProjectMessages>({
+      const panel = webviews.openPanel({
         viewType: 'sample.projects',
         title: 'Projects',
         enableScripts: true,
+        protocol: ProjectProtocol,
       });
       // This `context` is the request's. The command that opened the panel has
       // ended long before the user presses the button in it.

@@ -19,6 +19,16 @@ case.
 
 ### Added
 
+- `defineWebviewProtocol` puts a check on what the page of a webview sends: the `params`
+  of its requests, its events, its answers and the state that it saved. It is written
+  for the interface that names the messages, and TypeScript asks for a schema for each
+  of them. `openPanel`, `restorePanel` and `defineWebviewView` take it as their
+  `protocol`, and the types of the messages with it. What fails its check reaches no
+  handler: a request is answered with the error, an event is dropped, a state is
+  `undefined`, and the log has a warning. Without a protocol nothing is checked, as
+  before.
+- `WebviewRpcSchema` has a `state`, the type of what the page saves with `setState`. A
+  restorer and the `resolve` of a view are handed that type once a protocol checks it.
 - `whileRunning` in the registration of a command says what a call does that comes while
   an earlier one runs, as when a key is pressed twice. `'join'` gives it the result of
   the run there is, `'restart'` cancels that run and starts again, and `'queue'` lets it

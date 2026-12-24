@@ -270,6 +270,7 @@ export type {
   ManagedWebview,
   ManagedWebviewPanel,
   ManagedWebviewRpc,
+  OpenPanelOptions,
   WebviewService,
 } from './capabilities/views/webview/host.js';
 
@@ -363,6 +364,13 @@ export {
   generateNonce,
 } from './capabilities/views/webview/html.js';
 export type { CSPOptions } from './capabilities/views/webview/html.js';
+// The messages of a page, with the checks on what it sends.
+export { defineWebviewProtocol } from './capabilities/views/webview/messages.js';
+export type {
+  WebviewProtocol,
+  WebviewProtocolChecks,
+  WebviewSavedState,
+} from './capabilities/views/webview/messages.js';
 // A webview view the extension goes on using: its declaration, and what its
 // token injects.
 export { defineWebviewView } from './capabilities/views/webview/definition.js';

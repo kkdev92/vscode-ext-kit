@@ -40,6 +40,8 @@ import type { OperationsService } from '../../../foundation/operations/service.j
 import { serviceToken } from '../../../foundation/services/token.js';
 import type { ServiceToken } from '../../../foundation/services/token.js';
 import { escapeHtml } from './html.js';
+import { checkedRpc } from './messages.js';
+import type { PageChecks, WebviewProtocol } from './messages.js';
 import { createWebviewRpc } from './rpc.js';
 import type { WebviewRpc, WebviewRpcSchema } from './rpc.js';
 
@@ -125,9 +127,9 @@ export interface ManagedWebview<S extends WebviewRpcSchema = WebviewRpcSchema> {
   post(message: unknown): Promise<boolean>;
 
   /**
-   * Subscribes to raw, untrusted messages from the page. The caller owns the
-   * returned registration. For request/response, prefer
-   * {@link ManagedWebview.rpc}.
+   * Subscribes to raw, untrusted messages from the page, which no protocol
+   * checks. The caller owns the returned registration. For request/response,
+   * prefer {@link ManagedWebview.rpc}.
    */
   onMessage(listener: (message: unknown) => void): PlatformRegistration;
 
@@ -138,8 +140,9 @@ export interface ManagedWebview<S extends WebviewRpcSchema = WebviewRpcSchema> {
   readonly cspSource: string;
 
   /**
-   * Typed request/response and events over the raw message channel. Types do
-   * not perform runtime payload validation at the webview boundary.
+   * Typed request/response and events over the raw message channel. What the page
+   * sends is checked when the panel or the view has a `protocol`. The types alone
+   * check nothing at runtime.
    */
   readonly rpc: ManagedWebviewRpc<S>;
 }
@@ -199,6 +202,17 @@ export interface ManagedWebviewPanel<
   dispose(): void;
 }
 
+/** What {@link WebviewService.openPanel} is given. */
+export interface OpenPanelOptions<
+  S extends WebviewRpcSchema = WebviewRpcSchema,
+> extends WebviewPanelRequest {
+  /**
+   * The messages of the panel, with the checks on what its page sends. Made with
+   * `defineWebviewProtocol`. Without one, what arrives is not checked.
+   */
+  readonly protocol?: WebviewProtocol<S> | undefined;
+}
+
 /** Opening webview panels. */
 export interface WebviewService {
   /**
@@ -220,7 +234,7 @@ export interface WebviewService {
    * ```
    */
   openPanel<S extends WebviewRpcSchema = WebviewRpcSchema>(
-    request: WebviewPanelRequest
+    options: OpenPanelOptions<S>
   ): ManagedWebviewPanel<S>;
 }
 
@@ -265,6 +279,12 @@ function renderTemplate(
   });
 }
 
+/** The page of a view, or of the panels of one `viewType`, as the application sees it. */
+export interface WebviewPage extends PageChecks {
+  /** Starts what the page asks for. */
+  readonly operations: OperationsService;
+}
+
 /**
  * Wraps a platform surface with the RPC channel and template rendering.
  *
@@ -272,23 +292,22 @@ function renderTemplate(
  * teardown, because a user closing a tab fires the native event without anyone
  * calling `dispose()` — and if the RPC channel is not closed on that path, its
  * pending requests hang forever instead of rejecting.
- *
- * @param name - What the operations of its page are named after
  */
 function manage<S extends WebviewRpcSchema>(
   capability: WebviewCapability,
   surface: WebviewSurface,
-  name: string,
-  operations: OperationsService
+  page: WebviewPage
 ): ManagedWebview<S> & { disposeOnce(): void } {
-  const channel = createWebviewRpc<S>(surface);
+  const channel = checkedRpc(createWebviewRpc<S>(surface), page);
   const rpc: ManagedWebviewRpc<S> = {
     ...channel,
     onRequest: (method, handler) =>
       channel.onRequest(method, (params, { signal }) =>
-        operations.run(`${name}:${String(method)}`, (context) => handler(params, context), {
-          signal,
-        })
+        page.operations.run(
+          `${page.name}:${String(method)}`,
+          (context) => handler(params, context),
+          { signal }
+        )
       ),
   };
   let disposed = false;
@@ -389,14 +408,10 @@ export interface TrackedWebview<S extends WebviewRpcSchema = WebviewRpcSchema> {
  *
  * One tracker per declaration; the caller hands `disposeAll` to the scope that
  * owns the declaration's registration.
- *
- * @param name - What the operations of a page are named after
- * @param operations - Starts what a page asks for
  */
 export function trackWebviewSurfaces(
   capability: WebviewCapability,
-  name: string,
-  operations: OperationsService
+  page: WebviewPage
 ): {
   /** Wraps one surface and closes its channel when the platform retires it. */
   manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
@@ -411,7 +426,7 @@ export function trackWebviewSurfaces(
     manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
       surface: PlatformOwnedSurface
     ): TrackedWebview<S> {
-      const content = manage<S>(capability, surface, name, operations);
+      const content = manage<S>(capability, surface, page);
       const ended = new AbortController();
       const end = (reason: CancellationReason): void => {
         live.delete(end);
@@ -441,24 +456,27 @@ export function trackWebviewSurfaces(
  *
  * @example
  * ```ts
- * const webviews = createWebviewService(capability, operations);
+ * const webviews = createWebviewService(capability, { operations, logger });
  * const panel = webviews.openPanel({ viewType: 'sample.preview', title: 'Preview' });
  * ```
- *
- * @param operations - Starts what the page of a panel asks for
  */
 export function createWebviewService(
   capability: WebviewCapability,
-  operations: OperationsService
+  application: Pick<WebviewPage, 'operations' | 'logger'>
 ): WebviewService & { dispose(): void } {
   const open = new Set<{ dispose(): void }>();
 
   return {
-    openPanel<S extends WebviewRpcSchema = WebviewRpcSchema>(
-      request: WebviewPanelRequest
-    ): ManagedWebviewPanel<S> {
+    openPanel<S extends WebviewRpcSchema = WebviewRpcSchema>({
+      protocol,
+      ...request
+    }: OpenPanelOptions<S>): ManagedWebviewPanel<S> {
       const surface: WebviewPanelSurface = capability.createPanel(request);
-      const core = manage<S>(capability, surface, request.viewType, operations);
+      const core = manage<S>(capability, surface, {
+        ...application,
+        name: request.viewType,
+        protocol,
+      });
       const panel = managedPanel(core, surface);
 
       const tracked = {

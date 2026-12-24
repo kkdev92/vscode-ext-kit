@@ -164,8 +164,10 @@ function toPathSegment(segment: unknown): string | number {
  * What was wrong with the arguments, for the one line a person gets to see: the
  * first problem, and how many others there are. In brackets, after a
  * space, so that it can follow what it explains; empty when nothing was said.
+ *
+ * @param root - What the path to a problem starts with
  */
-export function describeIssues(issues: readonly ValidationIssue[]): string {
+export function describeIssues(issues: readonly ValidationIssue[], root = 'args'): string {
   const [first, ...others] = issues;
   if (first === undefined) {
     return '';
@@ -175,7 +177,7 @@ export function describeIssues(issues: readonly ValidationIssue[]): string {
       ? `.${segment}`
       : `[${JSON.stringify(segment)}]`
   );
-  const where = place.length === 0 ? '' : `args${place.join('')}: `;
+  const where = place.length === 0 ? '' : `${root}${place.join('')}: `;
   const more = others.length === 0 ? '' : `; ${others.length} more`;
   return ` (${where}${first.message}${more})`;
 }

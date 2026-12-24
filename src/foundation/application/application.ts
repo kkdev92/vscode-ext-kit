@@ -97,6 +97,8 @@ import {
   managedPanel,
   trackWebviewSurfaces,
 } from '../../capabilities/views/webview/host.js';
+import type { WebviewPage } from '../../capabilities/views/webview/host.js';
+import { checkedState } from '../../capabilities/views/webview/messages.js';
 import { createWebviewViewController } from '../../capabilities/views/webview/view.js';
 import type { WebviewViewController } from '../../capabilities/views/webview/view.js';
 import { Localization, createLocalization } from '../../capabilities/l10n/localization.js';
@@ -693,11 +695,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         Webviews,
         'The Webviews service',
         'webviews',
-        (capability) =>
-          createWebviewService(
-            capability,
-            operationsOf(OperationKind.WebviewRequest, rootLogger, resources)
-          )
+        (capability) => createWebviewService(capability, pagesOf(rootLogger, resources))
       );
 
       // The change subscription it holds is released with everything else.
@@ -783,6 +781,15 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           onDiagnostic: emitOperationDiagnostic,
           standard: standardServices,
         });
+
+      /** What the pages of webviews need of the application. */
+      const pagesOf = (
+        logger: Logger,
+        parentResources: ResourceScope
+      ): Pick<WebviewPage, 'operations' | 'logger'> => ({
+        operations: operationsOf(OperationKind.WebviewRequest, logger, parentResources),
+        logger,
+      });
 
       const commandsDescriptor: ServiceDescriptor = {
         token: Commands,
@@ -1003,12 +1010,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             }
           }
 
-          // What the pages of this module's webviews ask for.
-          const requests = operationsOf(
-            OperationKind.WebviewRequest,
-            rootLogger.withFields({ moduleId: module.id }),
-            moduleResources
-          );
+          const pages = pagesOf(rootLogger.withFields({ moduleId: module.id }), moduleResources);
 
           for (const view of module.webviewViews) {
             const capability = options.capabilities.webviews;
@@ -1032,7 +1034,8 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // back. So this covers the paths that retire the pane rather than a
             // leak you can watch accumulate, and the fixture reports which of
             // the two a given version does.
-            const surfaces = trackWebviewSurfaces(capability, view.id, requests);
+            const page = { ...pages, name: view.id, protocol: view.protocol };
+            const surfaces = trackWebviewSurfaces(capability, page);
             const controller = webviewViewControllers.get(view.id);
             const native = capability.registerViewProvider(
               view.id,
@@ -1042,7 +1045,10 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
                 // Neither source outlives the content, so there is nothing to
                 // detach from them afterwards.
                 const { signal } = combineAbortSignals([ended, toAbortSignal(token)]);
-                await view.resolve(content, injected, { state, signal });
+                await view.resolve(content, injected, {
+                  state: checkedState(page, state),
+                  signal,
+                });
               },
               view.options
             );
@@ -1073,13 +1079,14 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // is: closed when the user closes the tab, and closed with the
             // module for a panel still open then. The panel itself belongs to
             // the platform, which brought it back, and is left open.
-            const surfaces = trackWebviewSurfaces(capability, serializer.viewType, requests);
+            const page = { ...pages, name: serializer.viewType, protocol: serializer.protocol };
+            const surfaces = trackWebviewSurfaces(capability, page);
             moduleRegistrations.own(
               capability.registerPanelSerializer(
                 serializer.viewType,
                 async (surface, state) => {
                   const panel = managedPanel(surfaces.manage(surface).content, surface);
-                  await serializer.restore(panel, state, injected);
+                  await serializer.restore(panel, checkedState(page, state), injected);
                 },
                 serializer.options
               )

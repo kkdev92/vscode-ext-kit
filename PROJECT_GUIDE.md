@@ -293,7 +293,9 @@ const Open = defineCommandContract<readonly [path: string], void>({
 
 Webview messages are validated for you: the RPC layer checks the whole envelope
 before any of it reaches your handler, and rejects a malformed frame rather than
-acting on part of it.
+acting on part of it. What is in the envelope is checked against the `protocol` of
+the panel or the view (`defineWebviewProtocol`). Without one the handler gets what
+arrived, and has to check it.
 
 **Do not build webview HTML by hand.** Use the kit's HTML/CSP helpers so the
 content security policy and nonce stay consistent with the resource roots.

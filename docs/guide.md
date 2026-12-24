@@ -180,8 +180,10 @@ panel that is there already, [Using a tree view](#using-a-tree-view),
 [Using a webview view](#using-a-webview-view) and [Using a panel](#using-a-panel).
 What is in a webview talks to the extension as
 [Messages between a page and the extension](#messages-between-a-page-and-the-extension)
-shows. [A long list in a tree](#a-long-list-in-a-tree) is shown a page at a time, and
-[Writing a page in code](#writing-a-page-in-code) is for a webview without a file.
+shows, and [Checking what a page sends](#checking-what-a-page-sends) keeps the handlers
+from what is wrong with it. [A long list in a tree](#a-long-list-in-a-tree) is shown a
+page at a time, and [Writing a page in code](#writing-a-page-in-code) is for a webview
+without a file.
 
 ### Language, lifecycle and the rest
 
@@ -1001,7 +1003,8 @@ be a string).` Any library that implements
 [Standard Schema](https://standardschema.dev/) can take the place of `s` there,
 as long as it validates synchronously. `validateSchema(schema, value)` makes the
 same check for anything else that comes from outside, such as a file that was
-read, and returns the `value` or the `issues`.
+read, and returns the `value` or the `issues`. The messages of a webview have
+[a check of their own](#checking-what-a-page-sends).
 
 A command that cannot do without an argument, such as one for a row of a view, can
 only fail in the palette. `package.json` hides it there, and
@@ -2110,7 +2113,7 @@ What the token injects is there all along:
 parameter, for a view that is added by its `id` too:
 
 - `state` is what the content saved with `setState` the last time. It comes from
-  the page, so check it before you use it
+  the page, so have it [checked](#checking-what-a-page-sends) before you use it
 - `signal` aborts when that content is taken apart. Hand it to a request whose
   answer is of no use to anyone after that
 
@@ -2242,11 +2245,16 @@ what was saved, so hand it what `openPanel` is given. The files of an icon are
 saved too, and after an update they are still those of the earlier version: a
 restorer that uses them sets the icon again with `patch`.
 
+The second parameter of `restore`, which the report above has no use for, is what the
+page itself saved with `setState`. [Checking what a page sends](#checking-what-a-page-sends)
+fills a panel in from it.
+
 ### Messages between a page and the extension
 
 A page and the extension send each other requests, which are answered, and events,
-which are not. One interface names them all, and both sides are held to it. For the
-extension they are on `rpc`, of a panel and of the content of a view:
+which are not. One interface names them all, and both sides are held to it. A protocol
+adds a check on what the page sends. For the extension the messages are on `rpc`, of a
+panel and of the content of a view:
 
 <!-- sample: docs/samples/page-messages.ts -->
 
@@ -2254,6 +2262,8 @@ extension they are on `rpc`, of a panel and of the content of a view:
 import {
   defineCommandContract,
   defineModule,
+  defineWebviewProtocol,
+  s,
   Webviews,
   type WebviewRpcSchema,
 } from '@kkdev92/vscode-ext-kit';
@@ -2266,6 +2276,11 @@ export interface ProjectMessages extends WebviewRpcSchema {
   hostEvents: { counted: number };
 }
 
+/** The same, with a check on what the page sends. */
+const ProjectProtocol = defineWebviewProtocol<ProjectMessages>({
+  hostRequests: { rebuild: s.object({ force: s.boolean() }) },
+});
+
 export const OpenProjects = defineCommandContract<readonly [], void>({
   id: 'sample.openProjects',
 });
@@ -2274,10 +2289,11 @@ export const projectPageModule = defineModule('projectPage', (module) => {
   module.commands.handle(OpenProjects, {
     inject: { webviews: Webviews, index: ProjectIndex },
     execute: async (_context, _args, { webviews, index }) => {
-      const panel = webviews.openPanel<ProjectMessages>({
+      const panel = webviews.openPanel({
         viewType: 'sample.projects',
         title: 'Projects',
         enableScripts: true,
+        protocol: ProjectProtocol,
       });
       // This `context` is the request's. The command that opened the panel has
       // ended long before the user presses the button in it.
@@ -2342,6 +2358,77 @@ page ends with it.
 
 A handler of `onEvent` has no context, and nobody hears how it went. Work that takes time
 is better asked for with a request, or handed to `Operations.run`.
+
+### Checking what a page sends
+
+The interface holds both sides to it while they are compiled. What arrives later is a
+message that any script in the page can send, or a state that an earlier version of the
+extension saved. `defineWebviewProtocol` takes a schema for each of these, and
+TypeScript names the one that is missing:
+
+- `hostRequests` has one for the `params` of each request
+- `webviewEvents` has one for each event
+- `webviewRequests` has one for each `result`, which is the answer of the page
+- `state` is one for what the page saves with `setState`, if the interface has a `state`
+
+What carries `null` or nothing has none, and neither has what the extension sends.
+`openPanel`, `restorePanel` and `defineWebviewView` take the protocol, and the types of
+the messages with it. The page of this panel saves which file it shows, and a panel that
+VS Code brings back is filled in from that:
+
+<!-- sample: docs/samples/page-state.ts -->
+
+```ts
+import {
+  defineModule,
+  defineWebviewProtocol,
+  s,
+  type WebviewRpcSchema,
+} from '@kkdev92/vscode-ext-kit';
+
+/** The page shows one file, and saves which. */
+interface ViewerMessages extends WebviewRpcSchema {
+  hostEvents: { show: string };
+  state: { file: string };
+}
+
+export const ViewerProtocol = defineWebviewProtocol<ViewerMessages>({
+  state: s.object({ file: s.string({ minLength: 1 }) }),
+});
+
+export const viewerModule = defineModule('viewer', (module) => {
+  module.webviews.restorePanel({
+    viewType: 'sample.viewer',
+    protocol: ViewerProtocol,
+    restore: async (panel, state) => {
+      // Checked before this runs: `state` names a file, or there is none to use.
+      if (state === undefined) {
+        panel.dispose();
+        return;
+      }
+      await panel.setHtmlFromTemplate('media/viewer.html', { cspSource: panel.cspSource });
+      panel.rpc.emit('show', state.file);
+    },
+  });
+});
+```
+
+What fails its check reaches no handler. A request of the page ends with an error that
+says why, such as `Invalid params of "rebuild" (params.force: must be a boolean).` An
+event is dropped, and a state is `undefined`, as if the page had saved none. The log has
+a warning for each of them. When it is the answer of the page that fails, the `request`
+of the extension rejects.
+
+Such an error is for whoever maintains the page, and it is in English. What a person
+typed into the page can be wrong while the page is right, so let its schema take any
+text, and have the handler say what is wrong with it.
+
+A handler is given what the schema returns, so a field that `s.object` does not know is
+gone by then. As for [command arguments](#command-arguments), any synchronous
+[Standard Schema](https://standardschema.dev/) can take the place of `s`.
+
+Without a protocol nothing is checked: `openPanel<ProjectMessages>({ … })` gives the
+types alone. What `onMessage` hands on, the raw messages, is never checked.
 
 ### Writing a page in code
 

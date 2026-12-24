@@ -22,12 +22,13 @@ import type { ManagedWebview } from './host.js';
 import type { WebviewRpcSchema } from './rpc.js';
 
 /** What a view's `resolve` is told about the content it is asked for. */
-export interface WebviewViewResolveContext {
+export interface WebviewViewResolveContext<TState = unknown> {
   /**
    * What the content last saved with `setState`, in this window or an earlier
-   * one, or `undefined`. It comes from the content, so check it before use.
+   * one, or `undefined`. It comes from the content, so check it before use, or
+   * have the `protocol` of the view do so.
    */
-  readonly state: unknown;
+  readonly state: TState;
   /**
    * Aborts when the content goes away: when the user takes the view away, and
    * when the application stops. For work that is only of use to this content.
