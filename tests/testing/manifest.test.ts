@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { s } from '../../src/capabilities/core/schema.js';
 import { compileApplication } from '../../src/foundation/application/plan.js';
 import { defineCommandContract } from '../../src/foundation/commands/contract.js';
 import { defineModule } from '../../src/foundation/modules/definition.js';
@@ -390,7 +391,7 @@ describe('assertManifestMatches, on a nullable setting', () => {
  *
  * A test that names its commands, settings and views by hand is a second copy
  * of what the modules declare, and it is the copy the check trusts. These pin
- * that the plan supplies all three, so adding a command or a view to a module
+ * that the plan supplies them all, so adding a command or a view to a module
  * is enough to have the manifest asked for it.
  */
 describe('declaredContributions', () => {
@@ -412,9 +413,9 @@ describe('declaredContributions', () => {
     module.commands.handle(Clear, () => undefined);
     module.commands.handleTextEditor(Reformat, () => undefined);
     module.webviews.addView({ id: 'sample.notes', resolve: () => undefined });
-    // Declared, and nothing the manifest contributes: none of these may leak
-    // into the lists below.
     module.webviews.restorePanel({ viewType: 'sample.preview', restore: () => undefined });
+    // Declared, and nothing the manifest contributes: neither of these may leak
+    // into the lists below.
     module.raw.register({ id: 'sample.raw', bind: () => undefined });
     module.hostedServices.add({ id: 'sample.index', start: () => undefined });
     return undefined;
@@ -422,8 +423,14 @@ describe('declaredContributions', () => {
   const plan = compileApplication({ name: 'sample', modules: [projects, editing] });
 
   /** The agreeing manifest, with what the second module adds. */
-  function manifestForPlan(): { contributes: { commands: unknown[]; views: object } } {
-    const manifest = agreeingManifest() as { contributes: { commands: unknown[]; views: object } };
+  function manifestForPlan(): {
+    activationEvents: string[];
+    contributes: { commands: unknown[]; views: object };
+  } {
+    const manifest = {
+      activationEvents: ['onWebviewPanel:sample.preview'],
+      ...(agreeingManifest() as { contributes: { commands: unknown[]; views: object } }),
+    };
     manifest.contributes.commands.push({ command: 'sample.reformat', title: 'Reformat' });
     manifest.contributes.views = {
       sampleContainer: [
@@ -444,6 +451,13 @@ describe('declaredContributions', () => {
 
   it('lists tree views and webview views, and nothing else that has an id', () => {
     expect(declaredContributions(plan).views).toEqual(['sample.tree', 'sample.notes']);
+  });
+
+  it('says which of the views are webviews, and which panels come back', () => {
+    const { webviewViews, restoredPanels } = declaredContributions(plan);
+
+    expect(webviewViews).toEqual(['sample.notes']);
+    expect(restoredPanels).toEqual(['sample.preview']);
   });
 
   it('lists every settings group, saying which ones the extension only reads', () => {
@@ -512,6 +526,147 @@ describe('declaredContributions', () => {
     expect(
       diffManifest(manifest, { ...declared, views: [...declared.views, 'sample.outline'] })
     ).toEqual([]);
+  });
+});
+
+/**
+ * Mistakes in a manifest that VS Code accepts.
+ *
+ * The extension installs, and they show when somebody uses it: a command in the
+ * palette that can only fail, a tree view in the place of a webview, and a panel
+ * that stays empty.
+ */
+describe('assertManifestMatches, on mistakes that VS Code accepts', () => {
+  const OpenItem = defineCommandContract(
+    { id: 'sample.openItem' },
+    { args: s.tuple([s.object({ id: s.string() })]) }
+  );
+
+  function withPalette(...commandPalette: unknown[]): unknown {
+    return {
+      contributes: {
+        commands: [{ command: 'sample.openItem', title: 'Open Item' }],
+        menus: { commandPalette },
+      },
+    };
+  }
+
+  function withView(view: object): unknown {
+    return { contributes: { views: { explorer: [{ id: 'sample.page', name: 'Page', ...view }] } } };
+  }
+
+  it('asks for a command that needs an argument to be hidden from the palette', () => {
+    const commands = [OpenItem];
+    const [mismatch, ...others] = diffManifest(withPalette(), { commands });
+
+    expect(others).toEqual([]);
+    expect(mismatch).toMatchObject({
+      kind: 'menu',
+      direction: 'missing-in-manifest',
+      id: 'sample.openItem',
+    });
+    // Why it cannot run, in the words its caller would be told.
+    expect(mismatch?.summary).toContain('(args[0]: must be an object)');
+    // What it says to paste is what settles it.
+    const entry: unknown = JSON.parse(mismatch?.paste ?? '');
+    expect(diffManifest(withPalette(entry), { commands })).toEqual([]);
+  });
+
+  it('takes nothing but "false" for hidden, in every entry the command has', () => {
+    const shown = (...whens: readonly (string | undefined)[]): readonly string[] =>
+      diffManifest(
+        withPalette(
+          { command: 'sample.other' },
+          ...whens.map((when) => ({ command: 'sample.openItem', when }))
+        ),
+        { commands: [OpenItem] }
+      ).map((mismatch) => {
+        // Another entry beside it would not take back what this one shows.
+        expect(mismatch.paste).toBeUndefined();
+        return `${mismatch.kind}, ${mismatch.direction}: ${mismatch.summary.split(', but ')[1] ?? ''}`;
+      });
+
+    expect(shown('false')).toEqual([]);
+    expect(shown('false', ' false ')).toEqual([]);
+    expect(shown('editorIsOpen')).toEqual([
+      'menu, drift: contributes.menus.commandPalette shows it when "editorIsOpen"',
+    ]);
+    expect(shown('false', 'editorIsOpen')).toHaveLength(1);
+    expect(shown(undefined)).toEqual([
+      'menu, drift: contributes.menus.commandPalette shows it always',
+    ]);
+  });
+
+  it('asks nothing of the palette for a command that runs without arguments', () => {
+    const CopyPath = defineCommandContract(
+      { id: 'sample.openItem' },
+      { args: s.tuple([s.fallback(s.uri(), undefined)]) }
+    );
+    // Its type says that it needs one, and nothing checks it: that is not known here.
+    const Unchecked = defineCommandContract<readonly [string], void>({ id: 'sample.openItem' });
+
+    expect(diffManifest(withPalette(), { commands: [CopyPath] })).toEqual([]);
+    expect(diffManifest(withPalette(), { commands: [Unchecked] })).toEqual([]);
+  });
+
+  it('counts a validator that throws as one that refuses', () => {
+    const Handwritten = defineCommandContract<readonly [{ readonly id: string }], void>(
+      { id: 'sample.openItem' },
+      {
+        args: {
+          validate: (value) => {
+            const [item] = value as [{ id: string }];
+            if (item.id === '') {
+              return { ok: false, issues: [{ message: 'must have an id' }] };
+            }
+            return { ok: true, value: [item] };
+          },
+        },
+      }
+    );
+
+    expect(diffManifest(withPalette(), { commands: [Handwritten] })).toMatchObject([
+      { kind: 'menu', summary: expect.stringContaining('undefined') as unknown },
+    ]);
+  });
+
+  it('asks for a webview view to be one in the manifest too', () => {
+    const declared = { views: ['sample.page'], webviewViews: ['sample.page'] };
+
+    expect(diffManifest(withView({ type: 'webview' }), declared)).toEqual([]);
+    for (const view of [{}, { type: 'tree' }]) {
+      expect(diffManifest(withView(view), declared)).toMatchObject([
+        { kind: 'view', direction: 'drift', id: 'sample.page' },
+      ]);
+    }
+    // A list of views written by hand does not say what they are.
+    expect(diffManifest(withView({}), { views: ['sample.page'] })).toEqual([]);
+  });
+
+  it('says of a missing view that it has to be a webview, so one look is enough', () => {
+    const [mismatch] = diffManifest({}, { webviewViews: ['sample.page'] });
+
+    expect(mismatch).toMatchObject({ kind: 'view', direction: 'missing-in-manifest' });
+    expect(mismatch?.summary).toContain('"type": "webview"');
+  });
+
+  it('asks for the activation event of a panel that is restored', () => {
+    const restoredPanels = ['sample.report', 'sample.preview'];
+    const started = (...activationEvents: string[]): readonly string[] =>
+      diffManifest({ activationEvents }, { restoredPanels }).map((mismatch) => {
+        expect(mismatch).toMatchObject({ kind: 'activation', direction: 'missing-in-manifest' });
+        expect(JSON.parse(mismatch.paste ?? '')).toBe(mismatch.id);
+        return mismatch.id;
+      });
+
+    expect(started()).toEqual(['onWebviewPanel:sample.report', 'onWebviewPanel:sample.preview']);
+    expect(started('onWebviewPanel:sample.report', 'onUri')).toEqual([
+      'onWebviewPanel:sample.preview',
+    ]);
+    // Either of these starts it in every window, and the panel comes back then.
+    expect(started('onStartupFinished')).toEqual([]);
+    expect(started('*')).toEqual([]);
+    expect(diffManifest({}, { restoredPanels })).toHaveLength(2);
   });
 });
 

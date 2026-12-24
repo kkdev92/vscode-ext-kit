@@ -12,9 +12,11 @@
 // `manifest` compares that plan with the extension's package.json — the same
 // comparison `diffManifest` makes — and reports every disagreement. With
 // `--apply` it adds what the manifest is missing and the source can supply:
-// commands and settings, with placeholder titles and descriptions. Anything a
-// person has to decide — a view's container, a drifted default, an entry only
-// the manifest has — is reported and left alone.
+// commands and settings, with placeholder titles and descriptions, the
+// activation event of a restored panel, and the entry that hides from the
+// Command Palette a command that needs an argument. Anything a person has to
+// decide — a view's container, a drifted default, an entry only the manifest
+// has — is reported and left alone.
 //
 // The entry module is evaluated with a stand-in for `vscode` (see
 // vscode-stub.cjs), because the real module only exists inside an extension
@@ -62,10 +64,11 @@ plan
 manifest
   --manifest <path>    the package.json to compare (default: ./package.json)
   --format <fmt>       text (default) | json
-  --apply              add the commands and settings the manifest is missing,
-                       with placeholder titles and descriptions marked TODO.
-                       Views, drifted values and entries only the manifest has
-                       are reported, never changed.
+  --apply              add what the manifest is missing: commands and settings,
+                       with placeholder titles and descriptions marked TODO,
+                       activation events, and what hides a command from the
+                       Command Palette. Views, drifted values and entries only
+                       the manifest has are reported, never changed.
 
 exit codes: 0 ok, 1 preflight rejected the plan or the manifest disagrees with it,
             2 usage or load error
@@ -301,7 +304,8 @@ function indentationOf(text) {
 /**
  * Adds what the manifest is missing and the source can supply. Commands and
  * settings carry everything mechanical — id, type, default, enum, scope — and
- * get placeholder titles and descriptions a person has to replace. Everything
+ * get placeholder titles and descriptions a person has to replace. An
+ * activation event and a hidden command are complete as they are. Everything
  * else is a decision rather than a transcription and stays as it is: a view
  * needs a container, a drifted value has two candidates, and an entry only
  * the manifest has may be there on purpose.
@@ -322,6 +326,15 @@ function applyMismatches(manifest, mismatches) {
       contributes.configuration ??= {};
       contributes.configuration.properties ??= {};
       Object.assign(contributes.configuration.properties, JSON.parse(mismatch.paste));
+      applied.push(mismatch);
+    } else if (mismatch.kind === 'menu') {
+      contributes.menus ??= {};
+      contributes.menus.commandPalette ??= [];
+      contributes.menus.commandPalette.push(JSON.parse(mismatch.paste));
+      applied.push(mismatch);
+    } else if (mismatch.kind === 'activation') {
+      manifest.activationEvents ??= [];
+      manifest.activationEvents.push(JSON.parse(mismatch.paste));
       applied.push(mismatch);
     } else {
       // A setting while `contributes.configuration` is a list of sections:

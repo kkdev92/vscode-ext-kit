@@ -42,9 +42,10 @@ export const app = defineExtension({ name: 'sample', modules: [projects] });
 // printing the JSON to paste, so the fix is always "update the manifest".
 export function checkManifest(manifest: unknown): void {
   assertManifestMatches(manifest, {
-    // Every command, settings group and view the modules declare, read off the
-    // plan. Listing them again here would be a second copy to keep in step by
-    // hand, and the copy that falls behind is the one this check trusts.
+    // Every command, settings group, view and restored panel the modules
+    // declare, read off the plan. Listing them again here would be a second copy
+    // to keep in step by hand, and the copy that falls behind is the one this
+    // check trusts.
     ...declaredContributions(app.plan),
     // Opting in checks that every contributed keybinding binds a command the
     // plan declares. VS Code accepts one naming a command nothing registers

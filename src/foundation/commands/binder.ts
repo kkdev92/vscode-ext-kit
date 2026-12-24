@@ -9,8 +9,8 @@ import type { ResourceScope } from '../resources/resource-scope.js';
 import type { ServiceContainer } from '../services/container.js';
 import type { ServiceToken } from '../services/token.js';
 import { resolveInjected } from '../services/container.js';
-import { toValidator } from './contract.js';
-import type { CommandContract, ValidationIssue } from './contract.js';
+import { describeIssues, toValidator } from './contract.js';
+import type { CommandContract } from './contract.js';
 import type { CommandDefinition, TextEditorCommandDefinition } from './definition.js';
 
 /**
@@ -165,25 +165,6 @@ function commandStarter(
       (context) => run(context, args)
     );
   };
-}
-
-/**
- * What was wrong with the arguments, for the one line a person gets to see: the
- * first problem, and how many others `details.issues` holds.
- */
-function describeIssues(issues: readonly ValidationIssue[]): string {
-  const [first, ...others] = issues;
-  if (first === undefined) {
-    return '';
-  }
-  const place = (first.path ?? []).map((segment) =>
-    typeof segment === 'string' && /^[A-Za-z_$][\w$]*$/u.test(segment)
-      ? `.${segment}`
-      : `[${JSON.stringify(segment)}]`
-  );
-  const where = place.length === 0 ? '' : `args${place.join('')}: `;
-  const more = others.length === 0 ? '' : `; ${others.length} more`;
-  return ` (${where}${first.message}${more})`;
 }
 
 /** Invokes commands with argument and result types intact. */

@@ -930,6 +930,16 @@ be a string).` Any library that implements
 [Standard Schema](https://standardschema.dev/) can take the place of `s` there,
 as long as it validates synchronously.
 
+A command that cannot do without an argument, such as one for a row of a view, can
+only fail in the palette. `package.json` hides it there, and
+[the check of that file](#keeping-packagejson-honest) says so when it does not:
+
+```json
+"menus": {
+  "commandPalette": [{ "command": "sample.openItem", "when": "false" }]
+}
+```
+
 ## Text editor commands
 
 <!-- sample: docs/samples/text-editor-commands.ts -->
@@ -1604,7 +1614,9 @@ In a test, `host.treeViews.views` holds what each view was told, and its
 
 Added by its `id`, a webview view is filled in when the user opens it, and that is
 all. To send to it later, to put a number on its icon or to open it, declare it
-with `defineWebviewView`, add it with its `resolve`, and inject its `token`:
+with `defineWebviewView`, add it with its `resolve`, and inject its `token`. In
+`package.json` its entry needs `"type": "webview"` either way, because VS Code
+makes a tree view of one without it:
 
 <!-- sample: docs/samples/webview-view.ts -->
 
@@ -1815,6 +1827,16 @@ export const reportModule = defineModule('report', (module) => {
   only when the panel is shown or hidden
 - `reveal` brings it to the front, in the column it is in or in another one.
   With `preserveFocus` the focus stays where it is, and `openPanel` takes that too
+
+A panel that was left open comes back with the window, and VS Code starts the
+extension for it when `package.json` says so. Most activation events are derived
+from what the file contributes, but a panel is not contributed, so this one is
+written out. Without it the panel is empty until something else starts the
+extension:
+
+```json
+"activationEvents": ["onWebviewPanel:sample.report"]
+```
 
 The user can close a panel at any moment. From then on `patch` does nothing and
 `visible` is `false`, so work that finishes late has nothing to check. `reveal`
@@ -2158,8 +2180,8 @@ exit code and a list of problems — the shape a CI step wants.
 and views of the same plan with `package.json` — the comparison
 `assertManifestMatches` makes, from the command line — and `--apply` adds the
 commands and settings the manifest is missing, with placeholders where a person
-has to write the words. The checks a test opts in to, such as keybindings, stay
-in the test.
+has to write the words, and [what an entry needs to work](#keeping-packagejson-honest).
+The checks a test opts in to, such as keybindings, stay in the test.
 
 ## Keeping package.json honest
 
@@ -2214,9 +2236,10 @@ export const app = defineExtension({ name: 'sample', modules: [projects] });
 // printing the JSON to paste, so the fix is always "update the manifest".
 export function checkManifest(manifest: unknown): void {
   assertManifestMatches(manifest, {
-    // Every command, settings group and view the modules declare, read off the
-    // plan. Listing them again here would be a second copy to keep in step by
-    // hand, and the copy that falls behind is the one this check trusts.
+    // Every command, settings group, view and restored panel the modules
+    // declare, read off the plan. Listing them again here would be a second copy
+    // to keep in step by hand, and the copy that falls behind is the one this
+    // check trusts.
     ...declaredContributions(app.plan),
     // Opting in checks that every contributed keybinding binds a command the
     // plan declares. VS Code accepts one naming a command nothing registers
@@ -2231,19 +2254,29 @@ export function checkManifest(manifest: unknown): void {
 }
 ```
 
-`declaredContributions` reads the commands, settings groups and views off the
-plan, so the test names none of them and a command added to a module is asked of
-the manifest without anyone remembering to. The three lists can still be written
-out — `commands`, `settings` and `views` take contracts, `defineSettings`
-results and view ids — and that is how to add what the manifest contributes and
-the plan cannot know about, such as a view created through a raw registration:
-spread the result and extend the list.
+`declaredContributions` reads the commands, settings groups, views and restored
+panels off the plan, so the test names none of them and a command added to a
+module is asked of the manifest without anyone remembering to. The lists can still
+be written out — `commands`, `settings` and `views` take contracts,
+`defineSettings` results and view ids — and that is how to add what the manifest
+contributes and the plan cannot know about, such as a view created through a raw
+registration: spread the result and extend the list.
 
 Of a numeric setting it compares the bounds as well as the type and the
 default. `setting.number({ default: 10, minimum: 1 })` rejects a 0, so the
 manifest has to say `"minimum": 1` too; without it the Settings editor takes the
 0 without complaint and the extension reads its default instead. A bound only
 the manifest states is left alone, as an `enum` only the manifest states is.
+
+An entry can also be there and not be enough. VS Code installs the extension all the
+same, and what is missing shows when somebody uses it, so these are compared too:
+
+- a view that is a webview needs `"type": "webview"`, or it becomes a tree view
+- a command whose `args` turn away a call without arguments has to be hidden from
+  the Command Palette, which passes none
+- a panel that is restored needs its `onWebviewPanel:` activation event, or it
+  stays empty. `onStartupFinished` or `*` does as well, since they start the
+  extension in every window
 
 Nothing is generated in either direction. Generating TypeScript from the
 manifest cannot produce the argument types a command contract exists for, and

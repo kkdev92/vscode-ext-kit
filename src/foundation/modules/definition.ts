@@ -453,7 +453,8 @@ export interface TreeViewCollection<TUses extends ServiceMap = Record<never, nev
 }
 
 /**
- * Records webview views contributed in `package.json`.
+ * Records webview views contributed in `package.json`, where the entry of each
+ * has `"type": "webview"`. VS Code makes a tree view of one that does not.
  *
  * The registration happens at activation; the callback runs when the user first
  * reveals or recreates the view, which is when VS Code asks for its content.
@@ -528,6 +529,10 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
    * tab layout. Without this the tab is discarded on reload. Dependencies are
    * resolved once through the Application container during Module binding and
    * reused for each restoration.
+   *
+   * VS Code starts the extension for such a panel when `activationEvents` in
+   * `package.json` has `onWebviewPanel:` and the `viewType`. Nothing derives
+   * that one, and until something else starts the extension the panel is empty.
    *
    * VS Code saves what the content was allowed to do and load, and gives it back
    * with the panel. An earlier version of the extension may have opened that one,

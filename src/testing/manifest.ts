@@ -8,14 +8,15 @@
  * only their overlap keeps either side free to express what the other cannot.
  */
 import type { ApplicationPlan } from '../foundation/application/plan.js';
-import type { CommandDescriptor } from '../foundation/commands/contract.js';
+import { describeIssues, toValidator } from '../foundation/commands/contract.js';
+import type { ArgumentsValidator, CommandDescriptor } from '../foundation/commands/contract.js';
 import { jsonEqual } from '../foundation/internal/equality.js';
 import type { SettingSpec, SettingSpecs } from '../foundation/settings/definition.js';
 
 /**
  * The manifest facts a declaration in `src` is the authority for.
  *
- * {@link declaredContributions} reads `settings`, `commands` and `views` off a
+ * {@link declaredContributions} reads all but `keybindings` and `engines` off a
  * compiled plan, which is the way to fill them in. They are structural all the
  * same — a `defineSettings` result, a `defineCommandContract` result and a
  * plain list of view ids satisfy them — so a list can be written out, or added
@@ -32,10 +33,29 @@ export interface DeclaredContributions {
     readonly values: SettingSpecs;
     readonly contributed?: boolean | undefined;
   }[];
-  /** Command contracts, from `defineCommandContract`. */
-  readonly commands?: readonly { readonly descriptor: CommandDescriptor }[];
+  /**
+   * Command contracts, from `defineCommandContract`.
+   *
+   * The Command Palette passes a command no arguments. One whose `args` turn
+   * such a call away can only fail there, so the manifest has to hide it.
+   */
+  readonly commands?: readonly {
+    readonly descriptor: CommandDescriptor;
+    readonly args?: ArgumentsValidator<unknown>;
+  }[];
   /** View ids the application registers, independent of manifest container. */
   readonly views?: readonly string[];
+  /**
+   * The ids of those views that are webviews. VS Code learns that from the
+   * manifest, and makes a tree view of one that has no `"type": "webview"`.
+   */
+  readonly webviewViews?: readonly string[];
+  /**
+   * The `viewType` of each panel the application restores. For a panel that was
+   * left open, VS Code starts an extension that has `onWebviewPanel:<viewType>`
+   * among its `activationEvents`, and no other.
+   */
+  readonly restoredPanels?: readonly string[];
   /**
    * Opts in to checking that every contributed keybinding binds a command this
    * extension declares.
@@ -76,8 +96,9 @@ export interface DeclaredContributions {
 
 /**
  * What a compiled plan declares, in the shape the manifest check compares:
- * every command a module handles, every settings group a module adds, and the
- * id of every tree view and webview view.
+ * every command a module handles, every settings group a module adds, the id of
+ * every tree view and webview view, and the type of every panel a module
+ * restores.
  *
  * The plan already is the list of what the extension registers, so a test that
  * writes those lists out again is keeping a second copy in step by hand — and
@@ -104,31 +125,34 @@ export interface DeclaredContributions {
  */
 export function declaredContributions(
   plan: ApplicationPlan
-): Required<Pick<DeclaredContributions, 'settings' | 'commands' | 'views'>> {
+): Required<Omit<DeclaredContributions, 'keybindings' | 'engines'>> {
   return {
     settings: plan.settings,
     commands: [...plan.commands, ...plan.textEditorCommands].map((command) => command.contract),
     views: [...plan.treeViews, ...plan.webviewViews].map((view) => view.id),
+    webviewViews: plan.webviewViews.map((view) => view.id),
+    restoredPanels: plan.webviewSerializers.map((serializer) => serializer.viewType),
   };
 }
 
 /**
  * One disagreement between `package.json` and what `src` declares.
  *
- * `kind` says which contribution point, or `engine` for `engines.vscode`;
- * `direction` which side is missing something — or `drift`, when both have the
- * entry and disagree about it — and `id` the command, setting key or view it
- * concerns, or `vscode` for the engine. `summary` says the same thing to a
- * person; `paste` is the JSON that would settle it, present when the fix is
- * mechanical and absent when only a person can supply it (a view needs a
- * container; a command needs a title).
+ * `kind` says which contribution point, or `activation` for `activationEvents`
+ * and `engine` for `engines.vscode`; `direction` which side is missing
+ * something — or `drift`, when both have the entry and disagree about it — and
+ * `id` the command, setting key, view or activation event it concerns, or
+ * `vscode` for the engine. A `menu` has the id of its command. `summary` says
+ * the same thing to a person; `paste` is the JSON that would settle it, present
+ * when the fix is mechanical and absent when only a person can supply it (a view
+ * needs a container; a command needs a title).
  */
 export interface ManifestMismatch {
-  readonly kind: 'command' | 'setting' | 'view' | 'keybinding' | 'engine';
+  readonly kind: 'command' | 'setting' | 'view' | 'menu' | 'activation' | 'keybinding' | 'engine';
   readonly direction: 'missing-in-manifest' | 'missing-in-src' | 'drift';
   readonly id: string;
   readonly summary: string;
-  /** JSON to paste into `contributes`, when the fix is mechanical. */
+  /** JSON to paste where `summary` says, when the fix is mechanical. */
   readonly paste?: string;
 }
 
@@ -149,14 +173,29 @@ interface Manifest {
   readonly contributes?: {
     readonly commands?: readonly { readonly command?: unknown }[];
     readonly configuration?: ConfigurationSection | readonly ConfigurationSection[];
-    readonly views?: Readonly<Record<string, readonly { readonly id?: unknown }[]>>;
+    readonly views?: Readonly<Record<string, readonly ManifestView[]>>;
+    readonly menus?: {
+      readonly commandPalette?: readonly { readonly command?: unknown; readonly when?: unknown }[];
+    };
     readonly keybindings?: readonly { readonly command?: unknown }[];
   };
+  readonly activationEvents?: readonly unknown[];
   readonly engines?: { readonly vscode?: unknown };
+}
+
+interface ManifestView {
+  readonly id?: unknown;
+  readonly type?: unknown;
 }
 
 /** Normalize omitted scope before comparing; source declarations are explicit. */
 const DEFAULT_MANIFEST_SCOPE = 'window';
+
+/**
+ * The activation events every window has sooner or later. An extension with one
+ * of them comes up without being asked, and a panel that waits is restored then.
+ */
+const IN_EVERY_WINDOW: readonly unknown[] = ['*', 'onStartupFinished'];
 
 type Version = readonly [major: number, minor: number, patch: number];
 
@@ -220,11 +259,13 @@ function commandIds(manifest: Manifest): readonly string[] {
     .filter((id): id is string => typeof id === 'string');
 }
 
-function viewIds(manifest: Manifest): readonly string[] {
-  return Object.values(manifest.contributes?.views ?? {})
-    .flat()
-    .map((entry) => entry.id)
-    .filter((id): id is string => typeof id === 'string');
+/** Every view the manifest contributes, whichever container it is in, by its id. */
+function manifestViews(manifest: Manifest): ReadonlyMap<string, ManifestView> {
+  return new Map(
+    Object.values(manifest.contributes?.views ?? {})
+      .flat()
+      .flatMap((entry) => (typeof entry.id === 'string' ? [[entry.id, entry]] : []))
+  );
 }
 
 /**
@@ -381,31 +422,132 @@ function checkSettings(manifest: Manifest, declared: DeclaredContributions): Man
 }
 
 function checkViews(manifest: Manifest, declared: DeclaredContributions): ManifestMismatch[] {
-  if (declared.views === undefined) {
-    return [];
-  }
-  const inManifest = new Set(viewIds(manifest));
-  const inSource = new Set(declared.views);
-  return [
-    ...[...inSource]
-      .filter((id) => !inManifest.has(id))
-      .map((id): ManifestMismatch => ({
+  const inManifest = manifestViews(manifest);
+  const webviews = new Set(declared.webviewViews ?? []);
+  const inSource = new Set([...(declared.views ?? []), ...webviews]);
+  const mismatches: ManifestMismatch[] = [];
+
+  for (const id of inSource) {
+    const entry = inManifest.get(id);
+    if (entry === undefined) {
+      mismatches.push({
         kind: 'view',
         direction: 'missing-in-manifest',
         id,
         // No `paste`: a view needs a container, and which one is a design
         // decision the declaration does not carry.
-        summary: `view "${id}" is registered in src but missing from contributes.views`,
-      })),
-    ...[...inManifest]
-      .filter((id) => !inSource.has(id))
-      .map((id): ManifestMismatch => ({
+        summary:
+          `view "${id}" is registered in src but missing from contributes.views` +
+          (webviews.has(id) ? ', where it needs "type": "webview"' : ''),
+      });
+    } else if (webviews.has(id) && entry.type !== 'webview') {
+      mismatches.push({
         kind: 'view',
-        direction: 'missing-in-src',
+        direction: 'drift',
         id,
-        summary: `view "${id}" is contributed but nothing in src registers it`,
-      })),
-  ];
+        summary:
+          `view "${id}" is a webview in src, but contributes.views does not say ` +
+          '"type": "webview", so VS Code makes a tree view of it',
+      });
+    }
+  }
+  if (declared.views !== undefined) {
+    for (const id of inManifest.keys()) {
+      if (!inSource.has(id)) {
+        mismatches.push({
+          kind: 'view',
+          direction: 'missing-in-src',
+          id,
+          summary: `view "${id}" is contributed but nothing in src registers it`,
+        });
+      }
+    }
+  }
+  return mismatches;
+}
+
+/**
+ * Why a command turns away a call without arguments, as {@link describeIssues}
+ * puts it, or `undefined` when it does not.
+ */
+function refusalOfNoArguments(args: ArgumentsValidator<unknown> | undefined): string | undefined {
+  if (args === undefined) {
+    return undefined;
+  }
+  try {
+    const outcome = toValidator(args).validate([]);
+    return outcome.ok ? undefined : describeIssues(outcome.issues);
+  } catch (error) {
+    // One that throws fails the command as well.
+    return describeIssues([{ message: error instanceof Error ? error.message : String(error) }]);
+  }
+}
+
+/**
+ * Whether the Command Palette leaves out every command that needs an argument.
+ *
+ * It lists a contributed command unless the menu has an entry for it, and one
+ * with several entries as soon as one of them applies.
+ */
+function checkPalette(manifest: Manifest, declared: DeclaredContributions): ManifestMismatch[] {
+  const entries = manifest.contributes?.menus?.commandPalette ?? [];
+  const mismatches: ManifestMismatch[] = [];
+
+  for (const { descriptor, args } of declared.commands ?? []) {
+    const { id } = descriptor;
+    const refusal = refusalOfNoArguments(args);
+    const own = entries.filter((entry) => entry.command === id);
+    const shown = own.find(({ when }) => typeof when !== 'string' || when.trim() !== 'false');
+    if (refusal === undefined || (own.length > 0 && shown === undefined)) {
+      continue;
+    }
+    const needs = `command "${id}" cannot run without arguments${refusal}, and the Command Palette passes none`;
+    if (shown === undefined) {
+      mismatches.push({
+        kind: 'menu',
+        direction: 'missing-in-manifest',
+        id,
+        summary: `${needs}, but contributes.menus.commandPalette does not hide it`,
+        paste: JSON.stringify({ command: id, when: 'false' }, null, 2),
+      });
+    } else {
+      mismatches.push({
+        kind: 'menu',
+        direction: 'drift',
+        id,
+        // No `paste`: another entry would not take back what this one shows.
+        summary:
+          `${needs}, but contributes.menus.commandPalette shows it ` +
+          (shown.when === undefined ? 'always' : `when ${JSON.stringify(shown.when)}`),
+      });
+    }
+  }
+  return mismatches;
+}
+
+/**
+ * Whether VS Code starts the extension for a panel it has to restore.
+ *
+ * It derives most activation events from what a manifest contributes. A panel is
+ * not contributed, so this one has to be written out.
+ */
+function checkActivation(manifest: Manifest, declared: DeclaredContributions): ManifestMismatch[] {
+  const events = manifest.activationEvents ?? [];
+  if (events.some((event) => IN_EVERY_WINDOW.includes(event))) {
+    return [];
+  }
+  return (declared.restoredPanels ?? [])
+    .map((viewType) => ({ viewType, event: `onWebviewPanel:${viewType}` }))
+    .filter(({ event }) => !events.includes(event))
+    .map(({ viewType, event }): ManifestMismatch => ({
+      kind: 'activation',
+      direction: 'missing-in-manifest',
+      id: event,
+      summary:
+        `panel "${viewType}" is restored in src, but activationEvents does not have ` +
+        `"${event}", so VS Code does not start the extension for it`,
+      paste: JSON.stringify(event),
+    }));
 }
 
 function checkKeybindings(manifest: Manifest, declared: DeclaredContributions): ManifestMismatch[] {
@@ -512,7 +654,8 @@ function checkEngines(manifest: Manifest, declared: DeclaredContributions): Mani
 /**
  * Every disagreement between `package.json` and the declarations in `src`, as
  * data, in the order the checks run: commands, then settings, then views, then
- * keybindings, then the engine.
+ * the Command Palette, then activation events, then keybindings, then the
+ * engine.
  *
  * The same comparison {@link assertManifestMatches} makes, without the throw —
  * for a tool that wants to print, count or apply the mechanical part of the
@@ -535,6 +678,8 @@ export function diffManifest(
     ...checkCommands(parsed, declared),
     ...checkSettings(parsed, declared),
     ...checkViews(parsed, declared),
+    ...checkPalette(parsed, declared),
+    ...checkActivation(parsed, declared),
     ...checkKeybindings(parsed, declared),
     ...checkEngines(parsed, declared),
   ];
@@ -554,9 +699,15 @@ export function diffManifest(
  * "update the manifest", never "go and change the code to match".
  *
  * It reports every mismatch in one throw and has no test-runner dependency.
- * It does not validate unrelated contribution points, activation events,
- * localization files or whether VS Code accepts the complete manifest; retain a
- * packaging/Extension Host lane for those concerns.
+ * It does not validate unrelated contribution points, localization files or
+ * whether VS Code accepts the complete manifest; retain a packaging/Extension
+ * Host lane for those concerns.
+ *
+ * It reports three mistakes that VS Code accepts. A webview view whose entry has
+ * no `"type": "webview"` becomes a tree view. A command that needs an argument is
+ * listed in the Command Palette, where it can only fail. A panel that was left open
+ * stays empty when no activation event starts the extension for it. Of the menus
+ * and the activation events this reads that much and nothing else.
  *
  * Of a keybinding it reads the command id and nothing else. The key, `when` and
  * `args` stay the manifest's, as does the order of the entries — which is what
