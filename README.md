@@ -311,10 +311,10 @@ type a public signature names but the package does not export cannot ship.
 
 ## Command Line
 
-The package ships one command with two subcommands. Both read the plan an
-extension compiles at import time, so what the extension registers can be
-reviewed, diffed, drawn and checked against `package.json` without starting
-VS Code.
+The package ships one command with three subcommands. `plan` and `manifest` read
+the plan an extension compiles at import time, so what the extension registers can
+be reviewed, diffed, drawn and checked against `package.json` without starting
+VS Code. `l10n` reads the source, and compares its messages with their translations.
 
 ```bash
 npx vscode-ext-kit plan ./out/extension.js                    # the plan as JSON
@@ -323,6 +323,9 @@ npx vscode-ext-kit plan ./out/extension.js --check            # exit 1 with ever
 
 npx vscode-ext-kit manifest ./out/extension.js                # every disagreement with package.json
 npx vscode-ext-kit manifest ./out/extension.js --apply        # add what it is missing and src can supply
+
+npx vscode-ext-kit l10n                                       # every message and key without a translation
+npx vscode-ext-kit l10n --write                               # and write bundle.l10n.json from the source
 ```
 
 `manifest` makes the comparison `assertManifestMatches` makes in a test, from
@@ -335,8 +338,17 @@ cannot run without an argument — and reports what a person has to decide: a vi
 without a container, a default the two sides disagree on, an entry only the
 manifest has.
 
-The entry module is evaluated with a stand-in for `vscode`, which only exists
-inside an extension host. That works because nothing in this package touches
+`l10n` compares the messages in `src`, or in the folders it is given, with
+`bundle.l10n.<language>.json`, and the `%keys%` of `package.json` with
+`package.nls.json` and its translations. It also reports a translation with other
+placeholders than its message, one that nothing uses any more, and a file that
+VS Code never reads. VS Code mentions these in its log at most, and the user gets
+the English text, or the key itself.
+[Translations](docs/guide.md#translations) in the guide shows the files, and how a
+message has to be written to be found.
+
+The entry module of `plan` and `manifest` is evaluated with a stand-in for `vscode`,
+which only exists inside an extension host. That works because nothing in this package touches
 VS Code before `activate` — and it means module-scope code in the extension
 must not either, which the framework already asks for. Export the
 `defineExtension` result as `app` (or name the export with `--export`); the

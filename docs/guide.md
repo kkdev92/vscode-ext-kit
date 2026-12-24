@@ -42,6 +42,7 @@ same code runs in a test and in the editor.
 - [Documents](#documents)
 - [Editor and document events](#editor-and-document-events)
 - [UI](#ui)
+- [Translations](#translations)
 - [Views: trees and webviews](#views-trees-and-webviews)
 - [Testing](#testing)
 - [Diagnostics](#diagnostics)
@@ -1408,6 +1409,89 @@ export const logModule = defineModule('log', { uses: { channel: LogChannel } }, 
 
 In a test, `host.logChannel.shown` has an entry for each time the log was opened,
 and `host.logs` has what was written to it.
+
+## Translations
+
+`context.l10n.t('…')` gives a text in the language VS Code runs in. The English
+text is the key: VS Code looks for it in the bundle of its language, and shows the
+English where there is no bundle or no such key. The texts of `package.json` have
+keys of their own, between `%` signs. For Japanese that makes four files:
+
+| File                       | What Is in It                                                    |
+| -------------------------- | ---------------------------------------------------------------- |
+| `package.json`             | `"l10n": "./l10n"`, and `"%command.publish%"` where a title was  |
+| `package.nls.json`         | `{ "command.publish": "Publish" }`                               |
+| `package.nls.ja.json`      | `{ "command.publish": "公開" }`                                  |
+| `l10n/bundle.l10n.ja.json` | `{ "Draft": "下書き", "{0} is now: {1}": "{0} の状態: {1}", … }` |
+
+<!-- sample: docs/samples/translations.ts -->
+
+```ts
+import {
+  defineCommandContract,
+  defineModule,
+  type LocalizationService,
+} from '@kkdev92/vscode-ext-kit';
+
+// There is no `l10n` yet where a table like this one is written, so its texts are
+// translated where they are shown. The function only marks them: it is what
+// `vscode-ext-kit l10n --call translatable` looks for.
+const translatable = (message: string): string => message;
+
+const states = {
+  draft: translatable('Draft'),
+  published: translatable('Published'),
+};
+
+function describe(l10n: LocalizationService, name: string, state: keyof typeof states): string {
+  // The text is written in the call, and what varies is a value beside it. With
+  // `${name}` in the text, every name would ask for a translation of its own.
+  return l10n.t('{0} is now: {1}', name, l10n.t(states[state]));
+}
+
+export const Publish = defineCommandContract<readonly [], void>({ id: 'sample.publish' });
+
+export const publishingModule = defineModule('publishing', (module) => {
+  module.commands.handle(Publish, (context) => {
+    const { l10n, notify, status } = context;
+    notify.info(describe(l10n, 'notes.md', 'published'), { wait: false });
+
+    // A comment is for the translator, and it is part of the key. A word with two
+    // meanings needs one, since its translations differ.
+    status.flash(l10n.t({ message: 'Open', comment: 'The state of a file, not the verb' }));
+  });
+});
+```
+
+A message that is reworded loses its translation, and one that is added has none.
+VS Code shows the English then, so the first to notice is someone who uses it in
+that language. This compares the messages in the source with their translations, and
+the keys of `package.json` with their texts:
+
+```bash
+npx vscode-ext-kit l10n --call translatable
+```
+
+It reads files and runs nothing of the extension, so it needs no build. It exits 1
+with a list of
+
+- the messages and keys without a translation, and the translations that nothing
+  uses any more
+- the translations whose placeholders are not those of the message, and the calls
+  that give fewer values than their message has placeholders
+- the keys of `package.json` without a text, which VS Code shows as they are
+- what VS Code does not read: a bundle when `package.json` has no `"l10n"`, one for
+  English, and, on Linux, one whose language is not in lower case
+
+`--write` writes `l10n/bundle.l10n.json` from the source, with every message and its
+comment. That is what translators and their tools start from. VS Code does not read
+it, so it is compared only when it is there.
+
+A message is found when it is written in the call. The service can have any name that
+ends in `l10n`, or `localization`, and be reached in any way: `context.l10n.t`,
+`this.#l10n.t`. `--call` adds a function of another name. The calls that take their
+message from a variable, such as `states[state]` above, cannot be compared. They are
+counted, and the first of them is named.
 
 ## Views: trees and webviews
 
