@@ -64,6 +64,10 @@ import type {
   WebviewViewRegistration,
 } from '../../capabilities/views/webview/definition.js';
 import type { ManagedWebview, ManagedWebviewPanel } from '../../capabilities/views/webview/host.js';
+import type {
+  WebviewProtocol,
+  WebviewSavedState,
+} from '../../capabilities/views/webview/messages.js';
 import type { WebviewRpcSchema } from '../../capabilities/views/webview/rpc.js';
 import type { WebviewViewResolveContext } from '../../capabilities/views/webview/view.js';
 import type {
@@ -471,14 +475,15 @@ export interface TreeViewCollection<TUses extends ServiceMap = Record<never, nev
  * per-view state inside `resolve`.
  *
  * There are two ways to add a view. One that is only filled in is described in
- * place, by its `id` and `resolve`. One the extension goes on using is declared
- * with `defineWebviewView` first, and added with its `resolve`; the
- * declaration's token then injects its controller.
+ * place, by its `id` and `resolve`. One the extension goes on using, or one whose
+ * messages have a `protocol`, is declared with `defineWebviewView` first, and added
+ * with its `resolve`; the declaration's token then injects its controller.
  *
  * The view and the panel arrive as {@link ManagedWebview} and
  * {@link ManagedWebviewPanel}. To have `rpc` checked against a schema, give the
  * parameter its type: `resolve: (view: ManagedWebview<SidebarSchema>) => …`. A
- * declared view has the schema of its declaration.
+ * declared view has the schema of its declaration, and a panel with a `protocol`
+ * that of the protocol, which also checks what the page sends.
  *
  * The dependency-declaring overload is listed first: overload resolution takes
  * the first match, and the no-dependency shape would otherwise absorb the call.
@@ -493,7 +498,7 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
       readonly resolve: (
         content: ManagedWebview<NoInfer<S>>,
         injected: Injected<TUses & TMap>,
-        context: WebviewViewResolveContext
+        context: WebviewViewResolveContext<WebviewSavedState<NoInfer<S>>>
       ) => void | Promise<void>;
     }
   ): void;
@@ -505,7 +510,7 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
       readonly resolve: (
         content: ManagedWebview<NoInfer<S>>,
         injected: Injected<TUses>,
-        context: WebviewViewResolveContext
+        context: WebviewViewResolveContext<WebviewSavedState<NoInfer<S>>>
       ) => void | Promise<void>;
     }
   ): void;
@@ -531,6 +536,28 @@ export interface WebviewCollection<TUses extends ServiceMap = Record<never, neve
     readonly options?: WebviewViewRequest;
   }): void;
 
+  /**
+   * Restores a panel of `viewType` whose messages have a `protocol`, the one that
+   * `openPanel` was given. It says what the types of the messages are, and checks
+   * what the page sends and the `state` that it saved, which may be from an earlier
+   * version of the extension. A `state` that fails its check is `undefined`.
+   *
+   * All that is said of a panel without a protocol goes for this one too.
+   */
+  restorePanel<
+    S extends WebviewRpcSchema,
+    TMap extends ServiceMap = Record<never, never>,
+  >(definition: {
+    readonly viewType: string;
+    readonly protocol: WebviewProtocol<S>;
+    readonly inject?: TMap;
+    readonly restore: (
+      panel: ManagedWebviewPanel<NoInfer<S>>,
+      state: WebviewSavedState<NoInfer<S>>,
+      injected: Injected<TUses & TMap>
+    ) => void | Promise<void>;
+    readonly options?: WebviewContentOptions;
+  }): void;
   /**
    * Restores a panel of `viewType` when a window reopens with one still in its
    * tab layout. Without this the tab is discarded on reload. Dependencies are
@@ -1275,6 +1302,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
           injected: Readonly<Record<string, unknown>>
         ) => unknown;
         options?: WebviewContentOptions;
+        protocol?: WebviewProtocol;
       }): void {
         webviewSerializers.push({
           viewType: definition.viewType,
@@ -1288,6 +1316,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
           ...(definition.options === undefined
             ? {}
             : { options: sealedContentOptions(definition.options) }),
+          ...(definition.protocol === undefined ? {} : { protocol: definition.protocol }),
           moduleId: id,
         });
       },
@@ -1417,10 +1446,11 @@ function declaredWebviewView(
   if (resolve === undefined) {
     throw new TypeError(`Webview view "${view.id}" in module "${moduleId}" has no resolve.`);
   }
-  const { id, token, ...options } = view;
+  const { id, token, protocol, ...options } = view;
   return {
     id,
     token,
+    ...(protocol === undefined ? {} : { protocol }),
     dependencies: withAmbient(ambient, registration?.inject, `Webview view "${id}"`, moduleId),
     resolve: resolve as WebviewViewRegistration['resolve'],
     options: frozenCopy(options),

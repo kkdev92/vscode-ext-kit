@@ -5,6 +5,7 @@ import type {
   WebviewContentOptions,
   WebviewViewRequest,
 } from '../../../foundation/platform/ports.js';
+import type { WebviewProtocol } from './messages.js';
 import type { WebviewRpcSchema } from './rpc.js';
 import type { ManagedWebviewView, WebviewViewResolveContext } from './view.js';
 
@@ -21,15 +22,23 @@ export function sealedContentOptions<T extends WebviewContentOptions>(options: T
  * Options for {@link defineWebviewView}. `id` must be unique across the compiled
  * application; duplicate declarations fail preflight.
  */
-export interface DefineWebviewViewOptions extends WebviewViewRequest {
+export interface DefineWebviewViewOptions<
+  S extends WebviewRpcSchema = WebviewRpcSchema,
+> extends WebviewViewRequest {
   /** View id, matching the `views` contribution in package.json. */
   readonly id: string;
+  /**
+   * The messages of the view, with the checks on what its page sends. Made with
+   * `defineWebviewProtocol`. Without one, what arrives is not checked. Messages
+   * with a `state` need one, because `resolve` is handed what the page saved.
+   */
+  readonly protocol?: WebviewProtocol<S>;
 }
 
 /** A declared webview view, whose controller is injectable under `token`. */
 export interface WebviewViewDefinition<
   S extends WebviewRpcSchema = WebviewRpcSchema,
-> extends DefineWebviewViewOptions {
+> extends DefineWebviewViewOptions<S> {
   /** Token the {@link ManagedWebviewView} controller is registered under. */
   readonly token: ServiceToken<ManagedWebviewView<S>>;
 }
@@ -38,8 +47,9 @@ export interface WebviewViewDefinition<
  * Declares a webview view the extension goes on using after it has been filled
  * in: to send to it while it is there, to put a number on its icon, to open it.
  *
- * Give it the schema of the messages. The content its `resolve` is handed and
- * the controller's `current` are then both held to that schema.
+ * Give it the schema of the messages, or a `protocol`, which also checks what
+ * the page sends. The content its `resolve` is handed and the controller's
+ * `current` are then both held to that schema.
  *
  * A view that is only filled in needs no declaration; hand
  * `module.webviews.addView` its `id` and `resolve`.
@@ -71,10 +81,12 @@ export interface WebviewViewDefinition<
  * @group Declarations
  */
 export function defineWebviewView<S extends WebviewRpcSchema = WebviewRpcSchema>(
-  options: DefineWebviewViewOptions
+  options: DefineWebviewViewOptions<S> &
+    // `resolve` is handed the state, so nobody declares one without its check.
+    (unknown extends S['state'] ? unknown : { readonly protocol: WebviewProtocol<S> })
 ): WebviewViewDefinition<S> {
   return Object.freeze({
-    ...sealedContentOptions(options),
+    ...sealedContentOptions<DefineWebviewViewOptions<S>>(options),
     token: serviceToken<ManagedWebviewView<S>>(`webviewView:${options.id}`),
   });
 }
@@ -105,6 +117,8 @@ export interface WebviewViewRegistration {
   ) => unknown;
   /** Content options for the view. */
   readonly options: WebviewViewRequest;
+  /** The checks on what its page sends. */
+  readonly protocol?: WebviewProtocol;
   /** Module that registered this view. */
   readonly moduleId: string;
 }
@@ -123,8 +137,8 @@ export interface WebviewPanelSerializerDefinition {
   readonly dependencies: ServiceMap;
   /**
    * Fills the restored panel back in. `state` originates in webview content
-   * and is untrusted at runtime. The erased plan type does not validate it;
-   * the restorer must do so before use.
+   * and is untrusted at runtime. The `protocol` checks it when it has a schema
+   * for one; otherwise the restorer must do so before use.
    */
   readonly restore: (
     panel: unknown,
@@ -133,6 +147,8 @@ export interface WebviewPanelSerializerDefinition {
   ) => unknown;
   /** Content options for the restored panel, in place of the ones saved with it. */
   readonly options?: WebviewContentOptions;
+  /** The checks on what its page sends. */
+  readonly protocol?: WebviewProtocol;
   /** Module that registered this restorer. */
   readonly moduleId: string;
 }

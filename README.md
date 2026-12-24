@@ -524,7 +524,7 @@ remembered.
 - **No Telemetry**: the package collects no usage data and makes no network requests
 - **No Credentials of Its Own**: it holds none, and reads none
 - **Secrets Stay Out of Diagnostics**: a secret's value never reaches a log, a diagnostic or an error message — a schema failure reports the key, the vendor and an issue count, never a message, a path or a value
-- **Webview Messages Are Untrusted Input**: envelopes are validated before they touch state, and the CSP helper puts a nonce in `script-src` rather than the webview's own source
+- **Webview Messages Are Untrusted Input**: envelopes are validated before they touch state, a `defineWebviewProtocol` checks what is in them before a handler sees it, and the CSP helper puts a nonce in `script-src` rather than the webview's own source
 - **Untrusted Workspaces**: a module declares what it requires, and runtime preflight refuses to activate a module whose requirements this host does not meet; `Workspace` says whether the workspace is trusted now, and tells an extension that is already running when it becomes so
 
 For vulnerability reporting, see [SECURITY.md](SECURITY.md).

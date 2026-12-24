@@ -10,7 +10,8 @@
  *
  * This module validates the envelope discriminator and correlation fields, not
  * application payloads. `params`, `result`, and `payload` cross a webview trust
- * boundary as `unknown` at runtime and require domain validation in handlers.
+ * boundary as `unknown` at runtime. On the extension's side `messages.ts` checks
+ * them against a protocol; without one that is left to the handlers.
  */
 import { deliver } from '../../../foundation/internal/emitter.js';
 
@@ -18,6 +19,7 @@ import { deliver } from '../../../foundation/internal/emitter.js';
  * Contract for a webview RPC channel. Define one interface per webview and
  * reference it from both the extension host code (`createWebviewRpc`) and the
  * webview bundle (`createWebviewRpcClient`), so the two sides cannot drift.
+ * `defineWebviewProtocol` adds a check on what the webview sends.
  *
  * The two naming conventions here differ, because requests and events need
  * different information. A request field is named after the side that
@@ -35,6 +37,12 @@ export interface WebviewRpcSchema {
   hostEvents?: Record<string, unknown>;
   /** Webview → Host. One-way events (no response expected). */
   webviewEvents?: Record<string, unknown>;
+  /**
+   * What the page saves with `setState`. It is not a message, and still comes
+   * from the page: VS Code hands it over with a panel that it brings back and
+   * with a view that is filled in again.
+   */
+  state?: unknown;
 }
 
 /** Options accepted by `request` on both the host and the webview side. */

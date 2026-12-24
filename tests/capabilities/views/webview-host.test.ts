@@ -8,13 +8,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { createWebviewService } from '../../../src/capabilities/views/webview/host.js';
+import { createNoopLogger } from '../../../src/foundation/logging/logger.js';
 import { createFakeWebviews } from '../../../src/testing/fakes/fake-webview.js';
 import type { FakeWebviews } from '../../../src/testing/fakes/fake-webview.js';
 
 /** No page asks for anything here. `webview-requests.test.ts` is about those that do. */
 const serviceOver = (capability: FakeWebviews): ReturnType<typeof createWebviewService> =>
   createWebviewService(capability, {
-    run: () => Promise.reject(new Error('a page asked for something')),
+    operations: { run: () => Promise.reject(new Error('a page asked for something')) },
+    logger: createNoopLogger(),
   });
 
 describe('opening a panel', () => {

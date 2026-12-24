@@ -13,8 +13,10 @@
  *
  * Trust boundary: envelope shape is validated before maps are mutated, but
  * method params, results, and event payloads remain `unknown` at runtime. The
- * generic schema is compile-time coordination, not validation. Validate any
- * payload that can authorize work, select a path, or reach persistence.
+ * generic schema is compile-time coordination, not validation. The panels and
+ * views of an application have a `protocol` for that, applied in `messages.ts`.
+ * Over a webview of your own, validate any payload that can authorize work,
+ * select a path, or reach persistence.
  *
  * Ownership: the creator owns the returned channel and must dispose it when
  * its webview incarnation ends. `ManagedWebviewPanel` wires this to native
