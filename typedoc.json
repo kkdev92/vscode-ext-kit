@@ -27,6 +27,7 @@
     "GitHub": "https://github.com/kkdev92/vscode-ext-kit",
     "npm": "https://www.npmjs.com/package/@kkdev92/vscode-ext-kit"
   },
+  "customFooterHtml": "Made by <a href=\"https://kkdev92.dev/\">kkdev92</a>",
   "ignoredHighlightLanguages": [
     "mermaid"
   ],
