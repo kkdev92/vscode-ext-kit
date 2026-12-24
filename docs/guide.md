@@ -91,14 +91,14 @@ sets a context key with the last.
 | `window.createOutputChannel`, for the extension's log                                   | `context.logger` in a handler, `Log` in a service                                                            |
 | `OutputChannel.show`, for that log                                                      | `LogChannel.show`                                                                                            |
 
-See [UI](#ui) and [Opening the log](#opening-the-log). The options of
-`QuickInput.one` and `QuickInput.many` carry what `createQuickPick` is usually
-reached for: a callback as the highlighted row changes, buttons, and a signal
-that closes the picker. A button takes a `PickButtonLocation` to be somewhere
-else than in the title bar, and `keepScrollPosition` leaves a long list where it
-is when one of its buttons takes a row out. The `valueSelection` of
-`QuickInput.text` opens the box with a part of its value selected, such as a file
-name without its extension.
+See [UI](#ui), [Asking in several steps](#asking-in-several-steps) and
+[Opening the log](#opening-the-log). The options of `QuickInput.one` and
+`QuickInput.many` carry what `createQuickPick` is usually reached for: a callback
+as the highlighted row changes, buttons, and a signal that closes the picker. A
+button takes a `PickButtonLocation` to be somewhere else than in the title bar,
+and `keepScrollPosition` leaves a long list where it is when one of its buttons
+takes a row out. The `valueSelection` of `QuickInput.text` opens the box with a
+part of its value selected, such as a file name without its extension.
 
 ### The editor
 
@@ -175,6 +175,8 @@ which a raw registration keeps until the application stops.
 See [Views: trees and webviews](#views-trees-and-webviews), and for a view or a
 panel that is there already, [Using a tree view](#using-a-tree-view),
 [Using a webview view](#using-a-webview-view) and [Using a panel](#using-a-panel).
+[A long list in a tree](#a-long-list-in-a-tree) is shown a page at a time, and
+[Writing a page in code](#writing-a-page-in-code) is for a webview without a file.
 
 ### Language, lifecycle and the rest
 
@@ -991,7 +993,9 @@ When the check fails the handler does not run, and the caller gets a
 argument and why: `Invalid arguments for "sample.insertText" (args[0].text: must
 be a string).` Any library that implements
 [Standard Schema](https://standardschema.dev/) can take the place of `s` there,
-as long as it validates synchronously.
+as long as it validates synchronously. `validateSchema(schema, value)` makes the
+same check for anything else that comes from outside, such as a file that was
+read, and returns the `value` or the `issues`.
 
 A command that cannot do without an argument, such as one for a row of a view, can
 only fail in the palette. `package.json` hides it there, and
@@ -1330,6 +1334,11 @@ they are. A part that no longer applies is taken away with `null`:
 second argument the same way. When an extension has more than one status bar item,
 give each a `name`; it is what tells them apart in the menu where users hide them.
 
+The rows of a picker are plain objects with a `value`. `toPickItem(value, { … })`
+builds one with an icon by name, and `toPickButton('trash', { tooltip: 'Remove' })`
+a button. In the `buttons` of a row it is answered by `onTriggerItemButton`, and in
+those of the picker by `onTriggerButton`.
+
 Progress is a notification unless its `location` says otherwise: `'window'` is
 the status bar and `'source-control'` the Source Control view. A list that is
 being loaded shows it best by itself, with `location: { viewId: TaskList.id }` for
@@ -1417,6 +1426,80 @@ export async function readsTheKey(): Promise<unknown> {
   return keys.get('sample.hasProjects');
 }
 ```
+
+### Asking in several steps
+
+`context.ask.wizard()` asks one question after another. It shows which step the
+user is on, and from the second one a button that goes back:
+
+<!-- sample: docs/samples/wizard.ts -->
+
+```ts
+import {
+  defineCommandContract,
+  defineModule,
+  inputStep,
+  quickpickStep,
+  toPickItem,
+} from '@kkdev92/vscode-ext-kit';
+
+type Kind = 'feature' | 'fix';
+
+export const NewBranch = defineCommandContract({ id: 'sample.newBranch', title: 'New Branch' });
+
+export const branchModule = defineModule('branch', (module) => {
+  module.commands.handle(NewBranch, async (context) => {
+    const answers = await context.ask
+      .wizard()
+      .step(
+        'kind',
+        quickpickStep({
+          placeholder: 'What is the branch for?',
+          items: () => [
+            toPickItem<Kind>('feature', { label: 'Feature' }),
+            toPickItem<Kind>('fix', { label: 'Fix' }),
+          ],
+        })
+      )
+      // Asked about a fix only, so in the type of the answers it can be missing.
+      .optionalStep('issue', inputStep({ prompt: 'Number of the issue' }), {
+        skip: ({ kind }) => kind !== 'fix',
+      })
+      .step(
+        'name',
+        inputStep({
+          prompt: 'Name of the branch',
+          // A step knows the answers before it.
+          value: ({ kind, issue }) => (issue === undefined ? `${kind}/` : `${kind}/${issue}-`),
+          validate: (name) =>
+            name.includes(' ') ? 'A branch has no space in its name.' : undefined,
+        })
+      )
+      .run({ title: 'New Branch', signal: context.signal });
+
+    // Escape, on whichever step. `answers.error` has the step and what was answered before it.
+    if (!answers.ok) {
+      return;
+    }
+    context.logger.info('new branch', { name: answers.value.name });
+  });
+});
+```
+
+A step is a `quickpickStep` or an `inputStep`, and the answers have the types of the
+steps: `kind` is a `Kind` there, and `issue` can be missing. The rows, the first
+value and the validation of a step are given the answers before it, and the rows
+and the validation can be a promise. When the user goes back and changes an
+answer, `skip` is asked again, and an answer that belongs to the path no longer
+taken is dropped. `branch` goes on with different steps for different answers.
+
+Leaving a wizard with Escape is not an error: `ok` is `false` then. An error that a
+step throws is one. `run` rejects with a `WizardStepError`, which names the step, and
+the command fails like any other. The question stays open while the user looks
+something up in another window, unless `ignoreFocusOut` is `false`.
+
+[Answering what a command asks](#answering-what-a-command-asks) shows how a test
+goes through the steps.
 
 ### Opening the log
 
@@ -1524,6 +1607,12 @@ export const publishingModule = defineModule('publishing', (module) => {
   });
 });
 ```
+
+`context.l10n` also writes numbers, dates and counts the way that language does,
+with `number`, `date`, `relativeTime` and `plural`. The script of a webview has no
+service to ask. For that there is `@kkdev92/vscode-ext-kit/format`, which imports
+nothing of VS Code: `formatNumberFor`, `formatDateFor`, `formatRelativeTimeFor` and
+`pluralFor` do the same for the language they are given.
 
 A message that is reworded loses its translation, and one that is added has none.
 VS Code shows the English then, so the first to notice is someone who uses it in
@@ -1755,6 +1844,79 @@ nothing to check.
 
 In a test, `host.treeViews.views` holds what each view was told, and its
 `_select` and `_setVisible` act as the user.
+
+### A long list in a tree
+
+VS Code asks for a whole level of a tree at once, and shows the first row when it
+has them all. `withPagination` hands over only so many, and a last row that asks for
+more:
+
+<!-- sample: docs/samples/tree-pages.ts -->
+
+```ts
+import {
+  BaseTreeDataProvider,
+  defineCommandContract,
+  defineModule,
+  serviceToken,
+  withPagination,
+  type TreeItemData,
+} from '@kkdev92/vscode-ext-kit';
+
+const PAGE = 200;
+
+export const ShowMore = defineCommandContract({ id: 'sample.showMore', title: 'Show More' });
+
+class Results extends BaseTreeDataProvider<TreeItemData> {
+  #rows: TreeItemData[] = [];
+  #shown = PAGE;
+
+  show(paths: readonly string[]): void {
+    this.#rows = paths.map((path) => ({ id: path, label: path }));
+    this.#shown = PAGE;
+    this.refresh();
+  }
+
+  showMore(): void {
+    this.#shown += PAGE;
+    this.refresh();
+  }
+
+  getRoots(): TreeItemData[] {
+    // When there are more rows than that, one more is added that runs the command.
+    return withPagination(this.#rows, this.#shown, {
+      label: `Show more (${String(this.#rows.length - this.#shown)} left)`,
+      command: { command: ShowMore.descriptor.id, title: 'Show More' },
+    });
+  }
+
+  getChildrenOf(): TreeItemData[] {
+    return [];
+  }
+}
+
+const ResultRows = serviceToken<Results>('sample.resultRows');
+
+export const resultsModule = defineModule('results', (module) => {
+  module.services.singleton(ResultRows, () => new Results());
+
+  module.treeViews.add({
+    id: 'sample.results',
+    inject: { rows: ResultRows },
+    resolveProvider: ({ rows }) => rows,
+  });
+
+  module.commands.handle(ShowMore, {
+    inject: { rows: ResultRows },
+    execute: (_context, _args, { rows }) => {
+      rows.showMore();
+    },
+  });
+});
+```
+
+Every such row has the same id, `LOAD_MORE_ID`, and an id occurs once in a tree. So
+one level of a tree can be cut like this at a time.
 
 ### Using a webview view
 
@@ -1996,6 +2158,65 @@ what was saved, so hand it what `openPanel` is given. The files of an icon are
 saved too, and after an update they are still those of the earlier version: a
 restorer that uses them sets the icon again with `patch`.
 
+### Writing a page in code
+
+The pages above are files of the extension, filled in by `setHtmlFromTemplate`. One
+that is put together in code goes in with `setHtml`:
+
+<!-- sample: docs/samples/page-in-code.ts -->
+
+```ts
+import {
+  createWebviewHtml,
+  defineCommandContract,
+  defineModule,
+  escapeHtml,
+  generateCSP,
+  generateNonce,
+  Webviews,
+} from '@kkdev92/vscode-ext-kit';
+
+export const ListFiles = defineCommandContract({
+  id: 'sample.listFiles',
+  title: 'List the Open Files',
+});
+
+export const filesModule = defineModule('files', (module) => {
+  module.commands.handle(ListFiles, {
+    inject: { webviews: Webviews },
+    execute: (context, _args, { webviews }) => {
+      const panel = webviews.openPanel({
+        viewType: 'sample.files',
+        title: 'Open files',
+        enableScripts: true,
+      });
+      // `body` goes in as it is, and a file can have a `<` in its name.
+      const rows = context.editors
+        .documents()
+        .map(({ uri }) => `<li>${escapeHtml(uri.fsPath)}</li>`);
+      // Only a script that carries this value runs, and it is a new one each time.
+      const nonce = generateNonce();
+      panel.setHtml(
+        createWebviewHtml({
+          title: 'Open files',
+          csp: generateCSP(panel, { nonce }),
+          nonce,
+          scripts: [panel.asWebviewUri('media/files.js')],
+          body: `<ul>${rows.join('')}</ul>`,
+        })
+      );
+    },
+  });
+});
+```
+
+`createWebviewHtml` writes the document around the `body`: the title, the styles, the
+scripts and the policy. `generateCSP` is that policy. The page runs the scripts that
+carry the nonce, takes styles, fonts and images from the extension, and loads
+nothing else. An option lets in what a page needs beyond that, such as `connectSrc`
+for a server it talks to. `escapeHtml` belongs around every text in the `body` that is
+not your own: a file name, a setting, what the user typed.
+
 ## Testing
 
 The Test Host runs your **production plan** against fakes. Not a stub of your
@@ -2099,6 +2320,12 @@ counts, and the assertion worth writing at the end of every host test. When one
 of them is not zero, `host.inspect()` says what: the scope trees, naming the
 module, hosted service or operation that still holds an entry, plus the hosted
 services that never stopped and the operations that never settled.
+
+The host is for modules. A class or a function that takes a service is tested
+without one when the fake can stand in for that service itself:
+`createFakeWorkspace`, `createFakeClipboard` and `createFakeLogChannel` can. The
+other fakes stand one level lower, for what VS Code does, and the host has one of
+each: `host.settings`, `host.notifications`, `host.editors` and so on.
 
 ### Answering what a command asks
 

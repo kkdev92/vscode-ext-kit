@@ -64,6 +64,7 @@
   "files": [
     "bin",
     "dist",
+    "docs/guide.md",
     "src",
     "README.md",
     "CHANGELOG.md",

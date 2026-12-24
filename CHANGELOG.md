@@ -41,6 +41,10 @@ case.
   `WorkspaceService` gains the member, so an object written by hand to stand in for
   it has to supply it. `createFakeWorkspace` takes `agentManaged`, and
   `host.workspace._setAgentManaged(true)` arranges it in a test host.
+- The guide is in the package now, as `docs/guide.md`, so what is read under
+  `node_modules` is about the version that is installed. It has new sections on
+  asking in several steps, on a long list in a tree and on a page that is written in
+  code.
 - The README and the guide name the menus where VS Code shows nothing when a command
   fails: the context menus of the Explorer and of an editor.
 
