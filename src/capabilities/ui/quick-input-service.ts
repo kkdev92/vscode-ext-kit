@@ -2,7 +2,7 @@ import type { QuickInputCapability, QuickPickItemLike } from '../../foundation/p
 import { serviceToken } from '../../foundation/services/token.js';
 import type { ServiceToken } from '../../foundation/services/token.js';
 import { inputText, pickMany, pickOne } from './quick-input.js';
-import type { InputTextOptions, PickOptions } from './quick-input.js';
+import type { InputTextOptions, PickOptions, PickSeparator } from './quick-input.js';
 import { createWizard } from './wizard.js';
 import type { WizardBuilder } from './wizard.js';
 
@@ -41,17 +41,20 @@ export interface QuickInputService {
    * `items` may be a promise, in which case the picker opens immediately with
    * a busy indicator while the list resolves — worth doing when building it
    * means a file scan or an API call.
+   *
+   * Rows made with `toPickSeparator` group the others. They are never the
+   * answer, so its type leaves them out.
    */
   one<T extends QuickPickItemLike>(
     items: readonly T[] | Promise<readonly T[]>,
     options?: PickOptions<T>
-  ): Promise<T | undefined>;
+  ): Promise<Exclude<T, PickSeparator> | undefined>;
 
   /** Shows a quick pick for several choices. Resolves undefined when dismissed. */
   many<T extends QuickPickItemLike>(
     items: readonly T[] | Promise<readonly T[]>,
     options?: PickOptions<T>
-  ): Promise<T[] | undefined>;
+  ): Promise<Exclude<T, PickSeparator>[] | undefined>;
 
   /**
    * Shows an input box. Resolves undefined when dismissed/aborted and rejects

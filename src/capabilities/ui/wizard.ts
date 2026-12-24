@@ -23,7 +23,7 @@ import type {
   QuickInputButtonLike,
   QuickInputCapability,
 } from '../../foundation/platform/ports.js';
-import type { PickItem } from './quick-input.js';
+import type { PickItem, PickSeparator } from './quick-input.js';
 import {
   acceptValidatedInput,
   onPickAccepted,
@@ -117,9 +117,12 @@ export interface QuickPickStepConfig<S, V> {
   /**
    * Items to choose from. May be computed from the accumulated state of
    * previous steps, and may be asynchronous — the picker opens immediately
-   * showing a busy indicator while this resolves.
+   * showing a busy indicator while this resolves. Rows made with
+   * `toPickSeparator` group the others.
    */
-  readonly items: (state: Readonly<S>) => readonly PickItem<V>[] | Promise<readonly PickItem<V>[]>;
+  readonly items: (
+    state: Readonly<S>
+  ) => readonly (PickItem<V> | PickSeparator)[] | Promise<readonly (PickItem<V> | PickSeparator)[]>;
   /** Include item descriptions when filtering (default: false). */
   readonly matchOnDescription?: boolean;
   /** Include item details when filtering (default: false). */
@@ -166,7 +169,7 @@ export function quickpickStep<S, V>(
   return {
     run(ctx) {
       return new Promise<StepOutcome<V | V[]>>((resolve, reject) => {
-        const quickPick = ctx.quickInput.createQuickPick<PickItem<V>>();
+        const quickPick = ctx.quickInput.createQuickPick<PickItem<V> | PickSeparator>();
         const session = openQuickSession(quickPick);
         const failLoading = (error: unknown): void => {
           session.settle(() => {
@@ -200,7 +203,8 @@ export function quickpickStep<S, V>(
           onPickAccepted(
             quickPick,
             canPickMany,
-            (item) => item.value,
+            // A separator cannot be chosen, so what was chosen has a value.
+            (item) => (item as PickItem<V>).value,
             (value) => {
               session.settle(() => {
                 resolve({ kind: 'value', value });

@@ -1337,7 +1337,9 @@ give each a `name`; it is what tells them apart in the menu where users hide the
 The rows of a picker are plain objects with a `value`. `toPickItem(value, { … })`
 builds one with an icon by name, and `toPickButton('trash', { tooltip: 'Remove' })`
 a button. In the `buttons` of a row it is answered by `onTriggerItemButton`, and in
-those of the picker by `onTriggerButton`.
+those of the picker by `onTriggerButton`. `toPickSeparator('Recent')` between two rows
+starts a group with that heading. Nobody can choose it, so the answer has the
+`value` of a row all the same.
 
 Progress is a notification unless its `location` says otherwise: `'window'` is
 the status bar and `'source-control'` the Source Control view. A list that is

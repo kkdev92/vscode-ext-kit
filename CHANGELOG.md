@@ -17,6 +17,16 @@ case.
 
 ## [Unreleased]
 
+### Changed
+
+- What is chosen from a list that `toPickSeparator` groups has the type of its rows.
+  One separator in the list took the `value` out of it, and a step of a wizard took no
+  separator at all. A separator has a type of its own now, `PickSeparator`, which
+  `one` and `many` leave out of their answers. TypeScript infers such a list as rows
+  and separators, so a list that is filled later may need its type written out. An
+  object written by hand to stand in for `QuickInputService` may need the new return
+  types.
+
 ### Fixed
 
 - `createVSCodeMock` has `workspace.onDidChangeWorkspaceFolders` and
