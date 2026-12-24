@@ -17,6 +17,18 @@ case.
 
 ## [Unreleased]
 
+## [7.9.0] - 2026-12-24
+
+**A schema for the file a menu passes, a check of translations, a word on the
+Agents window, and three more mistakes that the check of `package.json` finds.** The
+VS Code and Node.js requirements are unchanged. No export is removed or renamed and
+no signature is narrowed, but some of the changes can make what passed fail. A
+manifest with one of those mistakes no longer passes the check.
+`ManifestMismatch.kind` gains `menu` and `activation`. `WorkspaceService` gains
+`isAgentManaged`, so an object written by hand to stand in for it has to follow. A
+listener that throws no longer fails the `set` that it was told of, and a test run
+fails on the rejection that is left instead.
+
 ### Added
 
 - `s.uri()` is the schema of a resource, such as the file a menu passes to a
@@ -2162,7 +2174,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.7.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.9.0...HEAD
+[7.9.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.8.0...v7.9.0
 [7.8.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.7.0...v7.8.0
 [7.7.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.6.0...v7.7.0
 [7.6.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.5.1...v7.6.0
