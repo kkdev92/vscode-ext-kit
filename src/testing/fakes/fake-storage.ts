@@ -6,7 +6,7 @@
  * fakes reproduce the get/update/delete/event contracts consumed by the
  * framework and expose backing state intentionally for assertions.
  */
-import { createEmitter } from '../../foundation/internal/emitter.js';
+import { announce, createEmitter } from '../../foundation/internal/emitter.js';
 import type {
   MementoLike,
   PlatformRegistration,
@@ -112,7 +112,7 @@ export interface FakeSecrets extends SecretsCapability {
  * Creates a fake secrets capability.
  *
  * Mirrors the real contract: `onDidChange` fires with the key on both store and
- * delete.
+ * delete, and a listener that throws fails neither.
  *
  * @example
  * ```ts
@@ -131,13 +131,13 @@ export function createFakeSecrets(): FakeSecrets {
 
     store(key: string, value: string): Promise<void> {
       entries.set(key, value);
-      emitter.fire(key);
+      announce(emitter, key);
       return Promise.resolve();
     },
 
     delete(key: string): Promise<void> {
       entries.delete(key);
-      emitter.fire(key);
+      announce(emitter, key);
       return Promise.resolve();
     },
 

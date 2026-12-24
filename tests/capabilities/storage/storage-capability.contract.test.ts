@@ -11,6 +11,7 @@ import type {
   SecretsCapability,
   StorageCapability,
 } from '../../../src/foundation/platform/ports.js';
+import { unhandledDuring } from '../../unhandled-rejections.js';
 
 // A stand-in for the ExtensionContext state surface, mirroring the real
 // semantics: Memento.get is synchronous, update(key, undefined) removes the key
@@ -41,7 +42,11 @@ const vscodeMock = vi.hoisted(() => {
   const secretListeners = new Set<(event: { key: string }) => void>();
   const fireSecret = (key: string) => {
     for (const listener of [...secretListeners]) {
-      listener({ key });
+      try {
+        listener({ key });
+      } catch {
+        // VS Code writes it to its log and goes on to the next listener.
+      }
     }
   };
 
@@ -173,6 +178,27 @@ function describeSecretsCapability(name: string, create: () => SecretsCapability
       await capability.store('b', '2');
 
       expect(seen).toEqual(['a', 'a']);
+    });
+
+    it('fails no write, and keeps the key from nobody, when a listener throws', async () => {
+      const capability = create();
+      const seen: string[] = [];
+      const subscriptions = [
+        capability.onDidChange(() => {
+          throw new Error('the view is gone');
+        }),
+        capability.onDidChange((key) => seen.push(key)),
+      ];
+
+      await unhandledDuring(async () => {
+        await capability.store('a', '1');
+        await capability.delete('a');
+      });
+
+      expect(seen).toEqual(['a', 'a']);
+      for (const subscription of subscriptions) {
+        subscription.dispose();
+      }
     });
   });
 }

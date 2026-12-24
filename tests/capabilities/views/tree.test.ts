@@ -14,6 +14,7 @@ import {
 } from '../../../src/capabilities/views/tree.js';
 import type { TreeItemData } from '../../../src/capabilities/views/tree.js';
 import { TreeItemCollapsible } from '../../../src/foundation/platform/ports.js';
+import { unhandledDuring } from '../../unhandled-rejections.js';
 
 type Item = TreeItemData & { children?: Item[] };
 const item = (id: string, children?: Item[]): Item => ({
@@ -56,6 +57,39 @@ describe('BaseTreeDataProvider', () => {
     await provider.getChildren(child);
     // Both levels were re-fetched: the grandchild cache did not survive.
     expect(provider.calls).toEqual(['root', 'root.child']);
+  });
+
+  it('refreshes for the others when a listener throws, and does not fail the caller', async () => {
+    const provider = new CountingProvider();
+    const failure = new Error('the view is gone');
+    const refreshed: (TreeItemData | undefined)[] = [];
+    provider.onDidChangeTreeData(() => {
+      throw failure;
+    });
+    provider.onDidChangeTreeData((element) => refreshed.push(element));
+
+    const unhandled = await unhandledDuring(() => {
+      provider.refresh();
+    });
+
+    expect(refreshed).toEqual([undefined]);
+    expect(unhandled).toEqual([failure]);
+  });
+
+  it('tells every listener which boxes were ticked before one that threw is reported', () => {
+    const provider = new CountingProvider();
+    const root = { id: 'root', label: 'root' };
+    const ticked: string[] = [];
+    provider.onDidChangeCheckboxState(() => {
+      throw new Error('the view is gone');
+    });
+    provider.onDidChangeCheckboxState((changes) => ticked.push(...changes.map((c) => c.item.id)));
+
+    // VS Code calls this from an event of its own, which logs what comes out.
+    expect(() => {
+      provider.reportCheckboxChange([{ element: root, checked: true }]);
+    }).toThrow('the view is gone');
+    expect(ticked).toEqual(['root']);
   });
 
   /**

@@ -9,7 +9,7 @@
  * was told to show, gives it to each new content, and says which content is
  * there now.
  */
-import { createEmitter } from '../../../foundation/internal/emitter.js';
+import { announce, createEmitter } from '../../../foundation/internal/emitter.js';
 import type {
   PlatformRegistration,
   ViewFields,
@@ -118,7 +118,7 @@ export function createWebviewViewController(): WebviewViewController {
   const report = (): void => {
     if (isVisible() !== reported) {
       reported = !reported;
-      visibility.fire(reported);
+      announce(visibility, reported);
     }
   };
 
