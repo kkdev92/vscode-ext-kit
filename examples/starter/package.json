@@ -75,7 +75,7 @@
     "vscode:prepublish": "npm run check-types && node esbuild.mjs --production"
   },
   "devDependencies": {
-    "@kkdev92/vscode-ext-kit": "^7.9.0",
+    "@kkdev92/vscode-ext-kit": "^7.10.0",
     "@types/node": "^24.19.5",
     "@types/vscode": "~1.146.0",
     "esbuild": "^0.28.2",
