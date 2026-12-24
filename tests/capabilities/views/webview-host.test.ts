@@ -9,11 +9,18 @@ import { describe, expect, it } from 'vitest';
 
 import { createWebviewService } from '../../../src/capabilities/views/webview/host.js';
 import { createFakeWebviews } from '../../../src/testing/fakes/fake-webview.js';
+import type { FakeWebviews } from '../../../src/testing/fakes/fake-webview.js';
+
+/** No page asks for anything here. `webview-requests.test.ts` is about those that do. */
+const serviceOver = (capability: FakeWebviews): ReturnType<typeof createWebviewService> =>
+  createWebviewService(capability, {
+    run: () => Promise.reject(new Error('a page asked for something')),
+  });
 
 describe('opening a panel', () => {
   it('passes the request through and renders HTML', () => {
     const capability = createFakeWebviews();
-    const panel = createWebviewService(capability).openPanel({
+    const panel = serviceOver(capability).openPanel({
       viewType: 'sample.preview',
       title: 'Preview',
       enableScripts: true,
@@ -31,7 +38,7 @@ describe('opening a panel', () => {
 
   it('carries raw messages both ways', async () => {
     const capability = createFakeWebviews();
-    const panel = createWebviewService(capability).openPanel({
+    const panel = serviceOver(capability).openPanel({
       viewType: 'sample.preview',
       title: 'Preview',
     });
@@ -47,7 +54,7 @@ describe('opening a panel', () => {
 
   it('reports visibility changes', () => {
     const capability = createFakeWebviews();
-    const panel = createWebviewService(capability).openPanel({
+    const panel = serviceOver(capability).openPanel({
       viewType: 'sample.preview',
       title: 'Preview',
     });
@@ -62,7 +69,7 @@ describe('opening a panel', () => {
 
   it('says where the panel is now, not where it was when it opened', () => {
     const capability = createFakeWebviews();
-    const panel = createWebviewService(capability).openPanel({
+    const panel = serviceOver(capability).openPanel({
       viewType: 'sample.preview',
       title: 'Preview',
       column: 2,
@@ -76,7 +83,7 @@ describe('opening a panel', () => {
 
   it('changes its tab and comes to the front', () => {
     const capability = createFakeWebviews();
-    const panel = createWebviewService(capability).openPanel({
+    const panel = serviceOver(capability).openPanel({
       viewType: 'sample.preview',
       title: 'Preview',
     });
@@ -102,7 +109,7 @@ describe('rendering a template', () => {
     open: () => ReturnType<ReturnType<typeof createWebviewService>['openPanel']>;
   } => {
     const capability = createFakeWebviews();
-    const webviews = createWebviewService(capability);
+    const webviews = serviceOver(capability);
     return {
       capability,
       open: () => webviews.openPanel({ viewType: 'sample.preview', title: 'Preview' }),
@@ -151,7 +158,7 @@ describe('rendering a template', () => {
   it('leaves a placeholder named after an inherited property in place', async () => {
     const capability = createFakeWebviews();
     capability._addFile('media/panel.html', '<p>{{constructor}} {{raw:toString}} {{title}}</p>');
-    const panel = createWebviewService(capability).openPanel({
+    const panel = serviceOver(capability).openPanel({
       viewType: 'sample.preview',
       title: 'Preview',
     });
@@ -187,7 +194,7 @@ describe('rendering a template', () => {
 describe('lifetime', () => {
   it('rejects pending RPC requests when the user closes the tab', async () => {
     const capability = createFakeWebviews();
-    const panel = createWebviewService(capability).openPanel({
+    const panel = serviceOver(capability).openPanel({
       viewType: 'sample.preview',
       title: 'Preview',
     });
@@ -202,7 +209,7 @@ describe('lifetime', () => {
 
   it('closes panels still open when the service is disposed', () => {
     const capability = createFakeWebviews();
-    const webviews = createWebviewService(capability);
+    const webviews = serviceOver(capability);
     webviews.openPanel({ viewType: 'a', title: 'A' });
     webviews.openPanel({ viewType: 'b', title: 'B' });
 
@@ -215,7 +222,7 @@ describe('lifetime', () => {
 
   it('does not reopen a panel the user already closed', () => {
     const capability = createFakeWebviews();
-    const webviews = createWebviewService(capability);
+    const webviews = serviceOver(capability);
     const panel = webviews.openPanel({ viewType: 'a', title: 'A' });
 
     capability.panels[0]?._close();
@@ -227,7 +234,7 @@ describe('lifetime', () => {
 
   it('closes a panel from its own handle', () => {
     const capability = createFakeWebviews();
-    const panel = createWebviewService(capability).openPanel({ viewType: 'a', title: 'A' });
+    const panel = serviceOver(capability).openPanel({ viewType: 'a', title: 'A' });
 
     panel.dispose();
 

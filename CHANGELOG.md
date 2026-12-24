@@ -32,6 +32,13 @@ case.
 
 ### Changed
 
+- What a page asks for runs as an operation, as the call of a command does. The second
+  argument of a handler of `rpc.onRequest` is an `OperationContext`: beside the `signal`
+  that it had there are a logger, progress, `notify` and `ask`. An error it throws is in
+  the log too, as `operation failed`. Before, only the page heard of it. A request that
+  comes while the extension stops is turned away. `OperationKind` has a new member for
+  these, `'webview-request'`. This goes for the panels and the views of an application.
+  `createWebviewRpc`, over a webview of your own, is as it was.
 - A step of a wizard that the user comes back to is as they left it: the text is in
   the box, the row is highlighted, the ticks are set. It opened empty or with its
   default, so to look at the step before cost what had been entered since. Where the

@@ -172,12 +172,15 @@ which a raw registration keeps until the application stops.
 | `WebviewPanel.title`, `WebviewPanel.iconPath`                                  | `ManagedWebviewPanel.patch`                                                                                                                             |
 | `WebviewPanel.active`, `WebviewPanel.visible`, `WebviewPanel.viewColumn`       | `ManagedWebviewPanel.active`, `ManagedWebviewPanel.visible`, `ManagedWebviewPanel.column`                                                               |
 | `WebviewPanel.onDidChangeViewState`                                            | `ManagedWebviewPanel.onDidChangeViewState`                                                                                                              |
+| `Webview.postMessage`, `Webview.onDidReceiveMessage`                           | `ManagedWebviewPanel.rpc`, and that of a view's content, with `createWebviewRpcClient` in the page                                                      |
 | `window.registerWebviewPanelSerializer`                                        | `module.webviews.restorePanel`                                                                                                                          |
 
 See [Views: trees and webviews](#views-trees-and-webviews), and for a view or a
 panel that is there already, [Using a tree view](#using-a-tree-view),
 [Using a webview view](#using-a-webview-view) and [Using a panel](#using-a-panel).
-[A long list in a tree](#a-long-list-in-a-tree) is shown a page at a time, and
+What is in a webview talks to the extension as
+[Messages between a page and the extension](#messages-between-a-page-and-the-extension)
+shows. [A long list in a tree](#a-long-list-in-a-tree) is shown a page at a time, and
 [Writing a page in code](#writing-a-page-in-code) is for a webview without a file.
 
 ### Language, lifecycle and the rest
@@ -2238,6 +2241,107 @@ opened the panel, with what it needed then. `options` on `restorePanel` replaces
 what was saved, so hand it what `openPanel` is given. The files of an icon are
 saved too, and after an update they are still those of the earlier version: a
 restorer that uses them sets the icon again with `patch`.
+
+### Messages between a page and the extension
+
+A page and the extension send each other requests, which are answered, and events,
+which are not. One interface names them all, and both sides are held to it. For the
+extension they are on `rpc`, of a panel and of the content of a view:
+
+<!-- sample: docs/samples/page-messages.ts -->
+
+```ts
+import {
+  defineCommandContract,
+  defineModule,
+  Webviews,
+  type WebviewRpcSchema,
+} from '@kkdev92/vscode-ext-kit';
+
+import { ProjectIndex } from './commands-and-services.js';
+
+/** What the page and the extension say to each other. */
+export interface ProjectMessages extends WebviewRpcSchema {
+  hostRequests: { rebuild: { params: { force: boolean }; result: number } };
+  hostEvents: { counted: number };
+}
+
+export const OpenProjects = defineCommandContract<readonly [], void>({
+  id: 'sample.openProjects',
+});
+
+export const projectPageModule = defineModule('projectPage', (module) => {
+  module.commands.handle(OpenProjects, {
+    inject: { webviews: Webviews, index: ProjectIndex },
+    execute: async (_context, _args, { webviews, index }) => {
+      const panel = webviews.openPanel<ProjectMessages>({
+        viewType: 'sample.projects',
+        title: 'Projects',
+        enableScripts: true,
+      });
+      // This `context` is the request's. The command that opened the panel has
+      // ended long before the user presses the button in it.
+      panel.rpc.onRequest('rebuild', async ({ force }, context) => {
+        const question = context.l10n.t('Read every project again?');
+        if (force && !(await context.notify.confirm(question))) {
+          return index.count();
+        }
+        return index.rebuild(context.signal);
+      });
+      await panel.setHtmlFromTemplate('media/projects.html', { cspSource: panel.cspSource });
+      panel.rpc.emit('counted', index.count());
+    },
+  });
+});
+```
+
+The script of the page has the other end:
+
+<!-- sample: docs/samples/page-script.ts -->
+
+```ts
+import { createWebviewRpcClient } from '@kkdev92/vscode-ext-kit/webview-client';
+
+import type { ProjectMessages } from './page-messages.js';
+
+const rpc = createWebviewRpcClient<ProjectMessages>();
+const button = document.querySelector('button');
+const status = document.querySelector('output');
+
+const show = (text: string): void => {
+  if (status !== null) status.textContent = text;
+};
+
+rpc.onEvent('counted', (projects) => {
+  show(`${String(projects)} projects`);
+});
+
+button?.addEventListener('click', (event) => {
+  // After a minute the page gives up, and the extension is told to stop.
+  rpc.request('rebuild', { force: event.shiftKey }, { timeoutMs: 60_000 }).then(
+    (projects) => {
+      show(`${String(projects)} projects`);
+    },
+    (error: unknown) => {
+      show(String(error));
+    }
+  );
+});
+```
+
+It is bundled for the page, apart from the extension, and takes only the type from it.
+A request is named after the side that answers it and an event after the side that sends
+it, so the extension answers `hostRequests` and sends `hostEvents`. The page answers
+`webviewRequests` and sends `webviewEvents`.
+
+What a page asks for runs as an operation, as the call of a command does. Its handler is
+handed the same `context`, with a logger, progress, `notify` and `ask`. The `signal` in
+it aborts when the page gives the request up, when the webview goes away and when the
+extension stops. An error that the handler throws is in the log, and the `request` of the
+page ends with it.
+
+A handler of `onEvent` has no context, and nobody hears how it went. Work that takes time
+is better asked for with a request, or handed to `Operations.run`.
 
 ### Writing a page in code
 

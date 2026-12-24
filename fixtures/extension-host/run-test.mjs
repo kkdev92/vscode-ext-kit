@@ -189,6 +189,12 @@ try {
   process.stdout.write(
     'confirmed: a declared webview view is opened, hidden with its content, taken away and filled in anew\n'
   );
+  if (index('messages:heard') === -1) {
+    fail('no page was ever sent a message right after its HTML', markers);
+  }
+  process.stdout.write(
+    'confirmed: messages sent right after the HTML reach the page once it has loaded, in order\n'
+  );
   if (index('panel:driven') === -1) {
     fail('the webview panel was never driven after it was opened', markers);
   }

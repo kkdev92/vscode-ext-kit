@@ -147,6 +147,16 @@ export async function run(): Promise<void> {
   );
   mark('tasks:driven');
 
+  // Messages that are sent before the page can hear them, right after its HTML. The
+  // guide has an extension fill in a page like that, without waiting for a word of it.
+  assert.deepEqual(
+    JSON.parse(
+      (await vscode.commands.executeCommand<string>('extKitFixture.messageReport')) ?? '[]'
+    ),
+    ['first', 'second', 'third']
+  );
+  mark('messages:heard');
+
   // A panel after it is open. VS Code does not know at once in which column one
   // opened beside an editor ended up, the title the extension gives it later is
   // the one on the tab, and once it is closed only bringing it back fails.
