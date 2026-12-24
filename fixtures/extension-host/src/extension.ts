@@ -1030,6 +1030,11 @@ const app = defineExtension({
     create: async ({ recent, active, everywhere }) => {
       creations++;
       await active.set('retained');
+      // A write is not failed by a listener that throws. The driver looks for the
+      // error in what VS Code logged.
+      everywhere.onDidChange(() => {
+        throw new Error('fixture: a storage listener threw');
+      });
       await everywhere.set('kept');
       const migrated = recent.get();
       // Writes queue behind the read's migration, including removal of the old key.

@@ -17,6 +17,25 @@ case.
 
 ## [Unreleased]
 
+### Fixed
+
+- A listener that throws no longer makes work that was done look as if it had
+  failed. `set`, `update`, `reset` and `delete` of a stored value rejected when a
+  listener of its `onDidChange` threw, though the value had been written, and a
+  declared webview view failed to open when a listener of its visibility did.
+- One listener that throws keeps an event from no other. This was so for the
+  events of a webview and for file watchers, and now is for stored values,
+  secrets, tree providers, and declared tree views and webview views.
+- The error of a listener is no longer lost. A file watcher dropped it. Where no
+  event of VS Code is there to log it, it is left as a rejection that nobody
+  handles, which VS Code writes to its log and a test run fails on. A test that
+  passed over such a listener can fail for that reason.
+- A function that is subscribed twice to one of these events is called twice, as
+  it is by VS Code. It was called once, and letting go of either subscription
+  ended both.
+- A listener that is let go of while one of these events is delivered is not called
+  any more, as with the events of VS Code.
+
 ## [7.8.0] - 2026-12-23
 
 **Tree views, webview views and panels that the extension goes on using once they

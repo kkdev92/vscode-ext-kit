@@ -116,6 +116,22 @@ describe('while there is a view', () => {
     expect(seen).toEqual([true, [ROW], ['expanded', ROW], ['collapsed', ROW]]);
   });
 
+  it('tells the others what happened when a listener throws', () => {
+    const controller = createTreeViewController();
+    const { fake } = attach(controller);
+    const selected = vi.fn();
+    controller.view.onDidChangeSelection(() => {
+      throw new Error('no such row');
+    });
+    controller.view.onDidChangeSelection(selected);
+
+    // The control stands for an event of VS Code, which logs what comes out.
+    expect(() => {
+      fake._select(ROW);
+    }).toThrow('no such row');
+    expect(selected).toHaveBeenCalledExactlyOnceWith([ROW]);
+  });
+
   it('passes on a refusal to go to a row', async () => {
     const controller = createTreeViewController();
     const handle = createFakeTreeViews().create(

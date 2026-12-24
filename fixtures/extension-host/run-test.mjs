@@ -5,7 +5,7 @@
 // context.subscriptions disposed) came from reading VS Code's source. This checks
 // it against the shipped product, on whichever version is under test.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
@@ -200,6 +200,22 @@ try {
   }
   process.stdout.write(
     "confirmed: the extension's log is opened in the Output panel, with the lines written to it\n"
+  );
+
+  // The fixture has a storage listener throw. That the write went on is part of
+  // what `activate` returned; where the error went is only in VS Code's own log.
+  const logs = join(scratch, 'user-data', 'logs');
+  const hostLog = readdirSync(logs, { recursive: true }).find((name) =>
+    name.endsWith('exthost.log')
+  );
+  if (
+    hostLog === undefined ||
+    !readFileSync(join(logs, hostLog), 'utf8').includes('fixture: a storage listener threw')
+  ) {
+    fail(`the error of a listener did not reach the log of VS Code (${String(hostLog)})`, markers);
+  }
+  process.stdout.write(
+    'confirmed: a write went on when a storage listener threw, and VS Code logged the error\n'
   );
 
   // The timeline provider behind a raw registration. The in-host test has

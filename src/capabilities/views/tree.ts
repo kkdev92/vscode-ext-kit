@@ -16,7 +16,7 @@
  * the provider it calls. A provider instantiated outside a module declaration
  * is caller-owned and must be disposed explicitly.
  */
-import { createEmitter } from '../../foundation/internal/emitter.js';
+import { announce, createEmitter } from '../../foundation/internal/emitter.js';
 import type { Emitter } from '../../foundation/internal/emitter.js';
 import { TreeItemCollapsible } from '../../foundation/platform/ports.js';
 import type {
@@ -182,7 +182,7 @@ export abstract class BaseTreeDataProvider<T extends TreeItemData> implements Tr
     } else {
       this._cache.clear();
     }
-    this._onDidChangeTreeData.fire(element);
+    announce(this._onDidChangeTreeData, element);
   }
 
   /**

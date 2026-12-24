@@ -15,6 +15,7 @@ import type {
   WebviewViewHandle,
   WebviewViewSurface,
 } from '../../../src/foundation/platform/ports.js';
+import { unhandledDuring } from '../../unhandled-rejections.js';
 
 interface Content {
   readonly content: ManagedWebview;
@@ -153,6 +154,25 @@ describe('whether a declared webview view is on screen', () => {
 
     fill(controller).end();
     expect(seen).toEqual([true, false, true, false]);
+  });
+
+  it('has its content, and tells the others, when a listener throws', async () => {
+    const controller = createWebviewViewController();
+    const failure = new Error('no such row');
+    const seen: boolean[] = [];
+    controller.view.onDidChangeVisibility(() => {
+      throw failure;
+    });
+    controller.view.onDidChangeVisibility((visible) => seen.push(visible));
+
+    // Thrown from here it would be the view that failed to open.
+    const unhandled = await unhandledDuring(() => {
+      const { content } = fill(controller);
+      expect(controller.view.current).toBe(content);
+    });
+
+    expect(seen).toEqual([true]);
+    expect(unhandled).toEqual([failure]);
   });
 
   it('is no longer told to whoever unsubscribed', () => {

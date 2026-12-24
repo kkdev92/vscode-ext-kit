@@ -17,6 +17,7 @@
  * After success, the returned watcher owns all native handles and timers; its
  * caller (or the declaring module/service) must dispose it.
  */
+import { announce, createEmitter } from '../../foundation/internal/emitter.js';
 import type {
   FileWatcherCapability,
   FileWatcherHandle,
@@ -111,9 +112,10 @@ export interface FileWatcherEvent {
 /** A managed file watcher with debouncing and batching. */
 export interface ManagedFileWatcher {
   /**
-   * Registers a listener for debounced, batched events. Listener failures are
-   * isolated and swallowed so the remaining listeners still receive the
-   * batch; handle/report expected failures inside the listener.
+   * Registers a listener for debounced, batched events. One that throws keeps
+   * the batch from no other listener, and its error ends up where VS Code logs a
+   * rejection that nobody handled; report the failures you expect inside the
+   * listener.
    */
   onDidChange(listener: (events: FileWatcherEvent[]) => void): { dispose(): void };
   /**
@@ -140,12 +142,10 @@ export interface ManagedFileWatcher {
  * `module.fileWatchers.add` builds on the same engine.
  *
  * What it guarantees: at most one event per file per batch, carrying the net
- * effect of what happened to it inside the window; debounced batch delivery to
- * a **snapshot** of the listeners, so one that unsubscribes while the batch is
- * being delivered cannot make the next one be skipped; one listener throwing
- * does not stop the others; an immediate flush once `maxBatchSize` distinct
- * paths are pending; and `pause()` discarding whatever had accumulated rather
- * than replaying it later.
+ * effect of what happened to it inside the window; debounced batch delivery in
+ * which a listener that unsubscribes, or throws, makes no other be skipped; an
+ * immediate flush once `maxBatchSize` distinct paths are pending; and `pause()`
+ * discarding whatever had accumulated rather than replaying it later.
  *
  * The net effect follows the rule the platform's own watcher uses when it
  * merges events. A file created and then changed is a `create`: the listener
@@ -182,7 +182,7 @@ export function createManagedFileWatcher(
     ? (patterns as readonly WatchPattern[])
     : [patterns as WatchPattern];
   const handles: FileWatcherHandle[] = [];
-  const listeners: ((events: FileWatcherEvent[]) => void)[] = [];
+  const batches = createEmitter<FileWatcherEvent[]>();
   // Keyed by uri.toString(): repeated events for one file fold together in
   // O(1), and each file flushes with the net effect of its window.
   const pendingEvents = new Map<string, FileWatcherEvent>();
@@ -199,15 +199,8 @@ export function createManagedFileWatcher(
     }
     const batch = [...pendingEvents.values()];
     pendingEvents.clear();
-    // Iterate a copy: a listener that unsubscribes during delivery would
-    // otherwise shift the live array under this loop and skip its neighbour.
-    for (const listener of [...listeners]) {
-      try {
-        listener(batch);
-      } catch {
-        // One bad listener must not prevent the rest from being notified.
-      }
-    }
+    // From a timer, or in the middle of the native event that filled the batch.
+    announce(batches, batch);
   }
 
   const flushEvents = debounce(flushNow, debounceDelay, maxWait === undefined ? {} : { maxWait });
@@ -324,15 +317,7 @@ export function createManagedFileWatcher(
 
   return {
     onDidChange(listener: (events: FileWatcherEvent[]) => void): { dispose(): void } {
-      listeners.push(listener);
-      return {
-        dispose(): void {
-          const index = listeners.indexOf(listener);
-          if (index >= 0) {
-            listeners.splice(index, 1);
-          }
-        },
-      };
+      return batches.event(listener);
     },
 
     pause(): void {
@@ -355,7 +340,7 @@ export function createManagedFileWatcher(
       // batch to listeners that have already been torn down.
       flushEvents.cancel();
       pendingEvents.clear();
-      listeners.length = 0;
+      batches.dispose();
 
       // Every handle gets its turn before a failure is reported: stopping at
       // the first throw would leave the native watchers after it registered

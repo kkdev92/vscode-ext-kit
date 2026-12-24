@@ -26,7 +26,7 @@ import { err, ok } from '../core/result.js';
 import type { Result } from '../core/result.js';
 import { validateSchema } from '../core/schema.js';
 import type { SchemaPathSegment, StandardSchemaV1 } from '../core/schema.js';
-import { createEmitter } from '../../foundation/internal/emitter.js';
+import { announce, createEmitter } from '../../foundation/internal/emitter.js';
 import { claimRejection, isThenable } from '../../foundation/internal/thenable.js';
 import type { MementoLike } from '../../foundation/platform/ports.js';
 
@@ -194,6 +194,10 @@ export interface TypedStorage<T> {
    * an `update` that left the value alone. Mementos have no native
    * change event, so writes from another window, process or accessor instance
    * are not observable.
+   *
+   * The value is stored by then, so a listener that throws does not fail the
+   * write, and the other listeners still hear of it. Its error ends up where VS
+   * Code logs a rejection that nobody handled.
    */
   onDidChange(listener: (value: T) => void): { dispose(): void };
   /**
@@ -472,7 +476,7 @@ export function createTypedStorage<T>(
     // Queued behind any in-flight migration write, so an explicit set always
     // wins over a migration that started earlier.
     await enqueue(() => memento.update(key, envelope)); // single write — see StorageEnvelope
-    changeEmitter.fire(accepted);
+    announce(changeEmitter, accepted);
   }
 
   async function update(change: (current: T) => T | undefined): Promise<T> {
@@ -506,7 +510,7 @@ export function createTypedStorage<T>(
       return { value: accepted, stored: true };
     });
     if (outcome.stored) {
-      changeEmitter.fire(outcome.value);
+      announce(changeEmitter, outcome.value);
     }
     return outcome.value;
   }
@@ -551,7 +555,7 @@ export function createTypedStorage<T>(
           }
         }
       });
-      changeEmitter.fire(defaultValue);
+      announce(changeEmitter, defaultValue);
     },
 
     onDidChange(listener: (value: T) => void): { dispose(): void } {

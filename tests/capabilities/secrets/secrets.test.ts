@@ -14,6 +14,7 @@ import {
   createSecretStore,
 } from '../../../src/capabilities/secrets/secrets.js';
 import { createFakeSecrets } from '../../../src/testing/fakes/fake-storage.js';
+import { unhandledDuring } from '../../unhandled-rejections.js';
 
 describe('createSecretStore', () => {
   it('round-trips values and lists keys', async () => {
@@ -39,6 +40,22 @@ describe('createSecretStore', () => {
     await store.delete('a');
 
     expect(seen).toEqual(['a', 'a']);
+    store.dispose();
+  });
+
+  it('notifies the others when one throws, and the write is still a success', async () => {
+    const store = createSecretStore(createFakeSecrets());
+    const failure = new Error('the view is gone');
+    const seen: string[] = [];
+    store.onDidChange(() => {
+      throw failure;
+    });
+    store.onDidChange((key) => seen.push(key));
+
+    const unhandled = await unhandledDuring(() => store.set('a', '1'));
+
+    expect(seen).toEqual(['a']);
+    expect(unhandled).toEqual([failure]);
     store.dispose();
   });
 

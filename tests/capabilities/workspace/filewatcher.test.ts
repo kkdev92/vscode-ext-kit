@@ -15,6 +15,7 @@ import { createFakeFileWatchers, fakeUri } from '../../../src/testing/fakes/fake
 import { createTestHost } from '../../../src/testing/test-host.js';
 import { createManagedFileWatcher } from '../../../src/capabilities/workspace/filewatcher.js';
 import type { FileWatcherEvent } from '../../../src/capabilities/workspace/filewatcher.js';
+import { unhandledDuring } from '../../unhandled-rejections.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -204,20 +205,43 @@ describe('createManagedFileWatcher', () => {
     watcher.dispose();
   });
 
-  it('isolates a throwing listener', () => {
+  it('delivers to nobody else once a listener disposed the watcher', () => {
     vi.useFakeTimers();
     const capability = createFakeFileWatchers();
     const watcher = createManagedFileWatcher(capability, { patterns: '**/*' });
+
+    const order: string[] = [];
+    watcher.onDidChange(() => {
+      order.push('first');
+      watcher.dispose();
+    });
+    watcher.onDidChange(() => order.push('second'));
+
+    capability._emit('change', '/a.ts');
+    vi.advanceTimersByTime(100);
+
+    expect(order).toEqual(['first']);
+  });
+
+  it('gives the batch to the others when a listener throws, and does not hide the failure', async () => {
+    vi.useFakeTimers();
+    const capability = createFakeFileWatchers();
+    const watcher = createManagedFileWatcher(capability, { patterns: '**/*' });
+    const failure = new Error('bad listener');
     const { batches, push } = collect();
 
     watcher.onDidChange(() => {
-      throw new Error('bad listener');
+      throw failure;
     });
     watcher.onDidChange(push);
 
     capability._emit('change', '/a.ts');
-    expect(() => vi.advanceTimersByTime(100)).not.toThrow();
+    const unhandled = await unhandledDuring(() => {
+      expect(() => vi.advanceTimersByTime(100)).not.toThrow();
+    });
+
     expect(batches).toHaveLength(1);
+    expect(unhandled).toEqual([failure]);
     watcher.dispose();
   });
 

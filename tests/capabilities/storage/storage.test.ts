@@ -16,6 +16,7 @@ import {
   listStorageKeys,
 } from '../../../src/capabilities/storage/typed-storage.js';
 import { createFakeMemento, createFakeStorage } from '../../../src/testing/fakes/fake-storage.js';
+import { unhandledDuring } from '../../unhandled-rejections.js';
 
 const memento = (): ReturnType<typeof createFakeMemento> => createFakeMemento();
 
@@ -454,6 +455,27 @@ describe('createTypedStorage', () => {
       subscription.dispose();
       await storage.set(2);
       expect(seen).toEqual([1, 0, 0]);
+    });
+
+    it('does not fail a write that was made because a listener threw', async () => {
+      const storage = createTypedStorage<number>(memento(), 'key', { defaultValue: 0 });
+      const failure = new Error('the view is gone');
+      const seen: number[] = [];
+      storage.onDidChange(() => {
+        throw failure;
+      });
+      storage.onDidChange((value) => seen.push(value));
+
+      const unhandled = await unhandledDuring(async () => {
+        await storage.set(1);
+        await expect(storage.update((current) => current + 1)).resolves.toBe(2);
+        await storage.reset();
+        await storage.delete();
+      });
+
+      expect(seen).toEqual([1, 2, 0, 0]);
+      // Not lost: VS Code writes these to its log, and a test run fails on them.
+      expect(unhandled).toEqual([failure, failure, failure, failure]);
     });
   });
 });
