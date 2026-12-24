@@ -2638,8 +2638,9 @@ registration: spread the result and extend the list.
 Of a numeric setting it compares the bounds as well as the type and the
 default. `setting.number({ default: 10, minimum: 1 })` rejects a 0, so the
 manifest has to say `"minimum": 1` too; without it the Settings editor takes the
-0 without complaint and the extension reads its default instead. A bound only
-the manifest states is left alone, as an `enum` only the manifest states is.
+0 without complaint and the extension reads its default instead. An `enum` whose
+values are all within the bounds says as much. A bound only the manifest states is
+left alone, as an `enum` only the manifest states is.
 
 An entry can also be there and not be enough. VS Code installs the extension all the
 same, and what is missing shows when somebody uses it, so these are compared too:

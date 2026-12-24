@@ -253,6 +253,23 @@ function describeBound(bound: 'minimum' | 'maximum', value: unknown): string {
   return value === undefined ? `no ${bound}` : `a ${bound} of ${JSON.stringify(value)}`;
 }
 
+/**
+ * Whether the values a setting allows keep it within a bound, so that the bound
+ * has no need to be stated beside them. The `null` of a setting that can be
+ * cleared says nothing about the number.
+ */
+function keepsWithin(allowed: unknown, bound: 'minimum' | 'maximum', limit: number): boolean {
+  const values: readonly unknown[] = allowed instanceof Array ? allowed : [];
+  const numbers = values.filter((value) => value !== null);
+  return (
+    numbers.length > 0 &&
+    numbers.every(
+      (value) =>
+        typeof value === 'number' && (bound === 'minimum' ? value >= limit : value <= limit)
+    )
+  );
+}
+
 function commandIds(manifest: Manifest): readonly string[] {
   return (manifest.contributes?.commands ?? [])
     .map((entry) => entry.command)
@@ -384,8 +401,12 @@ function checkSettings(manifest: Manifest, declared: DeclaredContributions): Man
         // One direction, as with `enum`: a bound src declares has to be the
         // manifest's too, or the Settings editor accepts a value the extension
         // then rejects. A bound only the manifest has narrows what the editor
-        // offers and breaks nothing.
-        if (declared !== undefined && entry[bound] !== declared) {
+        // offers and breaks nothing, and so does a list of values inside it.
+        if (
+          declared !== undefined &&
+          entry[bound] !== declared &&
+          !keepsWithin(entry['enum'], bound, declared)
+        ) {
           mismatches.push(
             drift(
               key,

@@ -210,6 +210,49 @@ describe('assertManifestMatches', () => {
     expect(diffManifest(manifest, { settings: [Unbounded] })).toEqual([]);
   });
 
+  describe('with a list of allowed values', () => {
+    const Scale = defineSettings({
+      section: 'sample',
+      values: {
+        scale: setting.integer({ default: 2, minimum: 1, maximum: 4 }),
+        width: setting.nullable(setting.integer({ default: 80, minimum: 80 })),
+      },
+    });
+    const allowing = (scales: unknown, extra: Record<string, unknown> = {}): unknown => ({
+      contributes: {
+        configuration: {
+          properties: {
+            'sample.scale': { type: 'integer', default: 2, enum: scales, ...extra },
+            'sample.width': { type: ['integer', 'null'], default: 80, enum: [null, 80, 120] },
+          },
+        },
+      },
+    });
+    const summaries = (manifest: unknown): readonly string[] =>
+      diffManifest(manifest, { settings: [Scale] }).map((mismatch) => mismatch.summary);
+
+    it('asks for no bound that the list keeps by itself', () => {
+      // The editor offers the list and nothing else, so src rejects none of it.
+      expect(summaries(allowing([1, 2, 4]))).toEqual([]);
+      expect(summaries(allowing([1, 2, 4], { maximum: 8 }))).toEqual([]);
+    });
+
+    it('still catches a value of the list that src rejects', () => {
+      expect(summaries(allowing([1, 2, 8]))).toEqual([
+        'setting "sample.scale" has no maximum in the manifest and a maximum of 4 in src',
+      ]);
+      expect(summaries(allowing([0, 1, 2]))).toEqual([
+        'setting "sample.scale" has no minimum in the manifest and a minimum of 1 in src',
+      ]);
+    });
+
+    it('takes nothing else for such a list', () => {
+      for (const allowed of [[], undefined, 2, ['1', '2']]) {
+        expect(summaries(allowing(allowed))).toHaveLength(2);
+      }
+    });
+  });
+
   it('prints the bounds with the setting to paste', () => {
     const manifest = agreeingManifest() as {
       contributes: { configuration: { properties: Record<string, unknown> } };
