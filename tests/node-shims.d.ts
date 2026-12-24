@@ -46,8 +46,14 @@ declare module 'node:url' {
 }
 
 declare module 'node:child_process' {
+  /** Runs and returns everything, for a test that reads what a run that succeeds writes to stderr. */
+  export function spawnSync(
+    file: string,
+    args: readonly string[],
+    options: { encoding: 'utf8'; stdio: readonly ['ignore', 'pipe', 'pipe'] }
+  ): { readonly status: number | null; readonly stdout: string; readonly stderr: string };
   /**
-   * The one call the process-level tests make: run, capture, and throw on a
+   * The call the process-level tests make: run, capture, and throw on a
    * non-zero exit. `cwd` and `env` are for a child that runs in a temporary
    * repository with an environment the test has scrubbed.
    */

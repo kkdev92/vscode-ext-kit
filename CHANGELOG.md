@@ -52,6 +52,13 @@ case.
   `declaredContributions` returns the lists they are read from, `webviewViews` and
   `restoredPanels`. `ManifestMismatch.kind` gains `menu` and `activation`, so an
   exhaustive `switch` over it needs the new cases.
+- A declaration that is injected in the place of its token, which plain JavaScript
+  lets through, is reported as that when the module is defined, with `.token` as what
+  to add. It used to be a dependency on `"undefined"` that nothing registers.
+- `vscode-ext-kit` prints its usage only for a command line that it cannot run, with
+  what is wrong at the end. A file that does not exist, an entry without a plan or an
+  unknown command id gets a line. `--explain` names the commands that a mistyped id is
+  close to, and a TypeScript entry that Node cannot load asks for the built file.
 
 ### Fixed
 
@@ -73,6 +80,8 @@ case.
   any more, as with the events of VS Code.
 - The samples of the guide that take a file threw a `TypeError` when they were run
   from the Command Palette. They go on with the active editor now.
+- On Node.js 26, `vscode-ext-kit plan` and `manifest` printed a warning of Node with
+  every run, that `module.register()` is deprecated. They use what takes its place.
 
 ## [7.8.0] - 2026-12-23
 
