@@ -120,6 +120,7 @@ export type {
   Validator,
 } from './foundation/commands/contract.js';
 export type { CommandExecutor } from './foundation/commands/binder.js';
+export type { WhileRunning } from './foundation/commands/overlap.js';
 // Calling a command, as opposed to registering one.
 export { Commands } from './capabilities/commands/commands.js';
 export type { CommandsService } from './capabilities/commands/commands.js';

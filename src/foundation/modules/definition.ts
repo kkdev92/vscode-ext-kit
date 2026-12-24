@@ -14,6 +14,8 @@
  */
 import type { CommandContract } from '../commands/contract.js';
 import type { CommandDefinition, TextEditorCommandDefinition } from '../commands/definition.js';
+import { isWhileRunning } from '../commands/overlap.js';
+import type { WhileRunning } from '../commands/overlap.js';
 import type {
   HostedServiceContext,
   HostedServiceStopContext,
@@ -131,11 +133,16 @@ export interface CommandCollection<TUses extends ServiceMap = Record<never, neve
       injected: Injected<TUses>
     ) => TResult | Promise<TResult>
   ): void;
-  /** Handles a command with declared dependencies. */
-  handle<TArgs extends readonly unknown[], TResult, TMap extends ServiceMap>(
+  /**
+   * Handles a command with declared dependencies, or with a rule for a call that
+   * comes while an earlier one runs.
+   */
+  handle<TArgs extends readonly unknown[], TResult, TMap extends ServiceMap = Record<never, never>>(
     contract: CommandContract<TArgs, TResult>,
     registration: {
-      readonly inject: TMap;
+      readonly inject?: TMap;
+      /** Left out, calls run side by side. */
+      readonly whileRunning?: WhileRunning<TArgs>;
       readonly execute: (
         context: OperationContext,
         args: TArgs,
@@ -737,6 +744,7 @@ export interface ModuleDefinition {
 /** Shape shared by both registration flavours, before normalisation. */
 interface RawRegistration {
   readonly inject?: ServiceMap;
+  readonly whileRunning?: unknown;
   readonly create?: (injected: Readonly<Record<string, unknown>>) => unknown;
   readonly execute?: (
     context: OperationContext,
@@ -995,6 +1003,14 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
             `Command "${contract.descriptor.id}" in module "${id}" has no execute function.`
           );
         }
+        const { whileRunning } = registration;
+        if (whileRunning !== undefined && !isWhileRunning(whileRunning)) {
+          throw new TypeError(
+            `Command "${contract.descriptor.id}" in module "${id}" has ` +
+              `${JSON.stringify(whileRunning)} as \`whileRunning\`, ` +
+              'which is none of "join", "restart" and "queue".'
+          );
+        }
         commands.push({
           contract,
           dependencies: withAmbient(
@@ -1003,6 +1019,7 @@ export function defineModule<TUses extends ServiceMap = Record<never, never>>(
             `Command "${contract.descriptor.id}"`,
             id
           ),
+          ...(whileRunning === undefined ? {} : { whileRunning }),
           execute,
           moduleId: id,
         });

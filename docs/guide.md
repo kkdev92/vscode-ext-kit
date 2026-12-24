@@ -38,6 +38,7 @@ same code runs in a test and in the editor.
 - [Workspace folders](#workspace-folders)
 - [Clipboard](#clipboard)
 - [Command arguments](#command-arguments)
+- [A command that is already running](#a-command-that-is-already-running)
 - [Text editor commands](#text-editor-commands)
 - [Documents](#documents)
 - [Editor and document events](#editor-and-document-events)
@@ -71,8 +72,9 @@ package exports.
 The [quick start](https://github.com/kkdev92/vscode-ext-kit#quick-start)
 declares a contract and handles it, and [Command arguments](#command-arguments)
 checks what a keybinding or a menu passes to one.
-[Text editor commands](#text-editor-commands) has the second row, and [UI](#ui)
-sets a context key with the last.
+[A command that is already running](#a-command-that-is-already-running) says what a
+second call does then. [Text editor commands](#text-editor-commands) has the second row,
+and [UI](#ui) sets a context key with the last.
 
 ### Messages, input and progress
 
@@ -1008,6 +1010,64 @@ only fail in the palette. `package.json` hides it there, and
 }
 ```
 
+## A command that is already running
+
+A key that is pressed twice calls its command twice, and the second call comes while
+the first is still at work. The two run side by side, unless `whileRunning` says
+otherwise.
+
+<!-- sample: docs/samples/command-overlap.ts -->
+
+```ts
+import { defineCommandContract, defineModule, s } from '@kkdev92/vscode-ext-kit';
+
+import { ProjectIndex } from './commands-and-services.js';
+
+export const Refresh = defineCommandContract<readonly [], number>({ id: 'sample.refresh' });
+export const ShowPage = defineCommandContract(
+  { id: 'sample.showPage' },
+  { args: s.tuple([s.string({ minLength: 1 })]) }
+);
+
+export const overlapModule = defineModule('overlap', (module) => {
+  // One refresh is enough for both calls. The second starts nothing, and has
+  // the number that the first one comes to.
+  module.commands.handle(Refresh, {
+    inject: { index: ProjectIndex },
+    whileRunning: 'join',
+    execute: (context, _args, { index }) => index.rebuild(context.signal),
+  });
+
+  // The user wants to see the page that was asked for last. Side by side, a slow
+  // answer for the first could come after it and take its place.
+  module.commands.handle(ShowPage, {
+    whileRunning: 'restart',
+    execute: async (context, [name]) => {
+      const address = `https://docs.example.com/${encodeURIComponent(name)}`;
+      const response = await fetch(address, { signal: context.signal });
+      const content = await response.text();
+      await context.editors.show({ content, languageId: 'html' }, { preview: true });
+    },
+  });
+});
+```
+
+| `whileRunning` | A call that comes while the command runs                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| `'join'`       | Starts nothing, and has the result of the run there is                                             |
+| `'restart'`    | Cancels the run there is and starts when that has ended. Both calls have the result of the new run |
+| `'queue'`      | Starts when the calls before it have ended                                                         |
+
+Only a command without arguments can have `'join'`: with other arguments the second call
+asks for other work, which nobody would do. `'restart'` cancels through
+`context.signal`, so a handler that does not pass it on goes on to its end first. A
+handler that waits for a call of its own command waits for itself.
+
+No call ends with an error because there was another one. VS Code cannot tell a command
+that was cancelled from one that failed. It shows the error of both, the palette in a
+dialog and a keybinding in a notification. A handler whose user cancels something returns
+for the same reason, and does not throw.
+
 ## Text editor commands
 
 <!-- sample: docs/samples/text-editor-commands.ts -->
@@ -1353,6 +1413,12 @@ the status bar and `'source-control'` the Source Control view. A list that is
 being loaded shows it best by itself, with `location: { viewId: TaskList.id }` for
 a view declared as `TaskList`. That draws a bar at the top of the view, which has
 room for neither the title nor a cancel button.
+
+A notification has that button with `cancellable: true`, and pressing it aborts the
+`signal` that the task is handed. Most work ends with an error then, and so does the
+command that awaits it, which [VS Code shows like any other](#a-command-that-is-already-running).
+`context.progress.steps` gives back `cancelled` instead. Around `context.progress.run`,
+catch the error and return where `isCancellation(error)` is true.
 
 VS Code answers a notification when it is closed. One that has left the corner of
 the window is still open in the notification center, so a command that awaits it
