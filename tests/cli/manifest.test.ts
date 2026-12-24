@@ -156,6 +156,72 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     expect(again.stdout).toContain('applied 0 change(s)');
   });
 
+  it('adds what an entry needs to work, and leaves the kind of a view to a person', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vek-manifest-'));
+    scratch.push(dir);
+    const copy = join(dir, 'package.json');
+    const view = { id: 'sample.page', name: 'Page' };
+    writeFileSync(copy, JSON.stringify({ contributes: { views: { explorer: [view] } } }), 'utf8');
+    const apply = (): Run =>
+      run(
+        'manifest',
+        fixture('manifest-mistakes-plan.mjs'),
+        '--manifest',
+        copy,
+        '--kit',
+        kitRoot,
+        '--apply'
+      );
+
+    const result = apply();
+
+    expect(result.stdout).toContain('applied 3 change(s)');
+    expect(result.stdout).toContain('1 disagreement(s) need a person');
+    expect(JSON.parse(readFileSync(copy, 'utf8'))).toEqual({
+      activationEvents: ['onWebviewPanel:sample.report'],
+      contributes: {
+        commands: [{ command: 'sample.openItem', title: 'TODO' }],
+        menus: { commandPalette: [{ command: 'sample.openItem', when: 'false' }] },
+        views: { explorer: [view] },
+      },
+    });
+    // What it wrote is what the comparison asks for.
+    expect(apply().stdout).toContain('applied 0 change(s)');
+  });
+
+  it('adds to the activation events and to the menu that are there', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vek-manifest-'));
+    scratch.push(dir);
+    const copy = join(dir, 'package.json');
+    const event = 'onLanguage:markdown';
+    const entry = { command: 'sample.other', when: 'editorIsOpen' };
+    writeFileSync(
+      copy,
+      JSON.stringify({
+        activationEvents: [event],
+        contributes: { menus: { commandPalette: [entry] } },
+      }),
+      'utf8'
+    );
+
+    run(
+      'manifest',
+      fixture('manifest-mistakes-plan.mjs'),
+      '--manifest',
+      copy,
+      '--kit',
+      kitRoot,
+      '--apply'
+    );
+
+    expect(JSON.parse(readFileSync(copy, 'utf8'))).toMatchObject({
+      activationEvents: [event, 'onWebviewPanel:sample.report'],
+      contributes: {
+        menus: { commandPalette: [entry, { command: 'sample.openItem', when: 'false' }] },
+      },
+    });
+  });
+
   it('explains a missing manifest as a usage error', () => {
     const result = manifest(fixture('does-not-exist.json'));
 

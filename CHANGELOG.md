@@ -29,6 +29,23 @@ case.
 - The README and the guide name the menus where VS Code shows nothing when a command
   fails: the context menus of the Explorer and of an editor.
 
+### Changed
+
+- `assertManifestMatches`, `diffManifest` and `vscode-ext-kit manifest` report
+  three more mistakes in a manifest, which VS Code accepts:
+  - a webview view whose entry has no `"type": "webview"`, which VS Code makes a
+    tree view of
+  - a command that turns away a call without arguments and is not hidden from the
+    Command Palette, where it can only fail
+  - a restored panel without an activation event that starts the extension for it,
+    which stays empty after a reload
+
+  A manifest that was passing can fail on these. The failure names the command,
+  view or event and says what to change, and `--apply` adds the last two.
+  `declaredContributions` returns the lists they are read from, `webviewViews` and
+  `restoredPanels`. `ManifestMismatch.kind` gains `menu` and `activation`, so an
+  exhaustive `switch` over it needs the new cases.
+
 ### Fixed
 
 - A listener that throws no longer makes work that was done look as if it had

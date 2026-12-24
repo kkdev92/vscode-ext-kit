@@ -106,6 +106,10 @@ export interface CommandContractOptions<TArgs extends readonly unknown[]> {
    * extensions, where TypeScript guarantees nothing. The first problem it
    * reports becomes part of the error's message, which is what the Command
    * Palette and a keybinding show.
+   *
+   * The palette passes no arguments. A command that turns such a call away has
+   * to be hidden from it, with `"when": "false"` in
+   * `contributes.menus.commandPalette`.
    */
   readonly args?: ArgumentsValidator<TArgs>;
 }
@@ -154,6 +158,26 @@ function toPathSegment(segment: unknown): string | number {
       ? (segment as { readonly key: PropertyKey }).key
       : segment;
   return typeof key === 'number' ? key : String(key);
+}
+
+/**
+ * What was wrong with the arguments, for the one line a person gets to see: the
+ * first problem, and how many others there are. In brackets, after a
+ * space, so that it can follow what it explains; empty when nothing was said.
+ */
+export function describeIssues(issues: readonly ValidationIssue[]): string {
+  const [first, ...others] = issues;
+  if (first === undefined) {
+    return '';
+  }
+  const place = (first.path ?? []).map((segment) =>
+    typeof segment === 'string' && /^[A-Za-z_$][\w$]*$/u.test(segment)
+      ? `.${segment}`
+      : `[${JSON.stringify(segment)}]`
+  );
+  const where = place.length === 0 ? '' : `args${place.join('')}: `;
+  const more = others.length === 0 ? '' : `; ${others.length} more`;
+  return ` (${where}${first.message}${more})`;
 }
 
 /**

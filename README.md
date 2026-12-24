@@ -322,16 +322,18 @@ npx vscode-ext-kit plan ./out/extension.js --format mermaid   # modules, service
 npx vscode-ext-kit plan ./out/extension.js --check            # exit 1 with every problem preflight found
 
 npx vscode-ext-kit manifest ./out/extension.js                # every disagreement with package.json
-npx vscode-ext-kit manifest ./out/extension.js --apply        # add the commands and settings it is missing
+npx vscode-ext-kit manifest ./out/extension.js --apply        # add what it is missing and src can supply
 ```
 
 `manifest` makes the comparison `assertManifestMatches` makes in a test, from
-the command line, over commands, settings and views; the checks a test opts in
-to, such as keybindings, stay in the test. `--apply` adds what the manifest is
-missing and the source can supply — commands and settings, with placeholder
-titles and descriptions marked `TODO` — and reports what a person has to
-decide: a view without a container, a default the two sides disagree on, an
-entry only the manifest has.
+the command line, over commands, settings, views and restored panels; the checks
+a test opts in to, such as keybindings, stay in the test. `--apply` adds what the
+manifest is missing and the source can supply — commands and settings, with
+placeholder titles and descriptions marked `TODO`, the activation event of a
+restored panel, and the entry that hides from the Command Palette a command that
+cannot run without an argument — and reports what a person has to decide: a view
+without a container, a default the two sides disagree on, an entry only the
+manifest has.
 
 The entry module is evaluated with a stand-in for `vscode`, which only exists
 inside an extension host. That works because nothing in this package touches
