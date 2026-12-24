@@ -225,15 +225,23 @@ async function within(ms: number, happened: () => boolean): Promise<boolean> {
 const TIMELINE_PROVIDER = 'extKitFixture.timeline';
 
 const previousNames = ['fixture.previous'];
+// Both live in the workspace's state, since they are written one after the other
+// while the extension starts. VS Code reports a change to `globalState` to every
+// window some 0.2 s later, the one that made it included, and what it reports
+// replaces all that the extension has there: a value saved in between is lost.
 const Recent = defineStorage({
   key: 'fixture.recent',
+  scope: 'workspace',
   legacyKeys: previousNames,
   defaultValue: '',
 });
-const Active = defineStorage({ key: 'fixture.active', defaultValue: '' });
+const Active = defineStorage({ key: 'fixture.active', scope: 'workspace', defaultValue: '' });
+/** Written once, so that what VS Code reports is what is there. */
+const Everywhere = defineStorage({ key: 'fixture.everywhere', scope: 'global', defaultValue: '' });
 const fixtureModule = defineModule('fixture', (module): undefined => {
   module.storage.add(Recent);
   module.storage.add(Active);
+  module.storage.add(Everywhere);
   // A provider for the Timeline view. The framework has no declaration for
   // one, so it is a raw registration: something the framework owns without
   // modelling. Whether VS Code holds it while the extension runs, and lets go
@@ -618,6 +626,12 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
       };
       const activeUri = (): string | null => editors.active?.document.uri.toString() ?? null;
 
+      // The driver has just closed what covered its editor, and VS Code makes
+      // the editor active again a moment after the cover is gone.
+      await within(
+        5000,
+        () => ![undefined, 'output'].includes(editors.active?.document.uri.scheme)
+      );
       const activeBefore = activeUri();
       const knownBefore = editors.document(file) !== undefined;
       const loaded = await editors.openDocument(file);
@@ -1012,15 +1026,16 @@ const app = defineExtension({
   name: 'Ext Kit Fixture',
   modules: [fixtureModule],
   exports: {
-    inject: { recent: Recent.token, active: Active.token },
-    create: async ({ recent, active }) => {
+    inject: { recent: Recent.token, active: Active.token, everywhere: Everywhere.token },
+    create: async ({ recent, active, everywhere }) => {
       creations++;
       await active.set('retained');
+      await everywhere.set('kept');
       const migrated = recent.get();
       // Writes queue behind the read's migration, including removal of the old key.
       await recent.set(migrated);
       await recent.delete();
-      return { migrated, active: active.get() };
+      return { migrated, active: active.get(), everywhere: everywhere.get() };
     },
   },
 });
@@ -1035,7 +1050,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<unknow
   });
 
   mark('activate:start');
-  await context.globalState.update('fixture.previous', 'legacy');
+  await context.workspaceState.update('fixture.previous', 'legacy');
   previousNames.push('fixture.active');
   const before = context.subscriptions.length;
   const [first, second] = await Promise.all([app.activate(context), app.activate(context)]);
@@ -1046,7 +1061,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<unknow
     shared: first === second,
     creations,
     subscriptions,
-    legacyRemoved: context.globalState.get('fixture.previous') === undefined,
+    legacyRemoved: context.workspaceState.get('fixture.previous') === undefined,
   };
 }
 

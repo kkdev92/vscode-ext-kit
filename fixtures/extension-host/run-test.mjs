@@ -336,5 +336,7 @@ try {
 
   process.stdout.write(`extension host contract OK (VS Code ${version})\n`);
 } finally {
-  rmSync(scratch, { recursive: true, force: true });
+  // On Windows a process that VS Code leaves behind holds its files for a moment
+  // after VS Code has exited, and a folder that is held cannot be removed.
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 10 });
 }
