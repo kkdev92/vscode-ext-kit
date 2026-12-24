@@ -1,20 +1,19 @@
 // What the published tarball may contain, as a rule each file meets or does not.
 //
-// `files` in package.json ships `bin`, `dist` and `src`, and npm adds the
-// manifest and the documents. A size budget notices that something extra is
-// riding along only once it is large; this names the file. Everything
-// published is one of:
+// `files` in package.json ships `bin`, `dist`, `src` and the documents, and npm
+// adds the manifest. A size budget notices that something extra is riding along
+// only once it is large; this names the file. Everything published is one of:
 //
-//   - `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`
+//   - `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `docs/guide.md`
 //   - a module of the command-line tool, directly under `bin/`
 //   - a source file under `src/`, or a `README.md` describing a layer of it
 //   - under `dist/`, one of the four outputs the compiler writes for a source
 //     file that is itself published
 //
-// and every published source file has all four of its outputs. So a stale
-// output left behind after a file moved, a build cache, a test, a note or a
-// credential written into one of the three directories is reported by path,
-// and so is a source file that was left out of the build.
+// and all of the first line are there, and every published source file has all
+// four of its outputs. So a stale output left behind after a file moved, a build
+// cache, a test, a note or a credential written into one of the three directories
+// is reported by path, and so is a source file that was left out of the build.
 //
 // `inspectPackedFiles` is the rule; `scripts/verify-package.mjs` applies it to
 // what `npm pack` produced. Run directly, it reads a JSON array of paths:
@@ -27,7 +26,8 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-const ROOT_FILES = new Set(['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE']);
+/** The manifest and the documents. npm does not mind an entry of `files` that matches nothing. */
+const SINGLE_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'docs/guide.md'];
 
 /** What the compiler writes beside each source file, longest suffix first. */
 const OUTPUT_SUFFIXES = ['.d.ts.map', '.js.map', '.d.ts', '.js'];
@@ -50,8 +50,8 @@ function isCompiledSource(path) {
  * @param {readonly string[]} paths Paths as `npm pack --json` lists them:
  *   relative to the package root, with `/` between segments.
  * @returns {{ unexpected: string[], incomplete: string[] }} `unexpected` holds
- *   each path no rule admits, with the reason; `incomplete` each source file
- *   lacking an output, with the output.
+ *   each path no rule admits, with the reason; `incomplete` each document that
+ *   is not there, and each source file lacking an output, with the output.
  */
 export function inspectPackedFiles(paths) {
   const packed = new Set(paths);
@@ -59,7 +59,7 @@ export function inspectPackedFiles(paths) {
   const incomplete = [];
 
   for (const path of paths) {
-    if (ROOT_FILES.has(path)) {
+    if (SINGLE_FILES.includes(path)) {
       continue;
     }
     if (path.startsWith('bin/')) {
@@ -87,6 +87,11 @@ export function inspectPackedFiles(paths) {
     unexpected.push(`${path} (outside bin/, dist/ and src/)`);
   }
 
+  for (const path of SINGLE_FILES) {
+    if (!packed.has(path)) {
+      incomplete.push(`${path} (not in the package)`);
+    }
+  }
   for (const path of paths.filter(isCompiledSource)) {
     const stem = `dist/${path.slice('src/'.length, -'.ts'.length)}`;
     for (const suffix of OUTPUT_SUFFIXES) {

@@ -213,6 +213,7 @@ user itself, with `context.notify.error`.
 
 See the **[Guide](docs/guide.md)** for settings, storage, secrets, hosted
 services, watchers, editor commands, UI, views, testing and the escape hatch.
+The package has it too, as `docs/guide.md`, for the version that is installed.
 
 ---
 

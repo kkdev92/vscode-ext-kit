@@ -63,6 +63,7 @@ const WELL_FORMED = [
   'README.md',
   'CHANGELOG.md',
   'LICENSE',
+  'docs/guide.md',
   'bin/vscode-ext-kit.mjs',
   'bin/vscode-stub.cjs',
   'src/foundation/README.md',
@@ -112,13 +113,16 @@ describe('the published file list', { timeout: 30_000 }, () => {
   });
 
   it('names a file outside the three published directories', () => {
-    const result = inspect([...WELL_FORMED, 'tests/index.test.ts', '.env', 'docs/guide.md']);
+    // The guide is published, and nothing else of its folder.
+    const strays = ['tests/index.test.ts', '.env', 'docs/samples/extension.ts'];
+
+    const result = inspect([...WELL_FORMED, ...strays]);
 
     expect(result.code).toBe(1);
     expect(result.stdout.trimEnd().split('\n')).toEqual([
       'unexpected: tests/index.test.ts (outside bin/, dist/ and src/)',
       'unexpected: .env (outside bin/, dist/ and src/)',
-      'unexpected: docs/guide.md (outside bin/, dist/ and src/)',
+      'unexpected: docs/samples/extension.ts (outside bin/, dist/ and src/)',
     ]);
   });
 
@@ -127,5 +131,14 @@ describe('the published file list', { timeout: 30_000 }, () => {
 
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('incomplete: src/index.ts (no dist/index.d.ts)\n');
+  });
+
+  it('names a document that did not get in', () => {
+    // An entry of `files` that matches nothing is no error to npm, and a guide that
+    // was renamed would be missing from the package.
+    const result = inspect(WELL_FORMED.filter((path) => path !== 'docs/guide.md'));
+
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('incomplete: docs/guide.md (not in the package)\n');
   });
 });
