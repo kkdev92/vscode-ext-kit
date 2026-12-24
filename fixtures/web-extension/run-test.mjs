@@ -9,7 +9,9 @@
 // Driven directly rather than through @vscode/test-cli: its web configuration is
 // marked incomplete in its own source, and this path is the more mature one.
 
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
@@ -22,6 +24,19 @@ const scratch = mkdtempSync(join(tmpdir(), 'ext-kit-web-'));
 const workspace = join(scratch, 'workspace');
 mkdirSync(workspace);
 
+/**
+ * A port nobody listens on. The runner's own choice is 3000, which development
+ * servers like too, and it dies when somebody is there already.
+ */
+async function freePort() {
+  const server = createServer().listen(0, 'localhost');
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  await once(server, 'close');
+  return port;
+}
+
 try {
   await runTests({
     browserType: 'chromium',
@@ -29,6 +44,7 @@ try {
     extensionDevelopmentPath: resolve(here),
     extensionTestsPath: resolve(here, 'out/test/index.js'),
     folderPath: workspace,
+    port: await freePort(),
     quality: 'stable',
     printServerLog: false,
   });

@@ -2,9 +2,8 @@
 
 Two throwaway extensions that exist only to run this framework inside a real
 VS Code and report what happened. **Neither is published, and neither ships in
-the npm package** — `files` in the root `package.json` is `dist`, `src`,
-`README.md`, `CHANGELOG.md`, `LICENSE`, so an installed copy of the kit contains
-none of this.
+the npm package** — `files` in the root `package.json` does not name this folder,
+so an installed copy of the kit contains none of it.
 
 They are committed rather than kept locally because CI runs them from a clean
 checkout. Remove the directory and two jobs fail immediately.
