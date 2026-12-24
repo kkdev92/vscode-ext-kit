@@ -4,19 +4,27 @@
  * which broad retry outcome tests cannot observe. Failures imply overlapping
  * cooperative work or a leaked listener on the outer operation signal.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { retry } from '../../../src/capabilities/std/retry.js';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('retry attempt signals', () => {
   it('gives a timed-out attempt a signal that aborts, so its work can stop', async () => {
     // The attempt must observe the timeout-derived signal, not only an optional
     // outer signal. Otherwise timed-out cooperative work can overlap the next
     // attempt under the same retry call.
+    //
+    // On a fake clock: the first attempt finishes a moment after the second one
+    // starts, and a machine that is busy just then turns the two around.
+    vi.useFakeTimers();
     const timeline: string[] = [];
     let firstSignal: AbortSignal | undefined;
 
-    await expect(
+    const failure = expect(
       retry(
         async ({ attempt, signal }) => {
           if (attempt === 1) {
@@ -30,10 +38,12 @@ describe('retry attempt signals', () => {
         { maxAttempts: 2, timeoutMs: 15, delay: 1, jitter: 'none' }
       )
     ).rejects.toThrow(/Failed after 2 attempt/);
+    // Long enough for the work of both to come to its end.
+    await vi.advanceTimersByTimeAsync(200);
+    await failure;
 
     expect(firstSignal?.aborted).toBe(true);
     // Both attempts observed their own abort rather than running unaware.
-    await new Promise((resolve) => setTimeout(resolve, 120));
     expect(timeline).toEqual([
       'start#1',
       'start#2',
