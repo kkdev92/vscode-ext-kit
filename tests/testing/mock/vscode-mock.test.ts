@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import type * as vscode from 'vscode';
 import { describe, it, expect, vi } from 'vitest';
 import {
   createVSCodeMock,
@@ -11,8 +12,8 @@ import {
 
 /**
  * Direct tests for the parts of `createVSCodeMock` the kit's own runtime never
- * touches, and which are therefore invisible to
- * `testing-kit-coverage.test.ts`'s scan: APIs a *consumer* extension calls.
+ * touches, and which are therefore invisible to the scan in
+ * `adapter-coverage.test.ts`: APIs a *consumer* extension calls.
  * Enum values are asserted against the real numbers from `@types/vscode`,
  * because a mock enum that disagrees with VS Code makes a test pass against
  * behavior the extension host would never produce.
@@ -424,6 +425,20 @@ describe('faithfulness to the real API', () => {
     listener?.();
 
     expect(reload).toHaveReturnedWith(true);
+    expect(typeof subscription.dispose).toBe('function');
+  });
+
+  it('hands the folder listener back so a test can change the folders', () => {
+    const mock = createVSCodeMock(vi);
+    const names = vi.fn(() => mock.workspace.workspaceFolders?.map((folder) => folder.name));
+    const subscription = mock.workspace.onDidChangeWorkspaceFolders(names);
+
+    const folder = { uri: mock.Uri.file('/api') as unknown as vscode.Uri, name: 'api', index: 0 };
+    mock.workspace.workspaceFolders = [folder];
+    const [listener] = vi.mocked(mock.workspace.onDidChangeWorkspaceFolders).mock.calls[0] ?? [];
+    listener?.({ added: [folder], removed: [] });
+
+    expect(names).toHaveReturnedWith(['api']);
     expect(typeof subscription.dispose).toBe('function');
   });
 
