@@ -53,11 +53,11 @@ export interface LocalizationService {
   /**
    * Translates a message, filling `{0}`, `{1}` from `args`.
    *
-   * Bind this service as `l10n` and the call reads `l10n.t('...')`, which is
-   * the callee pattern `@vscode/l10n-dev`'s string extractor scans for. The
-   * shape is the contract: a bare `t(...)` cannot be found by that tool. For a
-   * string the extractor absolutely must see, `vscode.l10n.t` directly is still
-   * the safest option.
+   * Bind this service as `l10n`, and write the message in the call: that is how
+   * `vscode-ext-kit l10n` finds the messages of an extension and compares them
+   * with their translations. `@vscode/l10n-dev` finds `l10n.t('...')` only in a
+   * file that imports `vscode` or `@vscode/l10n`, and never
+   * `context.l10n.t('...')`.
    *
    * @example
    * ```ts

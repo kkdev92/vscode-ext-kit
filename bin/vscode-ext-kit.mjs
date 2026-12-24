@@ -3,6 +3,7 @@
 //
 //   vscode-ext-kit plan <entry> [--export <name>] [--format json|mermaid|dot] [--check] [--kit <path>]
 //   vscode-ext-kit manifest <entry> [--manifest <path>] [--format text|json] [--apply] [--export <name>] [--kit <path>]
+//   vscode-ext-kit l10n [<folder>...] [--manifest <path>] [--format text|json] [--call <name>]... [--write]
 //
 // `plan` reads the plan an extension compiles at import time and prints it: as
 // the JSON `describePlan` produces, as a Mermaid or Graphviz graph of modules,
@@ -18,7 +19,11 @@
 // decide — a view's container, a drifted default, an entry only the manifest
 // has — is reported and left alone.
 //
-// The entry module is evaluated with a stand-in for `vscode` (see
+// `l10n` compares the messages in the source with their translations, and the
+// keys of package.json with their texts (see l10n.mjs). It reads files and
+// evaluates nothing.
+//
+// The entry module of the other two is evaluated with a stand-in for `vscode` (see
 // vscode-stub.cjs), because the real module only exists inside an extension
 // host. Nothing in this package touches VS Code before `activate`, so a
 // well-formed entry evaluates to its plan without noticing. Module-scope code
@@ -32,28 +37,33 @@ import { createRequire, register } from 'node:module';
 import { relative, resolve as resolvePath } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { indentationOf, readJson, UsageError } from './files.mjs';
+import { checkTranslations } from './l10n.mjs';
 import { renderPlanDiagram } from './plan-diagram.mjs';
 
 const EXIT_OK = 0;
-// Preflight rejected the plan, or the manifest disagrees with it: one code for
-// both, the way a linter exits.
+// Preflight rejected the plan, or the manifest or a translation disagrees: one
+// code for all of them, the way a linter exits.
 const EXIT_REJECTED = 1;
 const EXIT_USAGE = 2;
 
-const USAGE = `usage: vscode-ext-kit <command> <entry> [options]
+const USAGE = `usage: vscode-ext-kit <command> [options]
 
 commands
   plan <entry>         print the plan an extension compiles at import time
   manifest <entry>     compare that plan with package.json; report what
                        disagrees, or add what the manifest is missing
+  l10n [<folder>...]   compare the messages in the source (default: src) with
+                       their translations, and the keys of package.json with
+                       their texts
+  --help               this text
 
-options for both
+plan and manifest
   <entry>              the extension's entry module (ESM or a CommonJS bundle)
   --export <name>      the export holding the defineExtension result or the plan
                        (default: tries "app", then the default export)
   --kit <path>         the @kkdev92/vscode-ext-kit to read the plan with
                        (default: the copy this tool ships in)
-  --help               this text
 
 plan
   --format <fmt>       json (default) | mermaid | dot
@@ -70,8 +80,15 @@ manifest
                        Command Palette. Views, drifted values and entries only
                        the manifest has are reported, never changed.
 
-exit codes: 0 ok, 1 preflight rejected the plan or the manifest disagrees with it,
-            2 usage or load error
+l10n
+  --manifest <path>    the package.json of the extension (default: ./package.json)
+  --format <fmt>       text (default) | json
+  --call <name>        a function of yours that takes a message which is
+                       translated elsewhere; can be given more than once
+  --write              write bundle.l10n.json, which translators start from
+
+exit codes: 0 ok, 1 preflight rejected the plan, or the manifest or a translation
+            disagrees, 2 usage or load error
 `;
 
 // --- `vscode` stand-in ----------------------------------------------------
@@ -93,6 +110,7 @@ function parse(argv) {
   const options = {
     command: undefined,
     entry: undefined,
+    folders: [],
     exportName: undefined,
     format: undefined,
     check: false,
@@ -100,6 +118,8 @@ function parse(argv) {
     kit: undefined,
     manifest: undefined,
     apply: false,
+    calls: [],
+    write: false,
     help: false,
   };
   const positional = [];
@@ -139,6 +159,12 @@ function parse(argv) {
       case '--apply':
         options.apply = true;
         break;
+      case '--call':
+        options.calls.push(value());
+        break;
+      case '--write':
+        options.write = true;
+        break;
       default:
         if (arg.startsWith('--')) {
           throw new UsageError(`unknown option ${arg}`);
@@ -146,7 +172,8 @@ function parse(argv) {
         positional.push(arg);
     }
   }
-  [options.command, options.entry] = positional;
+  [options.command, ...options.folders] = positional;
+  [options.entry] = options.folders;
   return options;
 }
 
@@ -160,8 +187,6 @@ function formatOf(options, command, allowed) {
   }
   return format;
 }
-
-class UsageError extends Error {}
 
 // Trace by token identity. Two unrelated tokens can have the same debug id.
 // Older bundles still have the full graph but do not retain the origin of
@@ -296,11 +321,6 @@ function formatMismatches(mismatches) {
     .join('\n');
 }
 
-/** The indentation a JSON file uses, so writing it back does not reformat it. */
-function indentationOf(text) {
-  return /^(?<indent>[ \t]+)"/m.exec(text)?.groups.indent ?? 2;
-}
-
 /**
  * Adds what the manifest is missing and the source can supply. Commands and
  * settings carry everything mechanical — id, type, default, enum, scope — and
@@ -348,28 +368,10 @@ function applyMismatches(manifest, mismatches) {
 async function runManifest(options, plan) {
   const format = formatOf(options, 'manifest', ['text', 'json']);
   const manifestPath = resolvePath(options.manifest ?? 'package.json');
-  // Read first and explain a missing file afterwards, rather than checking for
-  // it and then reading: the file can change between the two, and the read is
-  // the only check that means anything.
-  let text;
-  try {
-    text = readFileSync(manifestPath, 'utf8');
-  } catch (error) {
-    if (error?.code === 'ENOENT') {
-      throw new UsageError(
-        `${manifestPath} does not exist; point --manifest at the extension's package.json`
-      );
-    }
-    throw error;
-  }
-  let manifest;
-  try {
-    manifest = JSON.parse(text);
-  } catch (error) {
-    throw new UsageError(
-      `${manifestPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
-    );
-  }
+  const { text, value: manifest } = readJson(
+    manifestPath,
+    "point --manifest at the extension's package.json"
+  );
   // What the plan declares is read by the package rather than here, so this
   // and an extension's own `assertManifestMatches` test compare the same lists.
   const { declaredContributions, diffManifest } = await loadKit(
@@ -425,6 +427,19 @@ async function runManifest(options, plan) {
   return mismatches.length === 0 ? EXIT_OK : EXIT_REJECTED;
 }
 
+// --- l10n -----------------------------------------------------------------
+function runL10n(options) {
+  const format = formatOf(options, 'l10n', ['text', 'json']);
+  const { text, ...found } = checkTranslations({
+    manifestPath: resolvePath(options.manifest ?? 'package.json'),
+    folders: options.folders,
+    calls: options.calls,
+    write: options.write,
+  });
+  process.stdout.write(`${format === 'json' ? JSON.stringify(found, null, 2) : text}\n`);
+  return found.problems.length === 0 ? EXIT_OK : EXIT_REJECTED;
+}
+
 // --- main -----------------------------------------------------------------
 async function main(argv) {
   const options = parse(argv);
@@ -432,9 +447,12 @@ async function main(argv) {
     process.stdout.write(USAGE);
     return options.help ? EXIT_OK : EXIT_USAGE;
   }
+  if (options.command === 'l10n') {
+    return runL10n(options);
+  }
   if (options.command !== 'plan' && options.command !== 'manifest') {
     throw new UsageError(
-      `unknown command "${options.command}"; the commands are plan and manifest`
+      `unknown command "${options.command}"; the commands are plan, manifest and l10n`
     );
   }
   if (options.entry === undefined) {
@@ -503,7 +521,7 @@ try {
     process.exitCode = EXIT_USAGE;
   } else {
     process.stderr.write(
-      `vscode-ext-kit: could not load the plan.\n${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`
+      `vscode-ext-kit: could not ${process.argv[2] === 'l10n' ? 'compare the translations' : 'load the plan'}.\n${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`
     );
     process.exitCode = EXIT_USAGE;
   }

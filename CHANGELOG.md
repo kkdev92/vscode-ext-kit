@@ -26,6 +26,13 @@ case.
   `s.tuple([s.fallback(s.uri(), undefined)])` takes the file that was clicked in the
   Explorer, nothing from the Command Palette, and the empty object that VS Code
   passes for the empty part of an Explorer with several folders.
+- `vscode-ext-kit l10n` compares the messages in the source with their
+  translations, and the keys of `package.json` with their texts. It finds what
+  VS Code mentions in its log at most: a message that was reworded and lost its
+  translation, a translation with other placeholders, a key without a text, a file
+  that is never read. It exits 1 with the list, so CI can run it, and it needs neither
+  a build nor another package. `--write` writes `bundle.l10n.json`, which translators
+  start from, with the messages of `context.l10n.t` too.
 - The README and the guide name the menus where VS Code shows nothing when a command
   fails: the context menus of the Explorer and of an editor.
 
