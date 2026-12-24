@@ -24,6 +24,7 @@
 import { matchesPattern } from '../../foundation/internal/pattern.js';
 import { defineOwn } from '../../foundation/internal/record.js';
 import { claimRejection, isThenable } from '../../foundation/internal/thenable.js';
+import type { WatchedUri } from '../../foundation/platform/ports.js';
 
 /**
  * One path segment in its object form, as the Standard Schema spec allows
@@ -152,6 +153,22 @@ export function validateSchema<Output>(
     );
   }
   return outcome;
+}
+
+/** Whether a value has what the framework reads from a resource. */
+function isUri(value: unknown): value is WatchedUri {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const uri = value as Partial<Record<keyof WatchedUri, unknown>>;
+  return (
+    typeof uri.scheme === 'string' &&
+    typeof uri.path === 'string' &&
+    typeof uri.fsPath === 'string' &&
+    // Every object has a `toString`. The parts that JSON leaves have no other.
+    typeof uri.toString === 'function' &&
+    uri.toString !== Reflect.get(Object.prototype, 'toString')
+  );
 }
 
 /** Constraints for {@link s.string}. */
@@ -357,6 +374,34 @@ export const s = {
   },
 
   /**
+   * Puts `value` in the place of whatever the inner schema refuses.
+   *
+   * For a caller that cannot be told what was wrong, such as a menu. VS Code
+   * passes the file a menu was opened on, and on the empty part of an Explorer
+   * with several folders, or the title of an editor that shows no file, an object
+   * that is not one. Where a mistake is worth hearing about, leave the schema as
+   * it is.
+   *
+   * @example
+   * ```ts
+   * const CopyPath = defineCommandContract(
+   *   { id: 'sample.copyPath' },
+   *   { args: s.tuple([s.fallback(s.uri(), undefined)]) }
+   * );
+   * // Its argument is typed as WatchedUri | undefined, and may be left out.
+   * ```
+   */
+  fallback<Output, const Fallback>(
+    inner: StandardSchemaV1<unknown, Output>,
+    value: Fallback
+  ): StandardSchemaV1<unknown, Output | Fallback> {
+    return make<Output | Fallback>((candidate) => {
+      const result = validateSchema(inner, candidate);
+      return 'issues' in result ? pass(value) : result;
+    });
+  },
+
+  /**
    * A string-keyed record with uniformly-typed values.
    *
    * Keys come from the input, which for a record is the whole point — and
@@ -382,6 +427,22 @@ export const s = {
       }
       return pass(output);
     });
+  },
+
+  /**
+   * A resource, the way VS Code passes one to a command: the file that was
+   * clicked in the Explorer, or the one whose editor title was used. It is passed
+   * on as it is, so what takes a `Uri` of VS Code takes it too.
+   *
+   * What has been through JSON is refused. The `args` of a keybinding, a stored
+   * value and a message of a webview hold the parts of a URI and not a URI, so
+   * carry its text there, `uri.toString()`, with {@link s.string}.
+   *
+   * A menu can pass something else in its place, and the Command Palette passes
+   * nothing. {@link s.fallback} takes both.
+   */
+  uri(): StandardSchemaV1<unknown, WatchedUri> {
+    return make((value) => (isUri(value) ? pass(value) : fail('must be a URI')));
   },
 
   /** Passes any value through unchanged. */

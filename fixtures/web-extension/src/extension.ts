@@ -7,6 +7,7 @@ import {
   defineExtension,
   defineModule,
   defineSettings,
+  s,
   setting,
 } from '../../../dist/index.js';
 import type { TextRange, WatchedUri } from '../../../dist/index.js';
@@ -27,15 +28,15 @@ const nameOf = (uri: { readonly path: string }): string => uri.path.split('/').a
 /** Every batch the declared editor watcher was handed, oldest first. */
 const watched: string[][] = [];
 
-const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
-  id: 'extKitWebFixture.workspaceReport',
-  title: 'Workspace Report',
-});
+const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>(
+  { id: 'extKitWebFixture.workspaceReport', title: 'Workspace Report' },
+  { args: s.tuple([s.uri()]) }
+);
 
-const DocumentReport = defineCommandContract<readonly [WatchedUri], string>({
-  id: 'extKitWebFixture.documentReport',
-  title: 'Document Report',
-});
+const DocumentReport = defineCommandContract<readonly [WatchedUri], string>(
+  { id: 'extKitWebFixture.documentReport', title: 'Document Report' },
+  { args: s.tuple([s.uri()]) }
+);
 
 const WebSettings = defineSettings({
   section: 'extKitWebFixture',

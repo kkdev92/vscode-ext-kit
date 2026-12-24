@@ -1,8 +1,11 @@
-import { defineCommandContract, defineModule, type WatchedUri } from '@kkdev92/vscode-ext-kit';
+import { defineCommandContract, defineModule, s, type WatchedUri } from '@kkdev92/vscode-ext-kit';
 
-export const RevealWord = defineCommandContract<readonly [WatchedUri, string], boolean>({
-  id: 'sample.revealWord',
-});
+// For the code of the extension to call, with both. Anyone can run a command,
+// though, so the schema turns away a call that comes without them.
+export const RevealWord = defineCommandContract<readonly [WatchedUri, string], boolean>(
+  { id: 'sample.revealWord' },
+  { args: s.tuple([s.uri(), s.string({ minLength: 1 })]) }
+);
 export const UnsavedReport = defineCommandContract<readonly [], void>({
   id: 'sample.unsavedReport',
 });

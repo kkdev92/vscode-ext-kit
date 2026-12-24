@@ -17,6 +17,18 @@ case.
 
 ## [Unreleased]
 
+### Added
+
+- `s.uri()` is the schema of a resource, such as the file a menu passes to a
+  command. What JSON leaves of a URI is refused, since it has no `toString` of its
+  own.
+- `s.fallback(schema, value)` puts a value in the place of what a schema refuses.
+  `s.tuple([s.fallback(s.uri(), undefined)])` takes the file that was clicked in the
+  Explorer, nothing from the Command Palette, and the empty object that VS Code
+  passes for the empty part of an Explorer with several folders.
+- The README and the guide name the menus where VS Code shows nothing when a command
+  fails: the context menus of the Explorer and of an editor.
+
 ### Fixed
 
 - A listener that throws no longer makes work that was done look as if it had
@@ -35,6 +47,8 @@ case.
   ended both.
 - A listener that is let go of while one of these events is delivered is not called
   any more, as with the events of VS Code.
+- The samples of the guide that take a file threw a `TypeError` when they were run
+  from the Command Palette. They go on with the active editor now.
 
 ## [7.8.0] - 2026-12-23
 

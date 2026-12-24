@@ -17,6 +17,7 @@ import {
   defineStorage,
   defineTreeView,
   defineWebviewView,
+  s,
   serviceToken,
   setting,
 } from '../../../dist/index.js';
@@ -78,25 +79,25 @@ const LogReport = defineCommandContract<readonly [], string>({
   title: 'Log Report',
 });
 
-const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>({
-  id: 'extKitFixture.workspaceReport',
-  title: 'Workspace Report',
-});
+const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>(
+  { id: 'extKitFixture.workspaceReport', title: 'Workspace Report' },
+  { args: s.tuple([s.uri()]) }
+);
 
-const DocumentReport = defineCommandContract<readonly [WatchedUri, WatchedUri], string>({
-  id: 'extKitFixture.documentReport',
-  title: 'Document Report',
-});
+const DocumentReport = defineCommandContract<readonly [WatchedUri, WatchedUri], string>(
+  { id: 'extKitFixture.documentReport', title: 'Document Report' },
+  { args: s.tuple([s.uri(), s.uri()]) }
+);
 
-const EventReport = defineCommandContract<readonly [WatchedUri], string>({
-  id: 'extKitFixture.eventReport',
-  title: 'Event Report',
-});
+const EventReport = defineCommandContract<readonly [WatchedUri], string>(
+  { id: 'extKitFixture.eventReport', title: 'Event Report' },
+  { args: s.tuple([s.uri()]) }
+);
 
-const SettingsReport = defineCommandContract<readonly [WatchedUri, WatchedUri], string>({
-  id: 'extKitFixture.settingsReport',
-  title: 'Settings Report',
-});
+const SettingsReport = defineCommandContract<readonly [WatchedUri, WatchedUri], string>(
+  { id: 'extKitFixture.settingsReport', title: 'Settings Report' },
+  { args: s.tuple([s.uri(), s.uri()]) }
+);
 
 const ShownTab = defineCommandContract<
   readonly [WatchedUri | string, boolean | null, boolean],

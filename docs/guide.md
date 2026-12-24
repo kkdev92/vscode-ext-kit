@@ -711,15 +711,25 @@ import {
   defineCommandContract,
   defineModule,
   plainText,
-  type WatchedUri,
+  s,
 } from '@kkdev92/vscode-ext-kit';
 
-export const Reveal = defineCommandContract<readonly [WatchedUri], void>({ id: 'sample.reveal' });
+// From the Explorer's menu it gets the file that was clicked, from the palette
+// nothing. Then it is about the file the user is in.
+export const Reveal = defineCommandContract(
+  { id: 'sample.reveal' },
+  { args: s.tuple([s.fallback(s.uri(), undefined)]) }
+);
 
 export const foldersModule = defineModule('folders', (module) => {
   module.commands.handle(Reveal, {
     inject: { workspace: Workspace },
-    execute: (context, [target], { workspace }) => {
+    execute: (context, [clicked], { workspace }) => {
+      const target = clicked ?? context.editors.active?.document.uri;
+      if (target === undefined) {
+        context.notify.warn(context.l10n.t('Open a file first.'), { wait: false });
+        return;
+      }
       // In no folder: say so, rather than show a path the user cannot place.
       if (workspace.folderOf(target) === undefined) {
         // A path can hold what VS Code draws as a link in a message.
@@ -814,16 +824,12 @@ passes `createFakeWorkspace(['/repo'], { trusted: false })`.
 <!-- sample: docs/samples/clipboard.ts -->
 
 ```ts
-import {
-  Clipboard,
-  defineCommandContract,
-  defineModule,
-  type WatchedUri,
-} from '@kkdev92/vscode-ext-kit';
+import { Clipboard, defineCommandContract, defineModule, s } from '@kkdev92/vscode-ext-kit';
 
-export const CopyPath = defineCommandContract<readonly [WatchedUri], void>({
-  id: 'sample.copyPath',
-});
+export const CopyPath = defineCommandContract(
+  { id: 'sample.copyPath' },
+  { args: s.tuple([s.fallback(s.uri(), undefined)]) }
+);
 export const UpperCaseClipboard = defineCommandContract<readonly [], void>({
   id: 'sample.upperCaseClipboard',
 });
@@ -831,7 +837,12 @@ export const UpperCaseClipboard = defineCommandContract<readonly [], void>({
 export const clipboardModule = defineModule('clipboard', (module) => {
   module.commands.handle(CopyPath, {
     inject: { clipboard: Clipboard },
-    execute: async (context, [target], { clipboard }) => {
+    execute: async (context, [clicked], { clipboard }) => {
+      const target = clicked ?? context.editors.active?.document.uri;
+      if (target === undefined) {
+        context.notify.warn(context.l10n.t('Open a file first.'), { wait: false });
+        return;
+      }
       await clipboard.writeText(target.fsPath);
       context.status.flash('$(clippy) Copied');
     },
@@ -895,6 +906,22 @@ accepts `undefined` may be left out, by a typed caller as well. What follows the
 last one is dropped, because a menu can pass more than a command declares: the
 Explorer's passes the resource that was clicked and then everything that is
 selected.
+
+`s.uri()` is such a resource. The menus of the Explorer, of an editor and of its
+title pass one as the first argument, and the palette and most keys pass nothing.
+Two of those menus can also pass an object that is not a resource: the Explorer's
+on its empty part, when several folders are open, and an editor title's when the
+editor shows no file. `s.fallback(s.uri(), undefined)` turns all of that into
+`undefined`, and the handler goes on with the active editor, the way
+[Workspace folders](#workspace-folders) and [Clipboard](#clipboard) do. For the
+whole selection of the Explorer, declare the second argument too:
+`s.fallback(s.array(s.uri()), [])`.
+
+A command that was picked in a context menu of the Explorer or of an editor and
+fails shows nothing in the window. The palette shows the message in a dialog, and a
+keybinding in a notification; for these menus VS Code writes it to the log of the
+extension host. A command that is in one of them takes what it can use, and says
+itself what went wrong.
 
 When the check fails the handler does not run, and the caller gets a
 `ValidationError`. Its message is all that a keybinding shows, so it says which
@@ -965,11 +992,14 @@ in an editor.
 <!-- sample: docs/samples/documents.ts -->
 
 ```ts
-import { defineCommandContract, defineModule, type WatchedUri } from '@kkdev92/vscode-ext-kit';
+import { defineCommandContract, defineModule, s, type WatchedUri } from '@kkdev92/vscode-ext-kit';
 
-export const RevealWord = defineCommandContract<readonly [WatchedUri, string], boolean>({
-  id: 'sample.revealWord',
-});
+// For the code of the extension to call, with both. Anyone can run a command,
+// though, so the schema turns away a call that comes without them.
+export const RevealWord = defineCommandContract<readonly [WatchedUri, string], boolean>(
+  { id: 'sample.revealWord' },
+  { args: s.tuple([s.uri(), s.string({ minLength: 1 })]) }
+);
 export const UnsavedReport = defineCommandContract<readonly [], void>({
   id: 'sample.unsavedReport',
 });

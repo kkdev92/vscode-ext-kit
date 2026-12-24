@@ -196,6 +196,12 @@ export async function run(): Promise<void> {
     folderItself: vscode.workspace.asRelativePath(firstFolder.uri),
     trusted: vscode.workspace.isTrusted,
   });
+  // The parts of a resource, which is what a keybinding can have as its `args`.
+  await assert.rejects(
+    async () =>
+      vscode.commands.executeCommand('extKitFixture.workspaceReport', { ...inside.toJSON() }),
+    /args\[0\]: must be a URI/u
+  );
   // Equal to VS Code is the contract; this is what that means in this lane.
   assert.equal((answered as { withoutName: string }).withoutName, 'sub/file.txt');
   mark(`workspace:report:${JSON.stringify(answered)}`);

@@ -207,7 +207,9 @@ Two things that are easy to miss. A service factory is synchronous on purpose â€
 asynchronous setup belongs in a hosted service, so resolving a service can never
 deadlock. And a command's return value **and** its rejection both reach the
 caller: the framework does not toast errors for you, because the Command Palette
-already shows a dialog and a keybinding already warns.
+already shows a dialog and a keybinding already warns. A context menu of the
+Explorer or of an editor does neither, so a command that can fail there tells the
+user itself, with `context.notify.error`.
 
 See the **[Guide](docs/guide.md)** for settings, storage, secrets, hosted
 services, watchers, editor commands, UI, views, testing and the escape hatch.
