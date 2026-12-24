@@ -510,7 +510,7 @@ describe('construction is a transaction', () => {
     const { capability, created } = brittleCapability({ failWatchAt: 3 });
 
     expect(() =>
-      createManagedFileWatcher(capability as never, {
+      createManagedFileWatcher(capability, {
         patterns: ['**/*.ts', '**/*.md', '**/*.json'],
       })
     ).toThrow(/watch #3 failed/);
@@ -525,7 +525,7 @@ describe('construction is a transaction', () => {
     const { capability, created } = brittleCapability({ failSubscribeAt: 2 });
 
     expect(() =>
-      createManagedFileWatcher(capability as never, { patterns: ['**/*.ts', '**/*.md'] })
+      createManagedFileWatcher(capability, { patterns: ['**/*.ts', '**/*.md'] })
     ).toThrow(/subscribe #2 failed/);
 
     expect(created).toHaveLength(2);
@@ -537,7 +537,7 @@ describe('construction is a transaction', () => {
     try {
       const { capability } = brittleCapability({ failWatchAt: 2 });
       expect(() =>
-        createManagedFileWatcher(capability as never, {
+        createManagedFileWatcher(capability, {
           patterns: ['**/*.ts', '**/*.md'],
           debounceDelay: 500,
         })
