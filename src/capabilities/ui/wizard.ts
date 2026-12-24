@@ -9,7 +9,8 @@
  * Managed state: each visible step owns exactly one QuickPick/InputBox and its
  * subscriptions. Accept, hide, back, abort, and async failure all converge on a
  * single-settlement cleanup path. Going back recomputes branches and removes
- * answers that no longer belong to the active path.
+ * answers that no longer belong to the active path. What the user did in a step is
+ * kept until the run ends, and put back when the step is asked again.
  *
  * Ownership: the builder is inert configuration. `run()` owns each step UI
  * only until that step settles and never transfers the native handle to the
@@ -22,6 +23,8 @@ import type { Logger } from '../../foundation/logging/logger.js';
 import type {
   QuickInputButtonLike,
   QuickInputCapability,
+  QuickPickItemLike,
+  QuickPickLike,
 } from '../../foundation/platform/ports.js';
 import type { PickItem, PickSeparator } from './quick-input.js';
 import {
@@ -30,6 +33,7 @@ import {
   openQuickSession,
   showPickItems,
 } from './quick-session.js';
+import type { MarkRow } from './quick-session.js';
 
 /**
  * What a step resolved to: a value (the user accepted a choice/input), a
@@ -43,6 +47,20 @@ export type StepOutcome<V> =
 /** Which part of a step failed, carried on {@link WizardStepError}. */
 export type WizardStepPhase = 'load' | 'validate' | 'accept' | 'branch';
 
+/**
+ * How the user left a step, so that it can be like that again when they come back
+ * to it. Each kind of step keeps what it can put back under a name of its own,
+ * since two branches can ask for one key in two ways.
+ *
+ * @internal
+ */
+interface StepMemory {
+  /** Of an input step: its text, and the default that the box had opened with. */
+  text?: { readonly entered: string; readonly offered: string };
+  /** Of a pick step: its rows, and those that were chosen, ticked or highlighted. */
+  rows?: { readonly listed: readonly PickRow[]; readonly chosen: readonly PickRow[] };
+}
+
 /** What each step receives when it runs. */
 export interface StepRunContext<S> {
   readonly state: Readonly<S>;
@@ -55,6 +73,8 @@ export interface StepRunContext<S> {
   readonly quickInput: QuickInputCapability;
   /** Aborting hides the step's UI and cancels the wizard. */
   readonly signal: AbortSignal | undefined;
+  /** @internal Empty the first time that a step is asked. The step fills it in. */
+  readonly memory?: StepMemory;
 }
 
 /**
@@ -106,6 +126,48 @@ class StepFailure extends Error {
     this.phase = phase;
     this.failure = failure;
   }
+}
+
+/** A row as the steps compare it: `value` is missing on a separator only. */
+type PickRow = QuickPickItemLike & { readonly value?: unknown };
+
+/**
+ * Looks rows up by what `keyOf` gives, and finds none for a key that several
+ * share, since that says nothing about which of them is meant.
+ */
+function rowsBy(
+  rows: readonly PickRow[],
+  keyOf: (row: PickRow) => unknown
+): Map<unknown, PickRow | undefined> {
+  const found = new Map<unknown, PickRow | undefined>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    found.set(key, found.has(key) ? undefined : row);
+  }
+  return found;
+}
+
+const textOf = (row: PickRow): string => JSON.stringify([row.label, row.description, row.detail]);
+
+/**
+ * Marks the rows of a list as the user left them. A row that is new to the list is
+ * marked if it says `picked`, where several can be picked.
+ *
+ * A row is the same as one before if it has the same value. A list that is built
+ * again can make new objects of its values, so a row that reads the same will do as
+ * well.
+ */
+function markedAsLeft(
+  { listed, chosen }: NonNullable<StepMemory['rows']>,
+  canPickMany: boolean
+): MarkRow<PickRow> {
+  const byValue = rowsBy(listed, (row) => row.value);
+  const byText = rowsBy(listed, textOf);
+  const wereChosen = new Set(chosen);
+  return (row) => {
+    const before = byValue.get(row.value) ?? byText.get(textOf(row));
+    return before === undefined ? canPickMany && row.picked === true : wereChosen.has(before);
+  };
 }
 
 /** Configuration accepted by {@link quickpickStep}. */
@@ -166,11 +228,24 @@ export function quickpickStep<S, V>(
 ): StepDefinition<S, V | V[]> {
   const canPickMany = config.canPickMany ?? false;
 
+  /** Keeps how the step is left. A list that has not arrived says nothing yet. */
+  const remember = (
+    memory: StepMemory | undefined,
+    quickPick: QuickPickLike<PickRow>,
+    chosen: readonly PickRow[]
+  ): void => {
+    if (memory !== undefined && !quickPick.busy) {
+      // A copy: the extension may add to the array it gave.
+      memory.rows = { listed: [...quickPick.items], chosen };
+    }
+  };
+
   return {
     run(ctx) {
       return new Promise<StepOutcome<V | V[]>>((resolve, reject) => {
         const quickPick = ctx.quickInput.createQuickPick<PickItem<V> | PickSeparator>();
         const session = openQuickSession(quickPick);
+        const left = ctx.memory?.rows;
         const failLoading = (error: unknown): void => {
           session.settle(() => {
             reject(new StepFailure('load', error));
@@ -193,6 +268,11 @@ export function quickpickStep<S, V>(
         session.own(
           quickPick.onDidTriggerButton((button) => {
             if (button === ctx.backButton) {
+              remember(
+                ctx.memory,
+                quickPick,
+                canPickMany ? quickPick.selectedItems : quickPick.activeItems
+              );
               session.settle(() => {
                 resolve({ kind: 'back' });
               });
@@ -206,6 +286,7 @@ export function quickpickStep<S, V>(
             // A separator cannot be chosen, so what was chosen has a value.
             (item) => (item as PickItem<V>).value,
             (value) => {
+              remember(ctx.memory, quickPick, quickPick.selectedItems);
               session.settle(() => {
                 resolve({ kind: 'value', value });
               });
@@ -221,7 +302,13 @@ export function quickpickStep<S, V>(
         session.hideOn(ctx.signal);
 
         try {
-          showPickItems(quickPick, config.items(ctx.state), session, failLoading);
+          showPickItems(
+            quickPick,
+            config.items(ctx.state),
+            session,
+            failLoading,
+            left === undefined ? undefined : markedAsLeft(left, canPickMany)
+          );
         } catch (error) {
           failLoading(error);
         }
@@ -238,8 +325,30 @@ export interface InputStepConfig<S> {
   readonly placeholder?: string;
   /** Hides typed characters. */
   readonly password?: boolean;
-  /** Default value, computed from the accumulated state of previous steps. */
+  /**
+   * Default value, computed from the accumulated state of previous steps. When the
+   * user comes back to the step, the box has the text they left in it, unless the
+   * default is another one by then.
+   */
   readonly value?: (state: Readonly<S>) => string;
+  /**
+   * The part of the text that is selected when the box opens: the index of its
+   * first character and the index after its last. `undefined` is all of it, as when
+   * this is left out, so that typing replaces a default.
+   *
+   * @example
+   * ```ts
+   * // Typing goes on after the default.
+   * inputStep({
+   *   value: () => 'feature/',
+   *   valueSelection: (name) => [name.length, name.length],
+   * });
+   * ```
+   */
+  readonly valueSelection?: (
+    value: string,
+    state: Readonly<S>
+  ) => readonly [start: number, end: number] | undefined;
   /**
    * Validation function. May be asynchronous. Live validation (as the user
    * types) is debounced by 100ms — matching the debounce VS Code applies
@@ -268,9 +377,20 @@ export function inputStep<S>(config: InputStepConfig<S>): StepDefinition<S, stri
   return {
     run(ctx) {
       return new Promise<StepOutcome<string>>((resolve, reject) => {
+        // Before the box: what one of these throws leaves no box behind.
+        const offered = config.value?.(ctx.state) ?? '';
+        const left = ctx.memory?.text;
+        const text = left?.offered === offered ? left.entered : offered;
+        const selection = config.valueSelection?.(text, ctx.state);
+
         const inputBox = ctx.quickInput.createInputBox();
         const session = openQuickSession(inputBox);
         const validate = config.validate;
+        const remember = (entered: string): void => {
+          if (ctx.memory !== undefined) {
+            ctx.memory.text = { entered, offered };
+          }
+        };
 
         inputBox.title = ctx.title;
         inputBox.step = ctx.step;
@@ -279,8 +399,9 @@ export function inputStep<S>(config: InputStepConfig<S>): StepDefinition<S, stri
         inputBox.prompt = config.prompt;
         inputBox.placeholder = config.placeholder;
         inputBox.password = config.password ?? false;
-        if (config.value !== undefined) {
-          inputBox.value = config.value(ctx.state);
+        inputBox.value = text;
+        if (selection !== undefined) {
+          inputBox.valueSelection = selection;
         }
         if (ctx.backButton !== undefined) {
           inputBox.buttons = [ctx.backButton];
@@ -291,6 +412,7 @@ export function inputStep<S>(config: InputStepConfig<S>): StepDefinition<S, stri
           session,
           validate === undefined ? undefined : (value) => validate(value, ctx.state),
           (value) => {
+            remember(value);
             session.settle(() => {
               resolve({ kind: 'value', value });
             });
@@ -304,6 +426,7 @@ export function inputStep<S>(config: InputStepConfig<S>): StepDefinition<S, stri
         session.own(
           inputBox.onDidTriggerButton((button) => {
             if (button === ctx.backButton) {
+              remember(inputBox.value);
               session.settle(() => {
                 resolve({ kind: 'back' });
               });
@@ -514,6 +637,7 @@ class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
       );
     }
     const backButton = quickInput.backButton;
+    const memories = new Map<string, StepMemory>();
     const state: UnknownState = {};
     let currentIndex = 0;
 
@@ -556,6 +680,9 @@ class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
 
       logger?.debug('wizard step starting', { key: node.key, index: currentIndex });
 
+      const memory = memories.get(node.key) ?? {};
+      memories.set(node.key, memory);
+
       let outcome: StepOutcome<unknown>;
       try {
         outcome = await node.def.run({
@@ -567,6 +694,7 @@ class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
           backButton: currentIndex > 0 ? backButton : undefined,
           quickInput,
           signal,
+          memory,
         });
       } catch (error) {
         if (error instanceof StepFailure) {

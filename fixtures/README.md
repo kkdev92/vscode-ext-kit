@@ -65,6 +65,10 @@ What it settles, and nothing else can:
 - **Where a panel is, and when VS Code knows.** A panel opened beside an editor
   has no column at first. A title given later is the one on the tab. Once the
   panel is closed, bringing it back is what fails.
+- **What a picker does with a highlight and with ticks that it is given.** A step of
+  a wizard that is shown again is given both after its rows. An Enter then answers
+  with the row and the ticks that the step was left with, which is what says that
+  VS Code took them.
 - **What is left of a webview view that is hidden.** Its content stays, but its
   page is unloaded: a message sent meanwhile is not delivered, and the page is
   loaded anew when the view is back. A view whose `when` clause turns false is

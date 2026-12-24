@@ -1473,6 +1473,8 @@ export const branchModule = defineModule('branch', (module) => {
           prompt: 'Name of the branch',
           // A step knows the answers before it.
           value: ({ kind, issue }) => (issue === undefined ? `${kind}/` : `${kind}/${issue}-`),
+          // The cursor goes to the end. All of it is selected otherwise, and typing replaces it.
+          valueSelection: (name) => [name.length, name.length],
           validate: (name) =>
             name.includes(' ') ? 'A branch has no space in its name.' : undefined,
         })
@@ -1494,6 +1496,10 @@ value and the validation of a step are given the answers before it, and the rows
 and the validation can be a promise. When the user goes back and changes an
 answer, `skip` is asked again, and an answer that belongs to the path no longer
 taken is dropped. `branch` goes on with different steps for different answers.
+
+Going back loses nothing. A step that is asked again is as the user left it, with
+the text in the box, the row highlighted or the ticks set. An input step whose
+`value` is another one by then, because an answer before it changed, has the new one.
 
 Leaving a wizard with Escape is not an error: `ok` is `false` then. An error that a
 step throws is one. `run` rejects with a `WizardStepError`, which names the step, and

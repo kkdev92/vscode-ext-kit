@@ -17,8 +17,24 @@ case.
 
 ## [Unreleased]
 
+### Added
+
+- `inputStep` takes a `valueSelection`, as `text` does: the part of the text that is
+  selected when the box opens. With `(name) => [name.length, name.length]` typing goes
+  on after a default instead of replacing it.
+- The `picker` that the callbacks of `one` and `many` are handed takes `activeItems`,
+  which moves the highlight to a row and scrolls to it.
+
 ### Changed
 
+- A step of a wizard that the user comes back to is as they left it: the text is in
+  the box, the row is highlighted, the ticks are set. It opened empty or with its
+  default, so to look at the step before cost what had been entered since. Where the
+  default is another one by then, because an answer before it changed, the box has
+  that. A test that goes back and forward again finds the text in the box, so one that
+  accepts it as it is gets another answer than before.
+- The `_accept()` of a fake picker takes the highlighted row where one can be picked,
+  as Enter does. It took none, and the picker stayed open.
 - What is chosen from a list that `toPickSeparator` groups has the type of its rows.
   One separator in the list took the `value` out of it, and a step of a wizard took no
   separator at all. A separator has a type of its own now, `PickSeparator`, which

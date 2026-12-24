@@ -127,7 +127,8 @@ export interface FakeQuickPick<
   readonly listenerCount: number;
   /**
    * Fires `onDidAccept`, like the user pressing Enter. With `selected`, the
-   * selection is set to it first; without, what is ticked now is accepted.
+   * selection is set to it first. Without, what is ticked now is accepted, or
+   * the highlighted row where only one can be picked.
    */
   _accept(selected?: readonly T[]): void;
   /** Fires `onDidHide`, like the user pressing Escape. */
@@ -355,6 +356,12 @@ export function createFakeQuickInput(): FakeQuickInput {
         get activeItems(): readonly T[] {
           return activeItems;
         },
+        set activeItems(next: readonly T[]) {
+          // As with `selectedItems`, only what the list holds.
+          if (!disposed) {
+            activeItems = next.filter((item) => items.includes(item));
+          }
+        },
         get selectedItems(): readonly T[] {
           return selectedItems;
         },
@@ -412,6 +419,8 @@ export function createFakeQuickInput(): FakeQuickInput {
         _accept(selected?: readonly T[]): void {
           if (selected !== undefined) {
             selectedItems = selected;
+          } else if (!quickPick.canSelectMany && activeItems.length > 0) {
+            selectedItems = activeItems.slice(0, 1);
           }
           accept.fire(undefined);
         },

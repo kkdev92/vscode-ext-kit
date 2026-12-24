@@ -167,6 +167,20 @@ export async function run(): Promise<void> {
   );
   mark('panel:driven');
 
+  // A wizard that the user goes back in. The row that was highlighted and the rows
+  // that were ticked have to be so again in VS Code's picker, where the first row
+  // is highlighted and nothing is ticked unless it takes what it is given.
+  assert.deepEqual(
+    JSON.parse(
+      (await vscode.commands.executeCommand<string>('extKitFixture.wizardReport')) ?? '{}'
+    ),
+    {
+      shown: ['one', 'several', 'last', 'several', 'one', 'several', 'last'],
+      answers: { one: 'b', several: ['b'], last: 'a' },
+    }
+  );
+  mark('wizard:driven');
+
   // The extension's log, opened through the service. The channel is one that the
   // framework created, so what is on screen has to be the lines written to it.
   assert.deepEqual(

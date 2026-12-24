@@ -17,9 +17,11 @@ import {
   defineStorage,
   defineTreeView,
   defineWebviewView,
+  quickpickStep,
   s,
   serviceToken,
   setting,
+  toPickItem,
 } from '../../../dist/index.js';
 import type {
   EditorWatcherEvent,
@@ -77,6 +79,11 @@ const PanelReport = defineCommandContract<readonly [], string>({
 const LogReport = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.logReport',
   title: 'Log Report',
+});
+
+const WizardReport = defineCommandContract<readonly [], string>({
+  id: 'extKitFixture.wizardReport',
+  title: 'Wizard Report',
 });
 
 const WorkspaceReport = defineCommandContract<readonly [WatchedUri], string>(
@@ -507,6 +514,56 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         reported: states.length > 0,
       });
     },
+  });
+
+  // A wizard that goes back, in the pickers of VS Code. What a step is given of
+  // before is set on its picker after the rows, and the answer is what says
+  // whether VS Code took it: a step that is shown again is sent an Enter and
+  // nothing else, so it answers with what was highlighted or ticked by then.
+  module.commands.handle(WizardReport, async ({ ask }) => {
+    const shown: string[] = [];
+    const rowsOf = (step: string) => {
+      shown.push(step);
+      return ['a', 'b', 'c'].map((value) => toPickItem(value, { label: `${step} ${value}` }));
+    };
+    const running = ask
+      .wizard()
+      .step('one', quickpickStep({ items: () => rowsOf('one') }))
+      // A list that comes late, which is given to a picker that is open already.
+      .step(
+        'several',
+        quickpickStep({ canPickMany: true, items: () => Promise.resolve(rowsOf('several')) })
+      )
+      .step('last', quickpickStep({ items: () => rowsOf('last') }))
+      // A step that takes no Enter would wait forever.
+      .run({ title: 'Ext Kit Wizard', signal: AbortSignal.timeout(20_000) });
+
+    const [enter, back, down, tick] = [
+      'acceptSelectedQuickOpenItem',
+      'quickInputBack',
+      'quickOpenSelectNext',
+      'quickPickManyToggle',
+    ];
+    const keys = [
+      [down, enter],
+      // No row of such a list is highlighted at first.
+      [down, down, tick, enter],
+      [back],
+      [back],
+      [enter],
+      [enter],
+      [enter],
+    ];
+    for (const [step, pressed] of keys.entries()) {
+      await within(5000, () => shown.length > step);
+      // VS Code takes what an extension sends in order. This lets the rows be sent.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      for (const key of pressed) {
+        await vscode.commands.executeCommand(`workbench.action.${key}`);
+      }
+    }
+    const result = await running;
+    return JSON.stringify({ shown, answers: result.ok ? result.value : result.error });
   });
 
   // The extension's own log, opened in the Output panel. A channel showing there

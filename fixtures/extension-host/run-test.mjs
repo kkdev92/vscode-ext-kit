@@ -195,6 +195,12 @@ try {
   process.stdout.write(
     'confirmed: a panel opened beside an editor is renamed, moved and closed from its handle\n'
   );
+  if (index('wizard:driven') === -1) {
+    fail('no wizard was ever taken back a step in the pickers of VS Code', markers);
+  }
+  process.stdout.write(
+    'confirmed: a step of a wizard that is shown again has the row and the ticks it was left with\n'
+  );
   if (index('log:opened') === -1) {
     fail("the extension's log was never opened through the LogChannel service", markers);
   }
