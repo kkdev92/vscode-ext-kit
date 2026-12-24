@@ -54,6 +54,13 @@ const rows = section
 const names = (text: string): string[] =>
   [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? '');
 
+/**
+ * What a VS Code after the oldest supported one added. The typings follow the
+ * oldest, so they do not have these yet, and the adapter asks for them with care.
+ * One that the typings have caught up with fails the test until it is taken out.
+ */
+const NEWER_THAN_THE_TYPINGS = ['workspace.isAgentManaged'];
+
 const exported = new Map<string, unknown>(Object.entries(kit));
 
 const MISSING = Symbol('missing');
@@ -245,6 +252,6 @@ describe('the lookup from a vscode call', () => {
     });
 
     expect(dotted.length).toBeGreaterThanOrEqual(30);
-    expect(misspelt).toEqual([]);
+    expect(misspelt).toEqual(NEWER_THAN_THE_TYPINGS);
   });
 });

@@ -3,6 +3,21 @@ import * as vscode from 'vscode';
 import type { WorkspaceCapability } from '../../foundation/platform/ports.js';
 
 /**
+ * Whether this is the Agents window, from every VS Code that is supported.
+ *
+ * The property is API since 1.150, so the types of the oldest version do not
+ * have it. In 1.149 it was a proposal under the same name, and reading it throws
+ * for an extension that did not ask for that proposal.
+ */
+function isAgentManaged(): boolean {
+  try {
+    return (vscode.workspace as { readonly isAgentManaged?: boolean }).isAgentManaged === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The workspace folders and trust, straight from `vscode.workspace`.
  *
  * Nothing is converted. A `vscode.WorkspaceFolder` already has the port's
@@ -25,5 +40,6 @@ export function createVSCodeWorkspaceCapability(): WorkspaceCapability {
       vscode.workspace.onDidGrantWorkspaceTrust(() => {
         listener();
       }),
+    isAgentManaged,
   };
 }

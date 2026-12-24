@@ -66,6 +66,8 @@ export async function run(): Promise<void> {
     withoutName: vscode.workspace.asRelativePath(inside, false),
     folderItself: vscode.workspace.asRelativePath(firstFolder.uri),
     trusted: vscode.workspace.isTrusted,
+    // An editor window, in every version: the oldest has no such property.
+    agentManaged: false,
   });
   check(answered === expected, `Workspace answered ${answered}, VS Code ${expected}`);
   console.log(`EXT_KIT_WEB_WORKSPACE ${answered}`);

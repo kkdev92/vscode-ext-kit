@@ -10,8 +10,8 @@ import { serviceToken } from '../../foundation/services/token.js';
 import type { ServiceToken } from '../../foundation/services/token.js';
 
 /**
- * The open workspace folders, where a resource sits among them, and whether
- * the workspace is trusted.
+ * The open workspace folders, where a resource sits among them, whether the
+ * workspace is trusted, and whether it is the one of the Agents window.
  *
  * Which folder a resource is in, and how its path is written relative to it,
  * are VS Code's answers: with folders nested the innermost wins, letter case is
@@ -102,6 +102,29 @@ export interface WorkspaceService {
    * ```
    */
   onDidGrantTrust(listener: () => void): PlatformRegistration;
+  /**
+   * Whether the extension runs in VS Code's Agents window, read when called.
+   *
+   * The folders there are those of the agent session the user is looking at,
+   * and change when they turn to another. A session can span projects, so a
+   * resource outside the folders can still be part of the work. The window has
+   * no status bar and no views of extensions: a declared one is created without
+   * an error, and the user never sees it.
+   *
+   * VS Code says it from 1.150 on. Before that the answer is `false` in every
+   * window. An extension that has code runs there only when its `package.json`
+   * declares `capabilities.agentsWindow`, or the user turned it on.
+   *
+   * @example
+   * ```ts
+   * status.update(text);
+   * if (workspace.isAgentManaged()) {
+   *   // No status bar to read it from.
+   *   context.notify.info(text, { wait: false });
+   * }
+   * ```
+   */
+  isAgentManaged(): boolean;
 }
 
 /**
@@ -142,6 +165,8 @@ export function createWorkspaceService(
     isTrusted: () => capability.isTrusted(),
 
     onDidGrantTrust: (listener) => subscriptions.track(() => capability.onDidGrantTrust(listener)),
+
+    isAgentManaged: () => capability.isAgentManaged(),
 
     dispose: () => {
       subscriptions.dispose();

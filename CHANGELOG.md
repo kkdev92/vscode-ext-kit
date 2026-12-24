@@ -33,6 +33,14 @@ case.
   that is never read. It exits 1 with the list, so CI can run it, and it needs neither
   a build nor another package. `--write` writes `bundle.l10n.json`, which translators
   start from, with the messages of `context.l10n.t` too.
+- `Workspace.isAgentManaged()` says whether the extension runs in VS Code's Agents
+  window, which has no status bar and no views of extensions, and whose folders are
+  those of the agent session the user is looking at. It is `false` in a VS Code
+  before 1.150, which does not say, and reading `vscode.workspace.isAgentManaged`
+  itself throws in 1.149. The guide has what an extension declares to run there.
+  `WorkspaceService` gains the member, so an object written by hand to stand in for
+  it has to supply it. `createFakeWorkspace` takes `agentManaged`, and
+  `host.workspace._setAgentManaged(true)` arranges it in a test host.
 - The README and the guide name the menus where VS Code shows nothing when a command
   fails: the context menus of the Explorer and of an editor.
 
