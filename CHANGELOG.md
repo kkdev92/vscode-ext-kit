@@ -23,6 +23,9 @@ case.
   `workspace.textDocuments`. An application that was started on the mock failed with
   a `TypeError` when it listened for a change of the folders or asked for the open
   documents.
+- `assertManifestMatches`, `diffManifest` and `vscode-ext-kit manifest` no longer ask
+  for a `minimum` or `maximum` beside an `enum` whose values are all within it. The
+  Settings editor offers those values and nothing else.
 
 ## [7.9.0] - 2026-12-24
 
