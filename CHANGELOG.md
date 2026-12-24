@@ -17,6 +17,20 @@ case.
 
 ## [Unreleased]
 
+## [7.10.0] - 2026-12-25
+
+**A wizard that is as the user left it when they go back, a rule for a command that
+is called again while it runs, questions that close with the operation that asked
+them, and pages of a webview whose requests are operations and can be checked.** The
+VS Code and Node.js requirements are unchanged. No export is removed or renamed and
+no signature is narrowed, but some of the changes can make what passed fail. A test
+that goes back in a wizard, or that accepts a fake picker in which it selected
+nothing, can get another answer than before. `OperationKind` gains
+`webview-request`, so an exhaustive `switch` over it needs the case. The log has an
+error when a request of a page fails. A double in the place of `QuickInput` is
+handed a `signal` with every call of `context.ask`, and an object written by hand to
+stand in for `QuickInputService` may need its return types to follow.
+
 ### Added
 
 - `defineWebviewProtocol` puts a check on what the page of a webview sends: the `params`
@@ -2238,7 +2252,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.9.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.10.0...HEAD
+[7.10.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.9.0...v7.10.0
 [7.9.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.8.0...v7.9.0
 [7.8.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.7.0...v7.8.0
 [7.7.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.6.0...v7.7.0
