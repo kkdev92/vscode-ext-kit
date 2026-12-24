@@ -580,6 +580,11 @@ export interface WorkspaceCapability {
   isTrusted(): boolean;
   /** Fires when the user grants the workspace trust. */
   onDidGrantTrust(listener: () => void): PlatformRegistration;
+  /**
+   * Whether VS Code manages the workspace for agent sessions, as it does in the
+   * Agents window. `false` as well when this VS Code does not say.
+   */
+  isAgentManaged(): boolean;
 }
 
 /**

@@ -40,12 +40,20 @@ export interface FakeWorkspace extends WorkspaceCapability {
    * environment's, and stays as it was.
    */
   _grantTrust(): void;
+  /**
+   * Says whether the window is the Agents window. In VS Code a window is that or
+   * an editor window for as long as it is open, and nothing announces a change,
+   * so a test arranges it before the feature asks.
+   */
+  _setAgentManaged(managed: boolean): void;
 }
 
 /** How a fake workspace starts. */
 export interface FakeWorkspaceOptions {
   /** Whether it starts trusted. Defaults to `true`; `_grantTrust` trusts it later. */
   readonly trusted?: boolean;
+  /** Whether the window is the Agents window. Defaults to `false`, an editor window. */
+  readonly agentManaged?: boolean;
 }
 
 /** A path without its trailing separators, except the root itself. */
@@ -96,6 +104,7 @@ export function createFakeWorkspace(
 ): FakeWorkspace {
   let current = toFolders(folders);
   let trusted = options.trusted ?? true;
+  let agentManaged = options.agentManaged ?? false;
   const listeners = new Set<{ readonly listener: () => void }>();
   const trustListeners = new Set<{ readonly listener: () => void }>();
 
@@ -149,6 +158,8 @@ export function createFakeWorkspace(
 
     isTrusted: () => trusted,
 
+    isAgentManaged: () => agentManaged,
+
     onDidGrantTrust(listener: () => void): PlatformRegistration {
       const entry = { listener };
       trustListeners.add(entry);
@@ -174,6 +185,10 @@ export function createFakeWorkspace(
       for (const entry of [...trustListeners]) {
         entry.listener();
       }
+    },
+
+    _setAgentManaged(managed: boolean): void {
+      agentManaged = managed;
     },
   };
 }

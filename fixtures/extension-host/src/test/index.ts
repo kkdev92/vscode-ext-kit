@@ -195,6 +195,8 @@ export async function run(): Promise<void> {
     withoutName: vscode.workspace.asRelativePath(inside, false),
     folderItself: vscode.workspace.asRelativePath(firstFolder.uri),
     trusted: vscode.workspace.isTrusted,
+    // An editor window, in every version: the oldest has no such property.
+    agentManaged: false,
   });
   // The parts of a resource, which is what a keybinding can have as its `args`.
   await assert.rejects(

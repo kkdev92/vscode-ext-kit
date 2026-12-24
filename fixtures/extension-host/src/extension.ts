@@ -605,6 +605,7 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         withoutName: workspace.relativePath(uri, false),
         folderItself: first === undefined ? null : workspace.relativePath(first.uri),
         trusted: workspace.isTrusted(),
+        agentManaged: workspace.isAgentManaged(),
       });
     },
   });

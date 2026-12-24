@@ -120,6 +120,16 @@ describe('createFakeWorkspace', () => {
     expect(createFakeWorkspace(['/repo'], { trusted: false }).isTrusted()).toBe(false);
   });
 
+  it('is an editor window unless it was opened as the Agents window', () => {
+    const workspace = createFakeWorkspace();
+    const opened = createFakeWorkspace(['/repo'], { agentManaged: true });
+
+    expect(workspace.isAgentManaged()).toBe(false);
+    expect(opened.isAgentManaged()).toBe(true);
+    // The one fact says nothing about the other.
+    expect(opened.isTrusted()).toBe(true);
+  });
+
   it('grants trust once, telling each subscription still open', () => {
     const workspace = createFakeWorkspace(['/repo'], { trusted: false });
     const calls: string[] = [];
@@ -269,6 +279,27 @@ describe('the Workspace service in an application', () => {
     return undefined;
   });
   const gatedPlan = compileApplication({ name: 'gated', modules: [gated] });
+
+  it('says that the window is the Agents window when the test arranged one', async () => {
+    const Managed = defineCommandContract<readonly [], boolean>({ id: 'sample.managed' });
+    const asking = defineModule('asking', (builder): undefined => {
+      builder.commands.handle(Managed, {
+        inject: { workspace: Workspace },
+        execute: (_context, _args, { workspace }) => workspace.isAgentManaged(),
+      });
+      return undefined;
+    });
+    const host = createTestHost({
+      plan: compileApplication({ name: 'asking', modules: [asking] }),
+    });
+    await host.start();
+
+    await expect(host.application.commands.execute(Managed)).resolves.toBe(false);
+    host.workspace._setAgentManaged(true);
+    await expect(host.application.commands.execute(Managed)).resolves.toBe(true);
+
+    await host.stop();
+  });
 
   it('starts trusted when the environment is, which is the default', async () => {
     const host = createTestHost({ plan: gatedPlan });

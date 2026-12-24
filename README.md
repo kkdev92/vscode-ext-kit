@@ -278,7 +278,7 @@ from a `vscode` call instead, the guide has
 | `Secrets`                   | secrets the _user_ names: `get` `set` `delete` `keys`                     |
 | `StatusBar`                 | `flash` — a short-lived message with no item of its own                   |
 | `FileWatchers`              | `watch`, for a glob known only at runtime                                 |
-| `Workspace`                 | the open folders, a resource's folder and Explorer path, and trust        |
+| `Workspace`                 | the open folders, a resource's folder and path, trust, the Agents window  |
 | `Clipboard`                 | `readText` `writeText` — the system clipboard, as text                    |
 | `Operations`                | `run`, for work that did not start in a handler                           |
 | `Log`                       | a logger for a service, which has no operation to borrow one from         |
@@ -511,6 +511,7 @@ remembered.
 - **`Symbol.dispose` or `AbortSignal` is not defined in the types**: add `@types/node`, with `"node"` in `types` — see [Project Setup](#project-setup) for the way without it
 - **An error at import time, before anything ran**: that is preflight, and it is working; the message names the duplicate id, the missing service or the cycle, and `problems` on the error carries each one as a code a script can act on
 - **A command is greyed out in the Command Palette**: that is `enablement` / `commandPalette` `when` in your `package.json`, not something this package controls
+- **The extension does nothing in the Agents window**: VS Code starts an extension that has code there only when its `package.json` declares it — see [The Agents window](docs/guide.md#the-agents-window) in the guide
 - **A text editor command's result is `undefined`**: VS Code runs those handlers fire-and-forget and discards what they return; use `module.commands.handle` with `Editors.active` when the caller needs the result
 - **`Cannot find package 'vscode'` in tests**: merge `vscodeExtKitVitestConfig` into your Vitest configuration — see [Testing](docs/guide.md#testing) in the guide. Mocking `vscode` in the test file does not reach this package
 

@@ -135,6 +135,7 @@ See [Text editor commands](#text-editor-commands), [Documents](#documents) and
 | `workspace.asRelativePath`                                  | `Workspace.relativePath`                                                                                |
 | `workspace.onDidChangeWorkspaceFolders`                     | `Workspace.onDidChangeFolders`                                                                          |
 | `workspace.isTrusted`, `workspace.onDidGrantWorkspaceTrust` | `Workspace.isTrusted`, `Workspace.onDidGrantTrust`                                                      |
+| `workspace.isAgentManaged`                                  | `Workspace.isAgentManaged`                                                                              |
 | `workspace.createFileSystemWatcher`                         | `module.fileWatchers.add` for a glob written in the code, `FileWatchers.watch` for one known at runtime |
 
 See [Settings](#settings), [Workspace folders](#workspace-folders) and
@@ -817,6 +818,67 @@ withdrawn, and the service is the same. In a test, start the host restricted
 with `createTestHost({ plan, environment: { isTrusted: false } })` and call
 `host.workspace._grantTrust()`; a unit test of a feature that takes the service
 passes `createFakeWorkspace(['/repo'], { trusted: false })`.
+
+### The Agents window
+
+VS Code has a window of its own for agent sessions, which `code --agents` opens.
+An extension that has code does not start there by itself: it does once its
+`package.json` says that it works in that window, or when the user turns it on.
+
+```json
+"capabilities": {
+  "agentsWindow": { "supported": true }
+}
+```
+
+Try the extension there before declaring it, because two things differ. The
+window has no status bar, no views of extensions and no debugger. Declaring a
+status bar item or a view is no error there: it is created, and the user never
+sees it. Commands, notifications, pickers, editors and webview panels are all
+there, so what a status bar item says can be said by one of those.
+`Workspace.isAgentManaged()` tells which window it is.
+
+<!-- sample: docs/samples/agents-window.ts -->
+
+```ts
+import {
+  Workspace,
+  defineCommandContract,
+  defineModule,
+  defineStatusBarItem,
+} from '@kkdev92/vscode-ext-kit';
+
+const LastBuild = defineStatusBarItem({ id: 'sample.lastBuild', text: '$(tools) Not built' });
+
+export const Build = defineCommandContract({ id: 'sample.build', title: 'Build' });
+
+export const buildModule = defineModule('build', (module) => {
+  module.statusBar.add(LastBuild);
+
+  module.commands.handle(Build, {
+    inject: { workspace: Workspace, lastBuild: LastBuild.token },
+    execute: (context, _args, { workspace, lastBuild }) => {
+      const result = context.l10n.t('Built in {0} seconds', 4);
+      lastBuild.update(`$(tools) ${result}`);
+      // The Agents window has no status bar to read it from.
+      if (workspace.isAgentManaged()) {
+        context.notify.info(result, { wait: false });
+      }
+    },
+  });
+});
+```
+
+The other thing is what a folder means. The folders are those of the session the
+user is looking at. They change when the user turns to another one, which fires
+`onDidChangeFolders`, and a session can span projects, so a file outside them
+can still be part of the work. Every session is in the same workspace, whatever
+its folders are, so they share what is stored with `scope: 'workspace'`. A value
+that belongs to one project has to name the project it belongs to.
+
+VS Code says which window it is from 1.150 on, so in an older one the answer is
+`false` everywhere. In a test, `host.workspace._setAgentManaged(true)` arranges
+it, and a unit test passes `createFakeWorkspace(['/repo'], { agentManaged: true })`.
 
 ## Clipboard
 
