@@ -15,6 +15,7 @@
  * What it is not: a way to reach into the application. Nothing here can be
  * called, resolved or mutated, and the projection is deliberately one-way.
  */
+import type { WhileRunning } from '../commands/overlap.js';
 import { defineOwn } from '../internal/record.js';
 import type { ApplicationPlan } from './plan.js';
 import { FRAMEWORK_SERVICES } from './plan.js';
@@ -60,6 +61,8 @@ export interface CommandDescription {
   readonly textEditor: boolean;
   /** Whether the contract carries a runtime argument validator. */
   readonly validated: boolean;
+  /** What a call does while an earlier one runs. `undefined`: they run side by side. */
+  readonly whileRunning: WhileRunning | undefined;
   readonly dependencies: Readonly<Record<string, string>>;
   readonly moduleId: string;
 }
@@ -329,14 +332,23 @@ export function describePlan(plan: ApplicationPlan): ApplicationPlanDescription 
     frameworkServices: FRAMEWORK_SERVICES.map((token) => token.id),
 
     commands: [
-      ...plan.commands.map((command) => ({ command, textEditor: false })),
-      ...plan.textEditorCommands.map((command) => ({ command, textEditor: true })),
-    ].map(({ command, textEditor }) => ({
+      ...plan.commands.map((command) => ({
+        command,
+        textEditor: false,
+        whileRunning: command.whileRunning,
+      })),
+      ...plan.textEditorCommands.map((command) => ({
+        command,
+        textEditor: true,
+        whileRunning: undefined,
+      })),
+    ].map(({ command, textEditor, whileRunning }) => ({
       id: command.contract.descriptor.id,
       title: command.contract.descriptor.title,
       category: command.contract.descriptor.category,
       textEditor,
       validated: command.contract.args !== undefined,
+      whileRunning,
       dependencies: dependencyIds(command.dependencies),
       moduleId: command.moduleId,
     })),

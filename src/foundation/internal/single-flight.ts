@@ -2,17 +2,17 @@
  * Publish the shared promise before invoking any hook. Starting the hook
  * synchronously matters: stop must close ingress before returning.
  */
-export function onceAsync(
-  work: () => Promise<void>,
-  publish: (pending: Promise<void>) => void
-): Promise<void> {
-  let settle!: (result: Promise<void>) => void;
-  const pending = new Promise<void>((resolve) => {
+export function onceAsync<T>(
+  work: () => Promise<T>,
+  publish: (pending: Promise<T>) => void
+): Promise<T> {
+  let settle!: (result: Promise<T>) => void;
+  const pending = new Promise<T>((resolve) => {
     settle = resolve;
   });
   publish(pending);
   // The async wrapper turns a synchronous throw into the shared rejection.
-  const invoke = async (): Promise<void> => work();
+  const invoke = async (): Promise<T> => work();
   settle(invoke());
   return pending;
 }

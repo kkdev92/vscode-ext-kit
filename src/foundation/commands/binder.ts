@@ -12,6 +12,8 @@ import { resolveInjected } from '../services/container.js';
 import { describeIssues, toValidator } from './contract.js';
 import type { CommandContract } from './contract.js';
 import type { CommandDefinition, TextEditorCommandDefinition } from './definition.js';
+import { createCallGate } from './overlap.js';
+import type { WhileRunning } from './overlap.js';
 
 /**
  * Dependencies required to bind compiled command definitions for one Module.
@@ -80,7 +82,7 @@ export interface BindCommandsOptions {
  */
 export function bindCommands(options: BindCommandsOptions): void {
   for (const definition of options.commands) {
-    const start = commandStarter(options, definition.contract);
+    const start = commandStarter(options, definition.contract, definition.whileRunning);
     options.registrations.own(
       options.capability.register(
         definition.contract.descriptor.id,
@@ -121,17 +123,25 @@ export function bindCommands(options: BindCommandsOptions): void {
  *
  * The validation happens before the Operation starts, on the caller's
  * synchronous path, so invalid arguments are a thrown `ValidationError` and
- * never an Operation that was started only to fail.
+ * never an Operation that was started only to fail. Nor do they touch a run that
+ * is in progress, whatever `whileRunning` says.
  */
 function commandStarter(
   options: BindCommandsOptions,
-  contract: CommandContract<readonly unknown[], unknown>
+  contract: CommandContract<readonly unknown[], unknown>,
+  whileRunning?: WhileRunning
 ): (
   rawArgs: readonly unknown[],
   run: (context: OperationContext, args: readonly unknown[]) => unknown
 ) => Promise<unknown> {
   const id = contract.descriptor.id;
   const validator = contract.args === undefined ? undefined : toValidator(contract.args);
+  const gate = createCallGate(whileRunning, {
+    applicationSignal: options.applicationSignal,
+    onOverlap: () => {
+      options.logger.debug('command called while it runs', { commandId: id, whileRunning });
+    },
+  });
 
   return (rawArgs, run) => {
     let args: readonly unknown[] = rawArgs;
@@ -150,19 +160,22 @@ function commandStarter(
       args = outcome.value;
     }
 
-    return runOperation(
-      {
-        kind: OperationKind.Command,
-        name: id,
-        applicationSignal: options.applicationSignal,
-        parentResources: options.resources,
-        logger: options.logger,
-        services: options.services,
-        ...(options.progress === undefined ? {} : { progress: options.progress }),
-        ...(options.onDiagnostic === undefined ? {} : { onDiagnostic: options.onDiagnostic }),
-        ...(options.standard === undefined ? {} : { standard: options.standard }),
-      },
-      (context) => run(context, args)
+    return gate((callerSignal) =>
+      runOperation(
+        {
+          kind: OperationKind.Command,
+          name: id,
+          applicationSignal: options.applicationSignal,
+          parentResources: options.resources,
+          logger: options.logger,
+          services: options.services,
+          callerSignal,
+          ...(options.progress === undefined ? {} : { progress: options.progress }),
+          ...(options.onDiagnostic === undefined ? {} : { onDiagnostic: options.onDiagnostic }),
+          ...(options.standard === undefined ? {} : { standard: options.standard }),
+        },
+        (context) => run(context, args)
+      )
     );
   };
 }

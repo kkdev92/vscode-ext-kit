@@ -19,6 +19,11 @@ case.
 
 ### Added
 
+- `whileRunning` in the registration of a command says what a call does that comes while
+  an earlier one runs, as when a key is pressed twice. `'join'` gives it the result of
+  the run there is, `'restart'` cancels that run and starts again, and `'queue'` lets it
+  wait. Left out, the two run side by side as before. The registration object needs no
+  `inject` any more, and `describePlan` lists the rule with the command.
 - `inputStep` takes a `valueSelection`, as `text` does: the part of the text that is
   selected when the box opens. With `(name) => [name.length, name.length]` typing goes
   on after a default instead of replacing it.

@@ -1,6 +1,7 @@
 import type { OperationContext } from '../operations/context.js';
 import type { ServiceMap } from '../services/token.js';
 import type { CommandContract } from './contract.js';
+import type { WhileRunning } from './overlap.js';
 
 /**
  * A registered command handler, normalised so the binder does not care whether
@@ -11,6 +12,8 @@ export interface CommandDefinition {
   readonly contract: CommandContract<readonly unknown[], unknown>;
   /** Declared dependencies, resolved per invocation. */
   readonly dependencies: ServiceMap;
+  /** What a call does while an earlier one runs. Absent, they run side by side. */
+  readonly whileRunning?: WhileRunning;
   /** Normalised handler. */
   readonly execute: (
     context: OperationContext,
