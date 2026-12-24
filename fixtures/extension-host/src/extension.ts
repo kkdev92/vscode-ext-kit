@@ -71,6 +71,11 @@ const TasksReport = defineCommandContract<readonly [], string>({
   title: 'Tasks Report',
 });
 
+const MessageReport = defineCommandContract<readonly [], string>({
+  id: 'extKitFixture.messageReport',
+  title: 'Message Report',
+});
+
 const PanelReport = defineCommandContract<readonly [], string>({
   id: 'extKitFixture.panelReport',
   title: 'Panel Report',
@@ -462,6 +467,35 @@ const fixtureModule = defineModule('fixture', (module): undefined => {
         subscription.dispose();
         await contribute(false);
       }
+    },
+  });
+
+  // What becomes of a message to a page that has not loaded yet. An extension that
+  // gives a panel its HTML and says right after what to show there relies on VS Code
+  // to keep it until the page listens. The page here sends back what reaches it.
+  module.commands.handle(MessageReport, {
+    inject: { webviews: Webviews },
+    execute: async (_context, _args, { webviews }) => {
+      const panel = webviews.openPanel({
+        viewType: 'extKitFixture.messages',
+        title: 'Ext Kit Messages',
+        enableScripts: true,
+        preserveFocus: true,
+      });
+      const heard: unknown[] = [];
+      panel.onMessage((message) => heard.push(message));
+      panel.setHtml(
+        `<!doctype html><html lang="en"><body><script>
+          const vscode = acquireVsCodeApi();
+          addEventListener('message', ({ data }) => vscode.postMessage(data.payload));
+        </script></body></html>`
+      );
+      for (const payload of ['first', 'second', 'third']) {
+        panel.rpc.emit('show', payload);
+      }
+      await within(5000, () => heard.length === 3);
+      panel.dispose();
+      return JSON.stringify(heard);
     },
   });
 

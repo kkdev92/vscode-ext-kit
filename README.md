@@ -54,7 +54,7 @@ Before reporting a problem or working on this project, read the [project guide](
 - **Declare, Then Run**: Commands, services, settings, storage, secrets, watchers and views are data; compiling them produces an immutable plan — `describePlan` hands you that plan as JSON, to diff in a review or feed to a tool
 - **Preflight Before VS Code**: Duplicate ids, a missing service, a dependency cycle, a captive dependency — all rejected at import time, before a single API call
 - **One Cleanup Owner**: `deactivate` is the only teardown path; `context.subscriptions` gets one synchronous failsafe and nothing else
-- **Every Unit of Work Is an Operation**: A command invocation or a watcher batch arrives with an id, a logger, a combined `AbortSignal`, a progress session and a resource scope
+- **Every Unit of Work Is an Operation**: A command invocation, a watcher batch or a request from a webview's page arrives with an id, a logger, a combined `AbortSignal`, a progress session and a resource scope
 - **A vscode-free Core**: Your real plan runs on fakes in a unit test, and the same code runs in the web extension host
 - **Typed End to End**: Command arguments, settings, stored values and webview messages all carry their types to the call site
 - **Zero Runtime Dependencies**: No Node built-ins, no polyfills, native ESM
@@ -440,9 +440,10 @@ At activation, runtime preflight also checks where modules execute. A
 worker cannot load it, even on desktop. Custom environments can set
 `HostEnvironment.runtime` to `node` or `webworker` independently of `uiKind`.
 
-**Every unit of work is an operation.** A command invocation, a watcher batch:
-each gets an id, a logger, a combined `AbortSignal`, a progress session and a
-resource scope that is disposed when the work settles.
+**Every unit of work is an operation.** A command invocation, a watcher batch, a
+request from a webview's page: each gets an id, a logger, a combined
+`AbortSignal`, a progress session and a resource scope that is disposed when the
+work settles.
 
 **Ownership is explicit.** The host owns registrations and declared UI; the
 container owns singletons and disposes them in reverse creation order; an

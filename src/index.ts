@@ -269,6 +269,7 @@ export { Webviews } from './capabilities/views/webview/host.js';
 export type {
   ManagedWebview,
   ManagedWebviewPanel,
+  ManagedWebviewRpc,
   WebviewService,
 } from './capabilities/views/webview/host.js';
 

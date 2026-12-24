@@ -47,6 +47,7 @@ import { OperationKind } from '../operations/context.js';
 import { runOperation } from '../operations/executor.js';
 import type { StandardServices } from '../operations/executor.js';
 import { Operations, createOperationsService } from '../operations/service.js';
+import type { OperationsService } from '../operations/service.js';
 import { createLogger, createNoopLogger } from '../logging/logger.js';
 import { Log } from '../logging/token.js';
 import type { LogSink, Logger } from '../logging/logger.js';
@@ -692,7 +693,11 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         Webviews,
         'The Webviews service',
         'webviews',
-        createWebviewService
+        (capability) =>
+          createWebviewService(
+            capability,
+            operationsOf(OperationKind.WebviewRequest, rootLogger, resources)
+          )
       );
 
       // The change subscription it holds is released with everything else.
@@ -758,6 +763,27 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         status: StatusBar,
       };
 
+      /**
+       * Starts operations of one kind. `activeContainer` is only read when
+       * something resolves a service or a page asks for something, which cannot
+       * happen before the container exists.
+       */
+      const operationsOf = (
+        kind: OperationKind,
+        logger: Logger,
+        parentResources: ResourceScope
+      ): OperationsService =>
+        createOperationsService({
+          kind,
+          applicationSignal: signal,
+          parentResources,
+          logger,
+          services: activeContainer,
+          progress: options.capabilities.progress,
+          onDiagnostic: emitOperationDiagnostic,
+          standard: standardServices,
+        });
+
       const commandsDescriptor: ServiceDescriptor = {
         token: Commands,
         lifetime: ServiceLifetime.Singleton,
@@ -814,18 +840,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         token: Operations,
         lifetime: ServiceLifetime.Singleton,
         dependencies: {},
-        // `activeContainer` is only read when something resolves this service,
-        // which cannot happen before the container exists.
-        create: () =>
-          createOperationsService({
-            applicationSignal: signal,
-            parentResources: resources,
-            logger: rootLogger,
-            services: activeContainer,
-            progress: options.capabilities.progress,
-            onDiagnostic: emitOperationDiagnostic,
-            standard: standardServices,
-          }),
+        create: () => operationsOf(OperationKind.Task, rootLogger, resources),
         moduleId: 'framework.operations',
       };
 
@@ -988,6 +1003,13 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             }
           }
 
+          // What the pages of this module's webviews ask for.
+          const requests = operationsOf(
+            OperationKind.WebviewRequest,
+            rootLogger.withFields({ moduleId: module.id }),
+            moduleResources
+          );
+
           for (const view of module.webviewViews) {
             const capability = options.capabilities.webviews;
             if (capability === undefined) {
@@ -1010,7 +1032,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // back. So this covers the paths that retire the pane rather than a
             // leak you can watch accumulate, and the fixture reports which of
             // the two a given version does.
-            const surfaces = trackWebviewSurfaces(capability);
+            const surfaces = trackWebviewSurfaces(capability, view.id, requests);
             const controller = webviewViewControllers.get(view.id);
             const native = capability.registerViewProvider(
               view.id,
@@ -1051,7 +1073,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
             // is: closed when the user closes the tab, and closed with the
             // module for a panel still open then. The panel itself belongs to
             // the platform, which brought it back, and is left open.
-            const surfaces = trackWebviewSurfaces(capability);
+            const surfaces = trackWebviewSurfaces(capability, serializer.viewType, requests);
             moduleRegistrations.own(
               capability.registerPanelSerializer(
                 serializer.viewType,

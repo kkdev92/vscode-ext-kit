@@ -62,6 +62,9 @@ What it settles, and nothing else can:
   view has not shown yet needs the row's parent, and fails without it. Going to a
   row selects it, and a view that was hidden opens again without a row being
   named.
+- **What becomes of a message to a page that has not loaded yet.** Those sent
+  right after the HTML are kept, and reach the page in order once it listens. An
+  extension can fill in a page without waiting for a word of it.
 - **Where a panel is, and when VS Code knows.** A panel opened beside an editor
   has no column at first. A title given later is the one on the tab. Once the
   panel is closed, bringing it back is what fails.

@@ -17,6 +17,8 @@ export const OperationKind = {
   Command: 'command',
   FileWatcher: 'file-watcher',
   EditorWatcher: 'editor-watcher',
+  /** What the page of a managed webview asked for. */
+  WebviewRequest: 'webview-request',
   /** Work the application started itself, through the `Operations` service. */
   Task: 'task',
 } as const;

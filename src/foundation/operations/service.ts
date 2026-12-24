@@ -24,24 +24,28 @@ export interface RunTaskOptions {
 /**
  * Starts Operation-scoped framework work from somewhere that is not a command.
  *
- * A command handler is handed an {@link OperationContext} — cancellation, a
- * scoped logger, a resource scope, `progress`. Plenty of real work starts
- * elsewhere: a webview asks the host to do something over RPC, a tree view
- * refreshes, an editor event fires. This is how that work gets the same
- * context, rather than each caller improvising a signal and a progress call.
+ * The handlers of a command, of a watcher and of what a page asks for are
+ * handed an {@link OperationContext}: cancellation, a scoped logger, a resource
+ * scope, `progress`. Plenty of real work starts elsewhere: a tree view
+ * refreshes, a timer is up, something the extension listens to has changed.
+ * This is how that work gets the same context, rather than each caller
+ * improvising a signal and a progress call.
  *
  * It is not a second way to show progress. `context.progress` remains the only
  * one; this is how you come by a `context` outside a handler.
  *
  * @example
  * ```ts
- * panel.rpc.onRequest('reindex', () =>
- *   operations.run('reindex', (context) =>
- *     context.progress.run({ title: 'Reindexing', cancellable: true }, (_report, signal) =>
- *       index.rebuild(signal)
+ * repository.onDidChange(() => {
+ *   operations
+ *     .run('reindex', (context) =>
+ *       context.progress.run({ title: 'Reindexing', location: 'window' }, (_report, signal) =>
+ *         index.rebuild(signal)
+ *       )
  *     )
- *   )
- * );
+ *     // Nobody waits for it here, and a failure is in the log.
+ *     .catch(() => undefined);
+ * });
  * ```
  */
 export interface OperationsService {
@@ -73,6 +77,8 @@ export const Operations: ServiceToken<OperationsService> =
 
 /** What {@link createOperationsService} needs from the host to run an operation. */
 export interface OperationsServiceOptions {
+  /** What the operations are, for diagnostics and log fields. */
+  readonly kind?: OperationKind | undefined;
   /** Aborts when the application begins stopping. */
   readonly applicationSignal: AbortSignal;
   /** Scope each operation's own scope is derived from. */
@@ -111,7 +117,7 @@ export function createOperationsService(options: OperationsServiceOptions): Oper
       }
       return runOperation<T>(
         {
-          kind: OperationKind.Task,
+          kind: options.kind ?? OperationKind.Task,
           name,
           applicationSignal: options.applicationSignal,
           parentResources: options.parentResources,

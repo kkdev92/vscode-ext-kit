@@ -35,11 +35,54 @@ import {
   CancellationReason,
   OperationCancelledError,
 } from '../../../foundation/operations/cancellation.js';
+import type { OperationContext } from '../../../foundation/operations/context.js';
+import type { OperationsService } from '../../../foundation/operations/service.js';
 import { serviceToken } from '../../../foundation/services/token.js';
 import type { ServiceToken } from '../../../foundation/services/token.js';
 import { escapeHtml } from './html.js';
 import { createWebviewRpc } from './rpc.js';
 import type { WebviewRpc, WebviewRpcSchema } from './rpc.js';
+
+/**
+ * The messages of a {@link ManagedWebview}: a {@link WebviewRpc} that belongs to
+ * the application, so what its page asks for runs as an operation.
+ */
+export interface ManagedWebviewRpc<
+  S extends WebviewRpcSchema = WebviewRpcSchema,
+> extends WebviewRpc<S> {
+  /**
+   * Registers the handler for a request the page may send. Each request is an
+   * operation, as the call of a command is, so `context` has a logger, progress,
+   * and what a handler tells and asks the user with. `context.signal` aborts when
+   * the page gives the request up, when the content goes away and when the
+   * application stops.
+   *
+   * What the handler returns is the page's answer. An error it throws is logged,
+   * and the `request` of the page ends with it.
+   *
+   * One handler is stored per method. Registering another replaces it; dispose
+   * the earlier registration first, because either registration's disposer
+   * removes the method entry.
+   *
+   * @example
+   * ```ts
+   * panel.rpc.onRequest('remove', async (name, context) => {
+   *   if (!(await context.notify.confirm(`Remove ${name}?`))) return false;
+   *   await repository.remove(name, context.signal);
+   *   return true;
+   * });
+   * ```
+   */
+  onRequest<K extends keyof NonNullable<S['hostRequests']>>(
+    method: K,
+    handler: (
+      params: NonNullable<S['hostRequests']>[K]['params'],
+      context: OperationContext
+    ) =>
+      | NonNullable<S['hostRequests']>[K]['result']
+      | Promise<NonNullable<S['hostRequests']>[K]['result']>
+  ): { dispose(): void };
+}
 
 /**
  * A webview the framework manages: HTML, a typed RPC channel, and cleanup that
@@ -98,7 +141,7 @@ export interface ManagedWebview<S extends WebviewRpcSchema = WebviewRpcSchema> {
    * Typed request/response and events over the raw message channel. Types do
    * not perform runtime payload validation at the webview boundary.
    */
-  readonly rpc: WebviewRpc<S>;
+  readonly rpc: ManagedWebviewRpc<S>;
 }
 
 /**
@@ -229,12 +272,25 @@ function renderTemplate(
  * teardown, because a user closing a tab fires the native event without anyone
  * calling `dispose()` — and if the RPC channel is not closed on that path, its
  * pending requests hang forever instead of rejecting.
+ *
+ * @param name - What the operations of its page are named after
  */
 function manage<S extends WebviewRpcSchema>(
   capability: WebviewCapability,
-  surface: WebviewSurface
+  surface: WebviewSurface,
+  name: string,
+  operations: OperationsService
 ): ManagedWebview<S> & { disposeOnce(): void } {
-  const rpc = createWebviewRpc<S>(surface);
+  const channel = createWebviewRpc<S>(surface);
+  const rpc: ManagedWebviewRpc<S> = {
+    ...channel,
+    onRequest: (method, handler) =>
+      channel.onRequest(method, (params, { signal }) =>
+        operations.run(`${name}:${String(method)}`, (context) => handler(params, context), {
+          signal,
+        })
+      ),
+  };
   let disposed = false;
 
   return {
@@ -333,8 +389,15 @@ export interface TrackedWebview<S extends WebviewRpcSchema = WebviewRpcSchema> {
  *
  * One tracker per declaration; the caller hands `disposeAll` to the scope that
  * owns the declaration's registration.
+ *
+ * @param name - What the operations of a page are named after
+ * @param operations - Starts what a page asks for
  */
-export function trackWebviewSurfaces(capability: WebviewCapability): {
+export function trackWebviewSurfaces(
+  capability: WebviewCapability,
+  name: string,
+  operations: OperationsService
+): {
   /** Wraps one surface and closes its channel when the platform retires it. */
   manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
     surface: PlatformOwnedSurface
@@ -348,7 +411,7 @@ export function trackWebviewSurfaces(capability: WebviewCapability): {
     manage<S extends WebviewRpcSchema = WebviewRpcSchema>(
       surface: PlatformOwnedSurface
     ): TrackedWebview<S> {
-      const content = manage<S>(capability, surface);
+      const content = manage<S>(capability, surface, name, operations);
       const ended = new AbortController();
       const end = (reason: CancellationReason): void => {
         live.delete(end);
@@ -378,12 +441,15 @@ export function trackWebviewSurfaces(capability: WebviewCapability): {
  *
  * @example
  * ```ts
- * const webviews = createWebviewService(capability);
+ * const webviews = createWebviewService(capability, operations);
  * const panel = webviews.openPanel({ viewType: 'sample.preview', title: 'Preview' });
  * ```
+ *
+ * @param operations - Starts what the page of a panel asks for
  */
 export function createWebviewService(
-  capability: WebviewCapability
+  capability: WebviewCapability,
+  operations: OperationsService
 ): WebviewService & { dispose(): void } {
   const open = new Set<{ dispose(): void }>();
 
@@ -392,7 +458,7 @@ export function createWebviewService(
       request: WebviewPanelRequest
     ): ManagedWebviewPanel<S> {
       const surface: WebviewPanelSurface = capability.createPanel(request);
-      const core = manage<S>(capability, surface);
+      const core = manage<S>(capability, surface, request.viewType, operations);
       const panel = managedPanel(core, surface);
 
       const tracked = {
