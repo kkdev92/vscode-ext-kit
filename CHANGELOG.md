@@ -17,6 +17,13 @@ case.
 
 ## [Unreleased]
 
+### Fixed
+
+- `createVSCodeMock` has `workspace.onDidChangeWorkspaceFolders` and
+  `workspace.textDocuments`. An application that was started on the mock failed with
+  a `TypeError` when it listened for a change of the folders or asked for the open
+  documents.
+
 ## [7.9.0] - 2026-12-24
 
 **A schema for the file a menu passes, a check of translations, a word on the

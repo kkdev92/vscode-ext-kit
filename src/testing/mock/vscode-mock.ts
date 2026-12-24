@@ -1714,6 +1714,14 @@ function createMockWorkspaceNamespace(framework: MockFrameworkLike) {
     // test can assign `vscode.workspace.workspaceFolders = [...]` directly
     // instead of recomposing the whole `workspace` namespace.
     workspaceFolders: undefined as vscode.WorkspaceFolder[] | undefined,
+    // A spy like `onDidChangeConfiguration` above. Assign `workspaceFolders`
+    // first, then call the listener, and it sees the folders there are now.
+    onDidChangeWorkspaceFolders: fn(
+      (_listener: (event: vscode.WorkspaceFoldersChangeEvent) => void) => ({ dispose: fn() })
+    ),
+    // None is open to begin with. Assign the documents a test has open:
+    // `openTextDocument` below hands one out without adding it here.
+    textDocuments: [] as vscode.TextDocument[],
     // Trusted by default, matching an ordinary local folder. Assign `false` to
     // exercise a restricted workspace.
     isTrusted: true,
