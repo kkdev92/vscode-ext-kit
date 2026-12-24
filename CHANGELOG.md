@@ -35,6 +35,12 @@ case.
   accepts it as it is gets another answer than before.
 - The `_accept()` of a fake picker takes the highlighted row where one can be picked,
   as Enter does. It took none, and the picker stayed open.
+- What a handler asks through `context.ask` closes when its operation is cancelled: the
+  extension stops, or the signal or the time limit of an `Operations.run` ends it. The
+  answer is the one for Escape. The question stayed open unless the call was given
+  `signal: context.signal`, and the handler went on waiting. An injected `QuickInput`
+  still needs the `signal`. A test that puts a double in the place of `QuickInput` finds
+  a `signal` in the options of every call.
 - What is chosen from a list that `toPickSeparator` groups has the type of its rows.
   One separator in the list took the `value` out of it, and a step of a wizard took no
   separator at all. A separator has a type of its own now, `PickSeparator`, which

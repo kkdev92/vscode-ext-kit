@@ -40,7 +40,7 @@ export const branchModule = defineModule('branch', (module) => {
             name.includes(' ') ? 'A branch has no space in its name.' : undefined,
         })
       )
-      .run({ title: 'New Branch', signal: context.signal });
+      .run({ title: 'New Branch' });
 
     // Escape, on whichever step. `answers.error` has the step and what was answered before it.
     if (!answers.ok) {

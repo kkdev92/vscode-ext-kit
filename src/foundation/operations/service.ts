@@ -7,6 +7,7 @@ import type { ServiceToken } from '../services/token.js';
 import { OperationKind } from './context.js';
 import type { OperationContext } from './context.js';
 import { runOperation } from './executor.js';
+import type { StandardServices } from './executor.js';
 import { CancellationReason, OperationCancelledError } from './cancellation.js';
 
 /** Options for {@link OperationsService.run}. */
@@ -86,7 +87,7 @@ export interface OperationsServiceOptions {
   readonly onDiagnostic?:
     ((event: string, details: Readonly<Record<string, unknown>>) => void) | undefined;
   /** The services every operation's context carries without being asked. */
-  readonly standard?: Readonly<Record<string, ServiceToken<unknown>>> | undefined;
+  readonly standard?: StandardServices | undefined;
 }
 
 /**

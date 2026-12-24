@@ -198,8 +198,9 @@ See [Clipboard](#clipboard),
 `context.notify`, `context.ask`, `context.l10n`, `context.editors`,
 `context.commands` and `context.status` are `Notifications`, `QuickInput`,
 `Localization`, `Editors`, `Commands` and `StatusBar` again, already on a
-handler's context. Code with no context — a provider, a listener, a class of
-your own — reaches the same services through `inject`, as
+handler's context. `context.ask` also takes a question back when the handler is
+cancelled, as [UI](#ui) says. Code with no context — a provider, a listener, a class
+of your own — reaches the same services through `inject`, as
 [a class with no context](#a-class-with-no-context) shows.
 
 What has no row has no model here: language providers, the editors that are
@@ -1327,6 +1328,12 @@ Declared UI (status bar, language status, tree views) is created eagerly at
 activation, so it is visible without anything having to inject it first, and the
 view is disposed before the provider it renders.
 
+The `signal` of that picker is there because `ask` was injected, and an injected
+service belongs to no operation. Without it the picker stays on the screen when the
+command is cancelled, and the command goes on waiting. `context.ask` has the signal by
+itself: what it opened closes when the operation is cancelled, and the answer is
+`undefined`, as after Escape.
+
 `set` changes the parts of a status bar item it is given and leaves the others as
 they are. A part that no longer applies is taken away with `null`:
 `status.set({ text: '$(check) Passed', backgroundColor: null })` ends what
@@ -1479,7 +1486,7 @@ export const branchModule = defineModule('branch', (module) => {
             name.includes(' ') ? 'A branch has no space in its name.' : undefined,
         })
       )
-      .run({ title: 'New Branch', signal: context.signal });
+      .run({ title: 'New Branch' });
 
     // Escape, on whichever step. `answers.error` has the step and what was answered before it.
     if (!answers.ok) {

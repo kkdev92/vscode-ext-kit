@@ -35,11 +35,13 @@ export type OperationKind = (typeof OperationKind)[keyof typeof OperationKind];
  *
  * The standard service properties are shorthand, not a second service graph:
  * `context.notify`, for example, resolves the exact `Notifications` token that
- * an explicit `inject` would. `context.logger` is different by design: it is a
- * child logger enriched with this Operation's fields, whereas resolving `Log`
- * outside an Operation gives the Application logger. Declare token dependencies
- * with `inject` where there is no context to read — a service factory, hosted
- * service or tree-view provider.
+ * an explicit `inject` would. Two are different by design, because they belong to
+ * this Operation. `context.logger` is a child logger enriched with its fields,
+ * whereas resolving `Log` outside an Operation gives the Application logger.
+ * `context.ask` asks through the `QuickInput` service and takes the question back
+ * when the Operation is cancelled. Declare token dependencies with `inject` where
+ * there is no context to read — a service factory, hosted service or tree-view
+ * provider.
  *
  * @example
  * ```ts
@@ -80,7 +82,11 @@ export interface OperationContext {
 
   /** Messages and confirmations. Resolved on first access. */
   readonly notify: NotificationService;
-  /** Quick picks, input boxes and the wizard. Resolved on first access. */
+  /**
+   * Quick picks, input boxes and the wizard. What it opens closes when
+   * {@link signal} aborts, with the answer that Escape gives. Resolved on first
+   * access.
+   */
   readonly ask: QuickInputService;
   /** The display language, and formatting for it. Resolved on first access. */
   readonly l10n: LocalizationService;

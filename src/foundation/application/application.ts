@@ -45,6 +45,7 @@ import {
 } from '../operations/cancellation.js';
 import { OperationKind } from '../operations/context.js';
 import { runOperation } from '../operations/executor.js';
+import type { StandardServices } from '../operations/executor.js';
 import { Operations, createOperationsService } from '../operations/service.js';
 import { createLogger, createNoopLogger } from '../logging/logger.js';
 import { Log } from '../logging/token.js';
@@ -98,7 +99,11 @@ import {
 import { createWebviewViewController } from '../../capabilities/views/webview/view.js';
 import type { WebviewViewController } from '../../capabilities/views/webview/view.js';
 import { Localization, createLocalization } from '../../capabilities/l10n/localization.js';
-import { QuickInput, createQuickInputService } from '../../capabilities/ui/quick-input-service.js';
+import {
+  QuickInput,
+  createQuickInputService,
+  quickInputUntil,
+} from '../../capabilities/ui/quick-input-service.js';
 import { createManagedStatusBarItem } from '../../capabilities/ui/statusbar.js';
 import { Commands, createCommandsService } from '../../capabilities/commands/commands.js';
 import { createManagedFileWatcher } from '../../capabilities/workspace/filewatcher.js';
@@ -741,9 +746,12 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
        * the reader knowing, and `Secrets`, where "this module touches secrets"
        * is worth saying out loud.
        */
-      const standardServices = {
+      const standardServices: StandardServices = {
         notify: Notifications,
-        ask: QuickInput,
+        // Nobody is left to use the answer once the operation is cancelled, so
+        // the question does not stay on the screen.
+        ask: (services, operationSignal) =>
+          quickInputUntil(services.get(QuickInput), operationSignal),
         l10n: Localization,
         editors: Editors,
         commands: Commands,

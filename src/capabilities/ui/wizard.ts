@@ -29,6 +29,7 @@ import type {
 import type { PickItem, PickSeparator } from './quick-input.js';
 import {
   acceptValidatedInput,
+  eitherSignal,
   onPickAccepted,
   openQuickSession,
   showPickItems,
@@ -468,7 +469,10 @@ export interface WizardRunOptions {
    * created without a default (the root `wizard()` export binds VS Code).
    */
   readonly ui?: QuickInputCapability;
-  /** Aborting cancels the wizard: the open step hides and `run` resolves cancelled. */
+  /**
+   * Aborting cancels the wizard: the open step hides and `run` resolves cancelled.
+   * One that `context.ask` started has the operation's own signal without this.
+   */
   readonly signal?: AbortSignal;
   /** Receives step-transition debug logs. */
   readonly logger?: Logger;
@@ -576,10 +580,22 @@ function computeActiveSequence(
 class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
   readonly nodes: readonly WizardNode[];
   readonly defaultUi: QuickInputCapability | undefined;
+  /** Ends a run besides the signal that the run is given. */
+  readonly defaultSignal: AbortSignal | undefined;
 
-  constructor(nodes: readonly WizardNode[], defaultUi: QuickInputCapability | undefined) {
+  constructor(
+    nodes: readonly WizardNode[],
+    defaultUi: QuickInputCapability | undefined,
+    defaultSignal?: AbortSignal
+  ) {
     this.nodes = nodes;
     this.defaultUi = defaultUi;
+    this.defaultSignal = defaultSignal;
+  }
+
+  /** This wizard with one more step or branch. */
+  private with<S2>(node: WizardNode): WizardBuilder<S2> {
+    return new WizardBuilderImpl<S2>([...this.nodes, node], this.defaultUi, this.defaultSignal);
   }
 
   step<K extends string, V>(
@@ -594,7 +610,7 @@ class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
       optional: false,
       title: opts?.title,
     };
-    return new WizardBuilderImpl<S & Record<K, V>>([...this.nodes, node], this.defaultUi);
+    return this.with<S & Record<K, V>>(node);
   }
 
   optionalStep<K extends string, V>(
@@ -610,7 +626,7 @@ class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
       skip: opts.skip as unknown as (state: Partial<UnknownState>) => boolean,
       title: opts.title,
     };
-    return new WizardBuilderImpl<S & Partial<Record<K, V>>>([...this.nodes, node], this.defaultUi);
+    return this.with<S & Partial<Record<K, V>>>(node);
   }
 
   branch<S2>(fn: (state: Readonly<S>) => WizardBuilder<S2>): WizardBuilder<S & S2> {
@@ -622,13 +638,14 @@ class WizardBuilderImpl<S = UnknownState> implements WizardBuilder<S> {
       kind: 'branch',
       fn: (state) => fn(state as Readonly<S>) as unknown as WizardBuilderImpl,
     };
-    return new WizardBuilderImpl<S & S2>([...this.nodes, node], this.defaultUi);
+    return this.with<S & S2>(node);
   }
 
   async run(
     options: WizardRunOptions
   ): Promise<Result<S, { atKey: keyof S | null; state: Partial<S> }>> {
-    const { title, showStepNumbers = true, ignoreFocusOut = true, signal, logger } = options;
+    const { title, showStepNumbers = true, ignoreFocusOut = true, logger } = options;
+    const signal = eitherSignal(options.signal, this.defaultSignal);
     const quickInput = options.ui ?? this.defaultUi;
     if (quickInput === undefined) {
       throw new Error(
@@ -755,4 +772,16 @@ export function createWizard(
   capability?: QuickInputCapability
 ): WizardBuilder<Record<never, never>> {
   return new WizardBuilderImpl<Record<never, never>>([], capability);
+}
+
+/**
+ * A wizard whose runs also end when `signal` aborts. One that a test wrote itself
+ * is returned as it is.
+ *
+ * @internal
+ */
+export function wizardUntil<S>(builder: WizardBuilder<S>, signal: AbortSignal): WizardBuilder<S> {
+  return builder instanceof WizardBuilderImpl
+    ? new WizardBuilderImpl<S>(builder.nodes, builder.defaultUi, signal)
+    : builder;
 }

@@ -131,8 +131,8 @@ export interface PickOptions<T extends QuickPickItemLike = QuickPickItemLike> {
   ) => void;
   /**
    * Cancels the pick: aborting hides the picker and resolves `undefined`.
-   * Pass an operation's `context.signal` so an open picker never outlives
-   * the operation that showed it.
+   * `context.ask` does that with the operation's own signal besides this one. With
+   * an injected service, pass `context.signal`.
    */
   readonly signal?: AbortSignal;
 }
@@ -329,7 +329,10 @@ export interface InputTextOptions {
    * matching `vscode.window.showInputBox`'s own default).
    */
   readonly ignoreFocusOut?: boolean;
-  /** Cancels the input: aborting hides the box and resolves `undefined`. */
+  /**
+   * Cancels the input: aborting hides the box and resolves `undefined`. As for a
+   * pick, `context.ask` has the operation's own signal without this.
+   */
   readonly signal?: AbortSignal;
 }
 
