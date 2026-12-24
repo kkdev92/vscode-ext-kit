@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import process from 'node:process';
-import { indentationOf, readJson, readText, UsageError } from './files.mjs';
+import { indentationOf, InputError, readJson, readText } from './files.mjs';
 import { keyOf, messagesIn } from './source-messages.mjs';
 
 /** What is said of each kind of problem, after the name of the file it is in. */
@@ -198,7 +198,7 @@ export function checkTranslations({ manifestPath, folders, calls, write }) {
   const sources = folders.length > 0 ? folders : [join(root, 'src')];
   for (const folder of sources) {
     if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new UsageError(`${folder} is not a folder; name the one that has the source`);
+      throw new InputError(`${folder} is not a folder; name the one that has the source`);
     }
   }
   const files = sources.flatMap(sourceFiles);

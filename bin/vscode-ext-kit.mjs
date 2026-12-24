@@ -33,13 +33,14 @@
 // framework asks for anyway.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire, register } from 'node:module';
+import { createRequire } from 'node:module';
 import { relative, resolve as resolvePath } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { indentationOf, readJson, UsageError } from './files.mjs';
+import { indentationOf, InputError, readJson } from './files.mjs';
 import { checkTranslations } from './l10n.mjs';
 import { renderPlanDiagram } from './plan-diagram.mjs';
+import { resolve as resolveModule } from './vscode-stub-hooks.mjs';
 
 const EXIT_OK = 0;
 // Preflight rejected the plan, or the manifest or a translation disagrees: one
@@ -92,9 +93,9 @@ exit codes: 0 ok, 1 preflight rejected the plan, or the manifest or a translatio
 `;
 
 // --- `vscode` stand-in ----------------------------------------------------
-// Registered before anything else is imported. ESM imports go through the
-// hooks module; CommonJS `require('vscode')` — what a bundled extension does —
-// goes through Node's CommonJS resolver, which is patched here to agree.
+// Registered before anything else is imported. ESM imports go through the hook;
+// CommonJS `require('vscode')` — what a bundled extension does — goes through
+// Node's CommonJS resolver, which is patched here to agree.
 const STUB_PATH = fileURLToPath(new URL('./vscode-stub.cjs', import.meta.url));
 const requireFromHere = createRequire(import.meta.url);
 const NodeModule = requireFromHere('node:module');
@@ -102,9 +103,17 @@ const resolveFilename = NodeModule._resolveFilename;
 NodeModule._resolveFilename = function (request, ...rest) {
   return request === 'vscode' ? STUB_PATH : resolveFilename.call(this, request, ...rest);
 };
-register('./vscode-stub-hooks.mjs', import.meta.url);
+if (NodeModule.registerHooks === undefined) {
+  // Node before 22.15. Later ones have both, and Node 26 warns of this one.
+  NodeModule.register('./vscode-stub-hooks.mjs', import.meta.url);
+} else {
+  NodeModule.registerHooks({ resolve: resolveModule });
+}
 
 // --- arguments ------------------------------------------------------------
+/** A command line that says nothing that can be done. The usage is printed with it. */
+class UsageError extends InputError {}
+
 /** @param {string[]} argv */
 function parse(argv) {
   const options = {
@@ -188,13 +197,49 @@ function formatOf(options, command, allowed) {
   return format;
 }
 
+/** How many letters have to be changed, added or left out to get from one text to the other. */
+function distanceBetween(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 0; i < a.length; i += 1) {
+    const next = [i + 1];
+    for (let j = 0; j < b.length; j += 1) {
+      next.push(Math.min(row[j + 1] + 1, next[j] + 1, row[j] + (a[i] === b[j] ? 0 : 1)));
+    }
+    row = next;
+  }
+  return row.at(-1);
+}
+
+/** At most three of `ids` that contain what was typed, or are a slip or two away from it. */
+function idsCloseTo(typed, ids) {
+  const wanted = typed.toLowerCase();
+  return ids
+    .map((id) => {
+      const other = id.toLowerCase();
+      return { id, distance: other.includes(wanted) ? 0 : distanceBetween(wanted, other) };
+    })
+    .filter(({ distance }) => distance <= 2)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 3)
+    .map(({ id }) => id);
+}
+
 // Trace by token identity. Two unrelated tokens can have the same debug id.
 // Older bundles still have the full graph but do not retain the origin of
 // each binding, so label those dependencies without guessing.
 function explainCommand(plan, id) {
   const editor = plan.textEditorCommands.find((item) => item.contract.descriptor.id === id);
   const command = editor ?? plan.commands.find((item) => item.contract.descriptor.id === id);
-  if (!command) throw new UsageError(`no command named "${id}" in "${plan.name}"`);
+  if (!command) {
+    const close = idsCloseTo(
+      id,
+      [...plan.commands, ...plan.textEditorCommands].map((item) => item.contract.descriptor.id)
+    );
+    throw new InputError(
+      `no command named "${id}" in "${plan.name}"` +
+        (close.length === 0 ? '' : `; did you mean ${close.join(' or ')}?`)
+    );
+  }
   const module = plan.modules.find((item) => item.id === command.moduleId);
   const services = new Map(plan.services.map((service) => [service.token, service]));
   const expanded = new Set();
@@ -236,8 +281,26 @@ function isPlan(value) {
  * `defineExtension` result (which carries `.plan`) or a plan itself.
  */
 async function loadPlan(entryPath, exportName) {
-  const url = pathToFileURL(resolvePath(entryPath)).href;
-  const exported = await import(url);
+  if (!existsSync(entryPath)) {
+    throw new InputError(
+      `${entryPath} does not exist; build the extension first, or name the file it is built to`
+    );
+  }
+  let exported;
+  try {
+    exported = await import(pathToFileURL(resolvePath(entryPath)).href);
+  } catch (error) {
+    // Node runs some TypeScript as it is, and not what most extensions have: an
+    // import of `./other.js` that is `other.ts` on disk.
+    if (/\.[cm]?tsx?$/.test(entryPath) && error?.name !== 'PreflightError') {
+      const [reason] = String(error?.message ?? error).split('\n');
+      throw new InputError(
+        `${entryPath} could not be loaded: ${reason}\n` +
+          'Name the JavaScript it is built to, such as dist/extension.js.'
+      );
+    }
+    throw error;
+  }
   const candidates =
     exportName === undefined
       ? [exported.app, exported.default?.app, exported.default, exported.plan]
@@ -250,7 +313,7 @@ async function loadPlan(entryPath, exportName) {
       return candidate.plan;
     }
   }
-  throw new UsageError(
+  throw new InputError(
     exportName === undefined
       ? `${entryPath} exports no plan. Export the defineExtension result as "app", or name the export with --export.`
       : `${entryPath} has no export "${exportName}" holding a defineExtension result or a plan.`
@@ -282,14 +345,14 @@ async function loadKit(kitPath, subpath, expected, since) {
     } else if (subpath === '.') {
       target = pathToFileURL(absolute);
     } else {
-      throw new UsageError(
+      throw new InputError(
         `--kit must name the package directory, not a file, to reach ${subpath}`
       );
     }
   }
   const kit = await import(target.href);
   if (typeof kit[expected] !== 'function') {
-    throw new UsageError(
+    throw new InputError(
       `${fileURLToPath(target)} does not export ${expected}; is it @kkdev92/vscode-ext-kit ${since} or later?`
     );
   }
@@ -516,8 +579,10 @@ async function main(argv) {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  if (error instanceof UsageError) {
-    process.stderr.write(`vscode-ext-kit: ${error.message}\n\n${USAGE}`);
+  if (error instanceof InputError) {
+    // The usage is long, so what is wrong comes after it, where the eye is.
+    const usage = error instanceof UsageError ? `${USAGE}\n` : '';
+    process.stderr.write(`${usage}vscode-ext-kit: ${error.message}\n`);
     process.exitCode = EXIT_USAGE;
   } else {
     process.stderr.write(

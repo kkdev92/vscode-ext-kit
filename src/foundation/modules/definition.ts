@@ -748,6 +748,28 @@ interface RawRegistration {
 const EMPTY_MAP: ServiceMap = Object.freeze({});
 
 /**
+ * Throws unless a value is a service token: something with an `id`, and without
+ * a `token` of its own.
+ *
+ * The types refuse a declaration in the place of its token, and plain JavaScript
+ * lets it through. Preflight would say that nothing registers it, which is not
+ * what has to be put right.
+ *
+ * @param what - The start of the sentence, up to "is a declaration"
+ */
+function assertToken(value: unknown, what: string): void {
+  const { id, token } = (value ?? {}) as { readonly id?: unknown; readonly token?: unknown };
+  if (token !== undefined) {
+    throw new TypeError(`${what} is a declaration. Inject its token instead: add \`.token\`.`);
+  }
+  if (typeof id !== 'string') {
+    throw new TypeError(
+      `${what} is not a service token. Inject the one that the service is registered under.`
+    );
+  }
+}
+
+/**
  * Snapshots a declared map of tokens. Preflight resolves these tokens, so the
  * set it validated must be the set the host resolves — the caller's object is
  * copied rather than referenced.
@@ -762,7 +784,8 @@ export function snapshotTokens(
     return EMPTY_MAP;
   }
   for (const [name, token] of Object.entries(tokens)) {
-    declared(token, describe(name));
+    const what = describe(name);
+    assertToken(declared(token, what), what);
   }
   return Object.freeze({ ...tokens });
 }

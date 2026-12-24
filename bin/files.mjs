@@ -3,8 +3,8 @@
 
 import { readFileSync } from 'node:fs';
 
-/** Something the caller got wrong, told in a line and without a stack. */
-export class UsageError extends Error {}
+/** Something a person can put right, told in a line and without a stack. */
+export class InputError extends Error {}
 
 /**
  * The text of a file, or `undefined` when there is none. It is read right away,
@@ -26,12 +26,12 @@ export function readText(path) {
 export function readJson(path, hint) {
   const text = readText(path);
   if (text === undefined) {
-    throw new UsageError(`${path} does not exist; ${hint}`);
+    throw new InputError(`${path} does not exist; ${hint}`);
   }
   try {
     return { text, value: JSON.parse(text) };
   } catch (error) {
-    throw new UsageError(
+    throw new InputError(
       `${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
     );
   }

@@ -226,8 +226,7 @@ describe.skipIf(!built)('vscode-ext-kit manifest', { timeout: 30_000 }, () => {
     const result = manifest(fixture('does-not-exist.json'));
 
     expect(result.code).toBe(2);
-    expect(result.stderr).toContain('does not exist');
-    expect(result.stderr).toContain('--manifest');
+    expect(result.stderr).toMatch(/^vscode-ext-kit: .+ does not exist; .*--manifest.*\n$/u);
   });
 
   it('explains a manifest that is not JSON as a usage error', () => {
