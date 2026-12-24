@@ -1,13 +1,9 @@
-import {
-  Clipboard,
-  defineCommandContract,
-  defineModule,
-  type WatchedUri,
-} from '@kkdev92/vscode-ext-kit';
+import { Clipboard, defineCommandContract, defineModule, s } from '@kkdev92/vscode-ext-kit';
 
-export const CopyPath = defineCommandContract<readonly [WatchedUri], void>({
-  id: 'sample.copyPath',
-});
+export const CopyPath = defineCommandContract(
+  { id: 'sample.copyPath' },
+  { args: s.tuple([s.fallback(s.uri(), undefined)]) }
+);
 export const UpperCaseClipboard = defineCommandContract<readonly [], void>({
   id: 'sample.upperCaseClipboard',
 });
@@ -15,7 +11,12 @@ export const UpperCaseClipboard = defineCommandContract<readonly [], void>({
 export const clipboardModule = defineModule('clipboard', (module) => {
   module.commands.handle(CopyPath, {
     inject: { clipboard: Clipboard },
-    execute: async (context, [target], { clipboard }) => {
+    execute: async (context, [clicked], { clipboard }) => {
+      const target = clicked ?? context.editors.active?.document.uri;
+      if (target === undefined) {
+        context.notify.warn(context.l10n.t('Open a file first.'), { wait: false });
+        return;
+      }
       await clipboard.writeText(target.fsPath);
       context.status.flash('$(clippy) Copied');
     },

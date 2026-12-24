@@ -3,15 +3,25 @@ import {
   defineCommandContract,
   defineModule,
   plainText,
-  type WatchedUri,
+  s,
 } from '@kkdev92/vscode-ext-kit';
 
-export const Reveal = defineCommandContract<readonly [WatchedUri], void>({ id: 'sample.reveal' });
+// From the Explorer's menu it gets the file that was clicked, from the palette
+// nothing. Then it is about the file the user is in.
+export const Reveal = defineCommandContract(
+  { id: 'sample.reveal' },
+  { args: s.tuple([s.fallback(s.uri(), undefined)]) }
+);
 
 export const foldersModule = defineModule('folders', (module) => {
   module.commands.handle(Reveal, {
     inject: { workspace: Workspace },
-    execute: (context, [target], { workspace }) => {
+    execute: (context, [clicked], { workspace }) => {
+      const target = clicked ?? context.editors.active?.document.uri;
+      if (target === undefined) {
+        context.notify.warn(context.l10n.t('Open a file first.'), { wait: false });
+        return;
+      }
       // In no folder: say so, rather than show a path the user cannot place.
       if (workspace.folderOf(target) === undefined) {
         // A path can hold what VS Code draws as a link in a message.

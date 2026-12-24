@@ -15,6 +15,7 @@ declare const process: {
 
 import { compileApplication } from '../../../src/foundation/application/plan.js';
 import { defineCommandContract, toValidator } from '../../../src/foundation/commands/contract.js';
+import type { CommandContract } from '../../../src/foundation/commands/contract.js';
 import {
   err,
   mapResult,
@@ -28,6 +29,9 @@ import { s, validateSchema } from '../../../src/capabilities/core/schema.js';
 import type { StandardSchemaV1 } from '../../../src/capabilities/core/schema.js';
 import type { Infer } from '../../../src/capabilities/core/schema.js';
 import { defineModule } from '../../../src/foundation/modules/definition.js';
+import type { WatchedUri } from '../../../src/foundation/platform/ports.js';
+import { fakeUri } from '../../../src/testing/fakes/fake-filewatcher.js';
+import { createTestHost } from '../../../src/testing/test-host.js';
 import { createApplication } from '../../../src/foundation/application/application.js';
 import { createFakeCommands } from '../../../src/testing/fakes/fake-commands.js';
 import { createFakeEnvironment } from '../../../src/testing/fakes/fake-environment.js';
@@ -158,6 +162,65 @@ describe('s.* schemas', () => {
     const isTwo = (value: unknown): value is 2 => value === 2;
     expect(validateSchema(s.custom(isTwo, 'must be two'), 2)).toEqual({ value: 2 });
     expect(issues(validateSchema(s.custom(isTwo, 'must be two'), 3))).toEqual(['must be two']);
+  });
+
+  it('takes a resource, and passes on the one it was given', () => {
+    // Laid out as VS Code's is: the path for the file system is a getter, and
+    // the text comes from a method of the class.
+    class Uri {
+      readonly scheme = 'file';
+      readonly path = '/work/a.txt';
+      get fsPath(): string {
+        return this.path;
+      }
+      toString(): string {
+        return `file://${this.path}`;
+      }
+    }
+    const uri = new Uri();
+
+    const result = validateSchema(s.uri(), uri);
+
+    expect('value' in result && result.value === uri).toBe(true);
+    expect(validateSchema(s.uri(), fakeUri('/work/a.txt'))).toHaveProperty('value');
+  });
+
+  it('refuses what is only the text, or the parts, of a resource', () => {
+    const parts = { scheme: 'file', path: '/work/a.txt', fsPath: '/work/a.txt' };
+    const refused = [undefined, null, 'file:///work/a.txt', {}, parts, Object.create(null), []];
+
+    for (const value of refused) {
+      expect(validateSchema(s.uri(), value)).toEqual({ issues: [{ message: 'must be a URI' }] });
+    }
+  });
+
+  it('refuses a resource without one of the things that are read from it', () => {
+    const whole = {
+      scheme: 'file',
+      path: '/work/a.txt',
+      fsPath: '/work/a.txt',
+      toString: () => 'file:///work/a.txt',
+    };
+    expect(validateSchema(s.uri(), whole)).toHaveProperty('value');
+
+    for (const name of Object.keys(whole)) {
+      expect(issues(validateSchema(s.uri(), { ...whole, [name]: undefined })), name).toEqual([
+        'must be a URI',
+      ]);
+    }
+  });
+
+  it('puts a value in the place of what a schema refuses', () => {
+    const format = s.fallback(s.enum('png', 'webp'), 'png');
+    expectTypeOf<Infer<typeof format>>().toEqualTypeOf<'png' | 'webp'>();
+
+    expect(validateSchema(format, 'webp')).toEqual({ value: 'webp' });
+    expect(validateSchema(format, 'bmp')).toEqual({ value: 'png' });
+    expect(validateSchema(format, undefined)).toEqual({ value: 'png' });
+
+    // Passed on is what the schema made of the input, here without the other key.
+    const item = s.fallback(s.object({ id: s.string() }), undefined);
+    expect(validateSchema(item, { id: 'a', other: 1 })).toEqual({ value: { id: 'a' } });
   });
 
   it('reads only the own properties of the input for a declared key', () => {
@@ -382,6 +445,36 @@ describe('s.* schemas as command argument validators', () => {
 
     expect(opened).toEqual(['a.ts:1', 'b.ts:2', 'c.ts:3']);
     await app.deactivate();
+  });
+
+  it('takes what each place that runs a command passes for its file', async () => {
+    const clicked = fakeUri('/work/a.txt');
+    const seen: unknown[] = [];
+    const CopyPath = defineCommandContract(
+      { id: 'sample.copyPath' },
+      { args: s.tuple([s.fallback(s.uri(), undefined)]) }
+    );
+    expectTypeOf(CopyPath).toEqualTypeOf<
+      CommandContract<readonly [(WatchedUri | undefined)?], void>
+    >();
+    const files = defineModule('files', (module) => {
+      module.commands.handle(CopyPath, (_context, [target]) => {
+        seen.push(target);
+      });
+    });
+    const plan = compileApplication({ name: 'Sample', modules: [files] });
+    const host = createTestHost({ plan });
+    await host.start();
+
+    // The Explorer, on a file and on its empty part with several folders open,
+    // the title of an editor that shows no file, and the Command Palette.
+    await host.commands.execute('sample.copyPath', clicked, [clicked]);
+    await host.commands.execute('sample.copyPath', {}, []);
+    await host.commands.execute('sample.copyPath', { groupId: 1 });
+    await host.commands.execute('sample.copyPath');
+
+    expect(seen).toEqual([clicked, undefined, undefined, undefined]);
+    await host.stop();
   });
 
   it('rejects invalid command arguments end to end', async () => {
