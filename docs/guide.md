@@ -1,35 +1,18 @@
 # Guide
 
-Everything past the [quick start](https://github.com/kkdev92/vscode-ext-kit#quick-start), one topic at a time.
-Every code block on this page is a file that CI compiles, under
-[`samples/`](https://github.com/kkdev92/vscode-ext-kit/tree/main/docs/samples) or in the
-[starter project](https://github.com/kkdev92/vscode-ext-kit/tree/main/examples/starter), so
-nothing here can go stale quietly.
+Start with the [Notes example](https://github.com/kkdev92/vscode-ext-kit#quick-start)
+or use the [VS Code API map](#coming-from-the-vs-code-api) to look up a familiar call.
+CI compiles the marked TypeScript examples from the
+[samples](https://github.com/kkdev92/vscode-ext-kit/tree/main/docs/samples)
+and [starter](https://github.com/kkdev92/vscode-ext-kit/tree/main/examples/starter)
+and checks the displayed code against each source file.
 
-Where each piece sits, before the details:
+Links to GitHub open the latest source on `main`. The copy of this guide inside
+the npm package describes the version you installed.
 
-```mermaid
-graph TD
-  Modules["<b>defineModule(...)</b><br>pure data<br>no VS Code, no side effects"]
-  Compile["<b>compileApplication()</b><br>preflight<br>ids · service graph · scopes"]
-  Plan["<b>ApplicationPlan</b><br>immutable, deeply frozen"]
-  Host["<b>ApplicationHost</b><br>state machine<br>start / stop exactly once"]
-  Ports["<b>capability ports</b><br>the only VS Code shape<br>the core knows about"]
-  Real["<b>real adapters</b><br>the extension host"]
-  Fakes["<b>fakes</b><br>your unit tests"]
-
-  Modules --> Compile
-  Compile --> Plan
-  Plan --> Host
-  Host --> Ports
-  Ports --> Real
-  Ports --> Fakes
-```
-
-Everything on this page is one of those boxes. A declaration goes into a module;
-a token comes back out of the container; the two sides at the bottom are why the
-same code runs in a test and in the editor.
-
+- [Package reference](https://github.com/kkdev92/vscode-ext-kit/blob/main/docs/index.md) · [CLI](https://github.com/kkdev92/vscode-ext-kit/blob/main/docs/cli.md) · [Troubleshooting](https://github.com/kkdev92/vscode-ext-kit/blob/main/docs/compatibility.md#troubleshooting)
+- [Commands and services](#commands-and-services)
+- [Existing projects](#existing-projects)
 - [Coming from the VS Code API](#coming-from-the-vs-code-api)
 - [Ambient services](#ambient-services)
 - [Settings](#settings)
@@ -51,14 +34,133 @@ same code runs in a test and in the editor.
 - [The escape hatch](#the-escape-hatch)
 - [Publishing an API](#publishing-an-api)
 
+## Commands and services
+
+These two files illustrate a shared project index. The example uses a counter
+in place of a file scan. One command reads it and another updates it while
+checking a cancellation signal. For a complete project, use the
+[Notes starter](https://github.com/kkdev92/vscode-ext-kit/tree/main/examples/starter).
+
+Start with `extension.ts`.
+
+<!-- sample: docs/samples/extension.ts -->
+
+```ts
+import { defineExtension } from '@kkdev92/vscode-ext-kit';
+
+import { CountProjects, projectsModule } from './commands-and-services.js';
+
+// Preflight runs here, at import time: duplicate ids, a missing service, a cycle
+// or a captive dependency fail before VS Code is touched at all.
+// Exported so a test can run this exact plan on fakes -- see testing.ts.
+export const app = defineExtension({
+  name: 'Sample',
+  modules: [projectsModule],
+});
+
+// `activate` registers one synchronous failsafe on `context.subscriptions`;
+// `deactivate` is the single cleanup path. Nothing else needs disposing by hand.
+export const activate = app.activate;
+export const deactivate = app.deactivate;
+
+// Typed invocation from anywhere: the contract fixes the arguments and the
+// result, and both the value and any rejection reach this caller.
+export const countProjects = (): Promise<number> => app.commands.execute(CountProjects);
+```
+
+The second file is `commands-and-services.ts`, which defines the module.
+
+<!-- sample: docs/samples/commands-and-services.ts -->
+
+```ts
+import {
+  defineCommandContract,
+  defineModule,
+  serviceToken,
+  type OperationContext,
+} from '@kkdev92/vscode-ext-kit';
+
+// A service is an interface plus a token. The token carries the type, so a
+// handler that injects it needs no cast. A token that nothing registers is an
+// error as soon as the extension is imported, before any of it runs.
+interface ProjectIndex {
+  count(): number;
+  rebuild(signal: AbortSignal): Promise<number>;
+}
+export const ProjectIndex = serviceToken<ProjectIndex>('sample.projectIndex');
+
+// A command contract names the id once and fixes the argument and result types
+// for every caller.
+export const CountProjects = defineCommandContract<readonly [], number>({
+  id: 'sample.countProjects',
+});
+export const Rebuild = defineCommandContract<readonly [force: boolean], number>({
+  id: 'sample.rebuild',
+});
+
+export const projectsModule = defineModule('projects', (module) => {
+  module.services.singleton(ProjectIndex, () => {
+    let known = 0;
+    return {
+      count: () => known,
+      rebuild: async (signal) => {
+        // Cooperative cancellation: the operation's signal aborts on stop,
+        // caller cancellation and timeout alike.
+        for (let step = 0; step < 10 && !signal.aborted; step += 1) {
+          known += 1;
+        }
+        return known;
+      },
+    };
+  });
+
+  module.commands.handle(CountProjects, {
+    inject: { index: ProjectIndex },
+    execute: (_context: OperationContext, _args, { index }) => index.count(),
+  });
+
+  module.commands.handle(Rebuild, {
+    inject: { index: ProjectIndex },
+    execute: async (context: OperationContext, [force], { index }) => {
+      context.logger.info('rebuilding', { force });
+      return index.rebuild(context.signal);
+    },
+  });
+});
+```
+
+Declare both command IDs in `contributes.commands` in `package.json`. The Command
+Palette passes no arguments. Keep `sample.countProjects` visible there and hide
+`sample.rebuild` with a `menus.commandPalette` entry whose `when` is `"false"`.
+Call `sample.rebuild` from code with its required boolean. See
+[command arguments](#command-arguments) for runtime validation.
+
+Service factories run synchronously. Put asynchronous setup in a
+[hosted service](#hosted-services-and-file-watchers). A caller receives both
+the command's result and any rejection. If users run a command from an Explorer
+or editor context menu, report failures with `context.notify.error`.
+
+## Existing projects
+
+Review these settings when adding the kit to an existing extension.
+The last row applies to projects that use Vitest.
+
+| Where               | What                                                                                                                   | Without it                                                                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tsconfig.json`     | `"module": "Preserve"`, or `Node20`, `NodeNext`, or `ESNext` with `"moduleResolution": "bundler"`                      | TS1479: under `Node16` and `Node18`, a file that becomes CommonJS cannot import an ES module                                                      |
+| `tsconfig.json`     | `"node"` in `types`, from `@types/node` — or `ESNext.Disposable` and one of `DOM` and `WebWorker` in `lib`             | TS2304 and TS2550: the public types name `AbortSignal` and `Symbol.dispose`. With `skipLibCheck` there is no error, and `context.signal` is `any` |
+| the bundler         | one CommonJS file with this package in it and `vscode` left out: `format: 'cjs'` and `external: ['vscode']` in esbuild | `No "exports" main defined in …` as VS Code activates the extension: the package is ESM only                                                      |
+| `vitest.config.mts` | `vscodeExtKitVitestConfig`, merged into your own configuration                                                         | `Cannot find package 'vscode'`: it exists only inside VS Code, and this package imports it as you do                                              |
+
+The [starter](https://github.com/kkdev92/vscode-ext-kit/tree/main/examples/starter)
+has all four settings. CI tests and bundles it against the packed package.
+Continue with [Testing](#testing) to configure the Test Host.
+
 ## Coming from the VS Code API
 
-Each ability has one way in, and it is only useful once it has been found. This
-is the lookup from the `vscode` call an extension would otherwise write to the
-entry that replaces it. A name starting with `module.` is a declaration inside
-`defineModule`, one starting with `context.` is on the context every handler
-receives, and the rest are tokens a callback names in `inject` or values this
-package exports.
+Find the VS Code API in the left column and its counterpart in the right.
+Use `module.` entries inside `defineModule` and `context.` entries in a handler.
+The other names are injection tokens or exported helpers.
 
 ### Commands
 
@@ -69,7 +171,7 @@ package exports.
 | `commands.executeCommand`            | `Commands.invoke` for a contract of your own, `Commands.execute` for a platform id |
 | the `setContext` command             | `Commands.execute`                                                                 |
 
-The [quick start](https://github.com/kkdev92/vscode-ext-kit#quick-start)
+The [commands and services example](#commands-and-services)
 declares a contract and handles it, and [Command arguments](#command-arguments)
 checks what a keybinding or a menu passes to one.
 [A command that is already running](#a-command-that-is-already-running) says what a
@@ -832,12 +934,14 @@ passes `createFakeWorkspace(['/repo'], { trusted: false })`.
 ### The Agents window
 
 VS Code has a window of its own for agent sessions, which `code --agents` opens.
-An extension that has code does not start there by itself: it does once its
-`package.json` says that it works in that window, or when the user turns it on.
+The extension starts there if the user enables it or its manifest declares
+support. Merge the following property into the root of `package.json`.
 
 ```json
-"capabilities": {
-  "agentsWindow": { "supported": true }
+{
+  "capabilities": {
+    "agentsWindow": { "supported": true }
+  }
 }
 ```
 
@@ -1007,12 +1111,15 @@ read, and returns the `value` or the `issues`. The messages of a webview have
 [a check of their own](#checking-what-a-page-sends).
 
 A command that cannot do without an argument, such as one for a row of a view, can
-only fail in the palette. `package.json` hides it there, and
-[the check of that file](#keeping-packagejson-honest) says so when it does not:
+only fail in the palette. Merge this menu entry into `contributes` in
+`package.json` to hide it there. The [manifest check](#keeping-packagejson-honest)
+reports a missing entry.
 
 ```json
-"menus": {
-  "commandPalette": [{ "command": "sample.openItem", "when": "false" }]
+{
+  "menus": {
+    "commandPalette": [{ "command": "sample.openItem", "when": "false" }]
+  }
 }
 ```
 
@@ -2226,11 +2333,13 @@ export const reportModule = defineModule('report', (module) => {
 A panel that was left open comes back with the window, and VS Code starts the
 extension for it when `package.json` says so. Most activation events are derived
 from what the file contributes, but a panel is not contributed, so this one is
-written out. Without it the panel is empty until something else starts the
-extension:
+written out. Include this event in the root `activationEvents` array of
+`package.json`. Otherwise the panel stays empty until another event starts the extension.
 
 ```json
-"activationEvents": ["onWebviewPanel:sample.report"]
+{
+  "activationEvents": ["onWebviewPanel:sample.report"]
+}
 ```
 
 The user can close a panel at any moment. From then on `patch` does nothing and
