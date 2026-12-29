@@ -1,6 +1,8 @@
 # VS Code Ext Kit project guide
 
-Start here before taking action in this project. Read the section for your task: [reporting a problem](#reporting-a-problem), [verifying a change](#verifying-a-change), [development instructions](#development-instructions), or [security and private reports](#security-and-private-reports). Consult this guide again if your task changes.
+Before taking action, read the section for your task. Return here if the task changes.
+
+[Report a problem](#reporting-a-problem) · [Develop](#development-instructions) · [Verify a change](#verifying-a-change) · [Edit documentation](#editing-documentation) · [Report privately](#security-and-private-reports)
 
 ## Reporting a problem
 
@@ -22,6 +24,17 @@ Use the rows that apply to your change when preparing a merge candidate.
 | Package exports, dependencies or bundled files | Run `npm run verify:package` and check that a consumer can import the affected entry point. |
 
 See the [shared contribution guidelines](https://github.com/kkdev92/.github/blob/main/CONTRIBUTING.md) for the two pull request options.
+
+## Editing documentation
+
+Keep the starter and its tests in sync. Move a marked TypeScript sample together with its source marker. Check the three pages in `tests/readme-samples.test.ts` as a set. Link new reference material through the [task index](https://github.com/kkdev92/vscode-ext-kit/blob/main/docs/index.md).
+
+Keep the VS Code and Node.js ranges in the README aligned with `package.json`.
+Preserve the guide's `Coming from the VS Code API` heading and lookup table,
+which `tests/guide-lookup.test.ts` checks. Run `npm run quality` and
+`npm run verify:package` for changes to the shipped guide. The task index and
+the other GitHub-only reference pages are outside the npm package and the
+TypeDoc document list. Check their links separately.
 
 ## Development instructions
 
@@ -190,9 +203,9 @@ like, and how you know it is fixed.
 For a merge candidate: `npm run quality`, plus `npm run verify:package` if you
 touched `exports`, `files`, `examples/`, or anything about `dist`'s shape.
 
-If you change a public API, update the README — the samples under `docs/samples/`
-are compiled by `npm run typecheck` and compared to the README character for
-character, so a stale README fails the suite. The `ts` examples in doc comments
+If you change a public API, update the relevant documentation. The samples under `docs/samples/`
+are compiled by `npm run typecheck` and compared to the marked examples character for
+character, so a stale example fails the suite. The `ts` examples in doc comments
 are compiled too, by `tests/doc-examples.test.ts`; its header says which names an
 example may leave undeclared.
 
