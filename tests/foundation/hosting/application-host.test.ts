@@ -156,6 +156,57 @@ describe('createApplicationHost', () => {
       expect(host.state).toBe('failed');
     });
 
+    it('ends within the budget when a resource never closes', async () => {
+      vi.useFakeTimers();
+      const failure = new Error('binding failed');
+      const { entries, onDiagnostic } = detailed();
+      const host = createApplicationHost({
+        name: 'app',
+        shutdownTimeoutMs: 1_000,
+        onDiagnostic,
+        start({ resources }) {
+          resources.deferAsync(() => new Promise<void>(() => undefined));
+          throw failure;
+        },
+      });
+
+      const settled = vi.fn();
+      host.start().catch(settled);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(settled).toHaveBeenCalledWith(failure);
+      expect(host.state).toBe('failed');
+      expect(entries).toContainEqual({
+        event: 'application.shutdownTimeout',
+        details: expect.objectContaining({
+          phase: 'resources',
+          budgetMs: 1_000,
+          resources: { name: 'app#resources', size: 1, children: [] },
+        }) as unknown,
+      });
+    });
+
+    it('gives the hook and the rollback one budget, not one each', async () => {
+      vi.useFakeTimers();
+      const host = createApplicationHost({
+        name: 'app',
+        shutdownTimeoutMs: 1_000,
+        async start({ resources, unwinding }) {
+          resources.deferAsync(() => new Promise<void>(() => undefined));
+          await unwinding().within('first', () => new Promise<void>(() => undefined));
+          throw new Error('binding failed');
+        },
+      });
+
+      const settled = vi.fn();
+      host.start().catch(settled);
+      await vi.advanceTimersByTimeAsync(1_010);
+
+      expect(settled).toHaveBeenCalledTimes(1);
+    });
+
     it('does not run the stop pipeline again for a failed host', async () => {
       const stopHook = vi.fn();
       const host = createApplicationHost({
@@ -410,6 +461,54 @@ describe('createApplicationHost', () => {
 
       expect(events).toContain('application.shutdownTimeout');
       expect(host.state).toBe('stopped');
+    });
+
+    it('releases the resources although the stop hook used up the budget', async () => {
+      vi.useFakeTimers();
+      const released = vi.fn();
+      const host = createApplicationHost({
+        name: 'app',
+        shutdownTimeoutMs: 1_000,
+        // A child process, say: nothing else ends it once this is skipped.
+        start({ resources }) {
+          resources.defer(released);
+        },
+        stop: () => new Promise<void>(() => undefined),
+      });
+      await host.start();
+
+      const stopping = host.stop('deactivate');
+      await vi.advanceTimersByTimeAsync(1_000);
+      await stopping;
+
+      expect(released).toHaveBeenCalledTimes(1);
+      expect(host.resourceCount).toBe(0);
+    });
+
+    it('does not wait for a resource that it releases after the budget', async () => {
+      vi.useFakeTimers();
+      const { entries, onDiagnostic } = detailed();
+      const host = createApplicationHost({
+        name: 'app',
+        shutdownTimeoutMs: 1_000,
+        onDiagnostic,
+        start({ resources }) {
+          resources.deferAsync(() => new Promise<void>(() => undefined));
+        },
+        stop: () => new Promise<void>(() => undefined),
+      });
+      await host.start();
+
+      const settled = vi.fn();
+      void host.stop('deactivate').then(settled);
+      await vi.advanceTimersByTimeAsync(1_010);
+
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(
+        entries
+          .filter((entry) => entry.event === 'application.shutdownTimeout')
+          .map((entry) => entry.details?.['phase'])
+      ).toEqual(['stop-hook', 'resources']);
     });
 
     // "Wait as long as cleanup takes." A bare platform timer fires Infinity

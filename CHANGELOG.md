@@ -27,6 +27,13 @@ case.
 - `debounce` and `throttle` keep a wait of `Infinity`, or of more than 24.8 days, without
   waking up. A platform timer fires after 1 ms then, and it was started again each time
   for as long as a call was pending. The `debounceDelay` of a watcher goes the same way.
+- An activation that fails ends within the shutdown budget, 3 seconds unless `shutdown`
+  says otherwise. A hosted service whose `stop` never settled, or a resource that never
+  closed, kept `activate` pending for good, and the error behind it was not reported.
+  `application.shutdownTimeout` names what was left behind, as it does for a stop.
+- What an application holds in `resources` is released although its hosted services used
+  up the shutdown budget. The cleanup was skipped then, and a child process that it would
+  have ended went on. It is started now, and not waited for.
 
 ## [7.10.0] - 2026-12-25
 

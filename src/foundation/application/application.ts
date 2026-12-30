@@ -536,7 +536,7 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
     describeRemaining,
     ...(options.onDiagnostic === undefined ? {} : { onDiagnostic: options.onDiagnostic }),
 
-    async start({ registrations, resources, signal }) {
+    async start({ registrations, resources, signal, unwinding }) {
       // Runtime preflight: the second stage, checking what definition-time
       // compilation cannot see. It runs *first*, before anything in this
       // function touches VS Code, because some of what follows cannot be undone
@@ -1216,11 +1216,19 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
           } catch (cleanupError) {
             cleanupErrors.push(cleanupError);
           }
-          try {
-            await moduleResources.dispose();
-          } catch (cleanupError) {
-            cleanupErrors.push(cleanupError);
-          }
+          // Within the budget: one that never closes must not keep the failure
+          // below from being reported.
+          await unwinding().within(
+            'module-resources',
+            async () => {
+              try {
+                await moduleResources.dispose();
+              } catch (cleanupError) {
+                cleanupErrors.push(cleanupError);
+              }
+            },
+            moduleResources
+          );
 
           // The activation failure is what the caller has to act on, so it is
           // what propagates. A cleanup that also failed is reported rather than
@@ -1314,10 +1322,9 @@ export function createApplication(options: CreateApplicationOptions): Applicatio
         }
       } catch (error) {
         activationController.abort(stopRequested());
-        const deadlineAt = Date.now() + plan.shutdown.timeoutMs;
-        const remaining = (): number => Math.max(0, deadlineAt - Date.now());
-        await stopHostedServices(remaining, abortedSignal());
-        await drainBackgroundTasks(remaining);
+        const { remainingMs, within } = unwinding();
+        await within('hosted-services', () => stopHostedServices(remainingMs, abortedSignal()));
+        await drainBackgroundTasks(remainingMs);
         throw error;
       }
     },

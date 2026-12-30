@@ -14,6 +14,28 @@ import { HostState, StopReason, acceptsWork, isTerminalState } from './host-stat
 /** Default total budget for the framework-controlled stop pipeline. */
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_000;
 
+/** One absolute deadline, shared by everything that runs under it. */
+interface ShutdownBudget {
+  /** Milliseconds left, recomputed on each call. */
+  readonly remainingMs: () => number;
+  /**
+   * Runs `work` and waits for it, never past the deadline. What is pending
+   * then is reported as `application.shutdownTimeout` and left behind. Work
+   * that comes after the deadline is started all the same: a cleanup nobody
+   * waits for still releases something, one that never runs does not.
+   *
+   * Never rejects. A failure is reported as `application.cleanupFailed`.
+   * `scope` is what the report looks into, the application's own by default.
+   */
+  readonly within: (
+    phase: string,
+    work: () => Promise<void>,
+    scope?: ResourceScope
+  ) => Promise<void>;
+  /** Reports that `phase` found no time left. */
+  readonly reportTimeout: (phase: string, scope?: ResourceScope) => void;
+}
+
 /** Passed to the start hook. Everything the hook creates must land in a scope. */
 interface HostStartContext {
   /** Synchronously-released registrations: commands, events, views, watchers. */
@@ -22,6 +44,11 @@ interface HostStartContext {
   readonly resources: ResourceScope;
   /** Aborts when the application begins stopping. */
   readonly signal: AbortSignal;
+  /**
+   * The budget for undoing what the hook did, once it has failed. The clock
+   * starts with the first call, and the Host's own rollback uses what is left.
+   */
+  readonly unwinding: () => ShutdownBudget;
 }
 
 /** Passed to the stop hook. Intentionally carries no UI capability. */
@@ -84,7 +111,8 @@ export interface ApplicationHostOptions {
   /**
    * Total shutdown budget in milliseconds. The budget is shared by start
    * unwinding, the stop hook and ResourceScope disposal; it is not renewed per
-   * phase. Defaults to `3000`.
+   * phase. A start that failed is undone within one budget of the same length.
+   * Defaults to `3000`.
    */
   readonly shutdownTimeoutMs?: number | undefined;
   /** Receives lifecycle diagnostics. Exceptions from the observer are ignored. */
@@ -146,8 +174,9 @@ export interface ApplicationHost {
 
   /**
    * Starts the application. Single-flight: concurrent calls share one promise.
-   * Rejects with the original activation error after rollback completes. A Host
-   * is single-use and cannot start again after stopping or failing.
+   * Rejects with the original activation error after rollback completes, or
+   * once the budget for it is spent. A Host is single-use and cannot start again
+   * after stopping or failing.
    */
   start(): Promise<void>;
 
@@ -242,20 +271,74 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
     }
   };
 
+  const openBudget = (): ShutdownBudget => {
+    const startedAt = Date.now();
+    const deadlineAt = startedAt + shutdownTimeoutMs;
+    const remainingMs = (): number => Math.max(0, deadlineAt - Date.now());
+
+    /**
+     * What an exhausted budget reports beyond the phase it stopped in.
+     *
+     * "It timed out" leaves the same question open every time: which hosted
+     * service, which operation, which scope is still holding on. Ids, names
+     * and counts answer it; arguments, payloads and object references stay
+     * out, because a diagnostic ends up in whatever log gets pasted into an
+     * issue.
+     */
+    const reportTimeout = (phase: string, scope: ResourceScope | undefined = resources): void => {
+      emit('application.shutdownTimeout', {
+        phase,
+        budgetMs: shutdownTimeoutMs,
+        elapsedMs: Date.now() - startedAt,
+        ...remainingWork(),
+        ...(scope === undefined ? {} : { resources: scope.inspect() }),
+      });
+    };
+
+    const within = async (
+      phase: string,
+      work: () => Promise<void>,
+      scope?: ResourceScope
+    ): Promise<void> => {
+      let timer: TimerHandle | undefined;
+      const timeout = new Promise<'timeout'>((resolve) => {
+        timer = startTimer(() => {
+          resolve('timeout');
+        }, remainingMs());
+      });
+
+      const settled = work().then(
+        (): 'done' => 'done',
+        (error: unknown): 'done' => {
+          emit('application.cleanupFailed', { phase, error });
+          return 'done';
+        }
+      );
+
+      try {
+        // Past the budget we stop waiting; the pending work is abandoned, not awaited.
+        if ((await Promise.race([settled, timeout])) === 'timeout') {
+          reportTimeout(phase, scope);
+        }
+      } finally {
+        timer?.cancel();
+      }
+    };
+
+    return { remainingMs, within, reportTimeout };
+  };
+
   const rollback = async (
     startRegistrations: RegistrationScope,
-    startResources: ResourceScope
+    startResources: ResourceScope,
+    budget: ShutdownBudget
   ): Promise<void> => {
     try {
       startRegistrations.dispose();
     } catch (error) {
       emit('application.cleanupFailed', { phase: 'registrations', error });
     }
-    try {
-      await startResources.dispose();
-    } catch (error) {
-      emit('application.cleanupFailed', { phase: 'resources', error });
-    }
+    await budget.within('resources', () => startResources.dispose());
   };
 
   const runStart = async (): Promise<void> => {
@@ -270,6 +353,14 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
     registrations = startRegistrations;
     resources = startResources;
 
+    // One for the hook and the rollback together, opened by whichever of them
+    // is first to undo something.
+    let undoing: ShutdownBudget | undefined;
+    const unwinding = (): ShutdownBudget => {
+      undoing ??= openBudget();
+      return undoing;
+    };
+
     try {
       if (rootController.signal.aborted) {
         throw new OperationCancelledError(CancellationReason.ApplicationStopping);
@@ -281,6 +372,7 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
           registrations: startRegistrations,
           resources: startResources,
           signal: rootController.signal,
+          unwinding,
         });
       }
 
@@ -292,7 +384,7 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
       state = HostState.Running;
       emit('application.running');
     } catch (error) {
-      await rollback(startRegistrations, startResources);
+      await rollback(startRegistrations, startResources, unwinding());
 
       // The root signal aborts only from beginStop, so it answers "was a stop
       // requested while we were starting?" without relying on `state`, which
@@ -314,67 +406,16 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
     // start's unwinding, the stop hook and resource disposal all share it. A
     // start hook that ignores its signal must not be able to hold stop() past
     // the budget.
-    const startedAt = Date.now();
-    const deadlineAt = startedAt + shutdownTimeoutMs;
-    const remainingMs = (): number => Math.max(0, deadlineAt - Date.now());
-
-    /**
-     * What an exhausted budget reports beyond the phase it stopped in.
-     *
-     * "It timed out" leaves the same question open every time: which hosted
-     * service, which operation, which scope is still holding on. Ids, names
-     * and counts answer it; arguments, payloads and object references stay
-     * out, because a diagnostic ends up in whatever log gets pasted into an
-     * issue.
-     */
-    const timeoutDetails = (phase: string): Readonly<Record<string, unknown>> => ({
-      phase,
-      budgetMs: shutdownTimeoutMs,
-      elapsedMs: Date.now() - startedAt,
-      ...remainingWork(),
-      ...(resources === undefined ? {} : { resources: resources.inspect() }),
-    });
+    const budget = openBudget();
 
     beginStop(reason);
-
-    const withBudget = async (phase: string, work: () => Promise<void>): Promise<void> => {
-      const remaining = remainingMs();
-      if (remaining <= 0) {
-        emit('application.shutdownTimeout', timeoutDetails(phase));
-        return;
-      }
-
-      let timer: TimerHandle | undefined;
-      const timeout = new Promise<'timeout'>((resolve) => {
-        timer = startTimer(() => {
-          resolve('timeout');
-        }, remaining);
-      });
-
-      const settled = work().then(
-        (): 'done' => 'done',
-        (error: unknown): 'done' => {
-          emit('application.cleanupFailed', { phase, error });
-          return 'done';
-        }
-      );
-
-      try {
-        // Past the budget we stop waiting; the pending work is abandoned, not awaited.
-        if ((await Promise.race([settled, timeout])) === 'timeout') {
-          emit('application.shutdownTimeout', timeoutDetails(phase));
-        }
-      } finally {
-        timer?.cancel();
-      }
-    };
 
     // Let an in-flight start unwind first; it observes the aborted root signal.
     // Bounded: a start hook that never settles is abandoned once the budget is
     // spent, and the pipeline proceeds to dispose what it can.
     if (startPromise !== undefined) {
       const pendingStart = startPromise;
-      await withBudget('start-unwind', async () => {
+      await budget.within('start-unwind', async () => {
         await pendingStart.catch(() => undefined);
       });
     }
@@ -392,16 +433,21 @@ export function createApplicationHost(options: ApplicationHostOptions): Applicat
 
     const stopHook = options.stop;
     if (stopHook !== undefined) {
-      await withBudget('stop-hook', async () => {
-        await stopHook({ reason, deadlineMs: shutdownTimeoutMs, remainingMs });
-      });
+      const { remainingMs } = budget;
+      if (remainingMs() > 0) {
+        await budget.within('stop-hook', async () => {
+          await stopHook({ reason, deadlineMs: shutdownTimeoutMs, remainingMs });
+        });
+      } else {
+        // A start that ignores its signal has used up the time. It may still be
+        // starting things, and undoes them itself if it ever settles.
+        budget.reportTimeout('stop-hook');
+      }
     }
 
     const activeResources = resources;
     if (activeResources !== undefined) {
-      await withBudget('resources', async () => {
-        await activeResources.dispose();
-      });
+      await budget.within('resources', () => activeResources.dispose());
     }
 
     state = HostState.Stopped;
