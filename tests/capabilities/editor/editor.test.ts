@@ -249,6 +249,17 @@ describe('offset arithmetic', () => {
     expect(editor.positionsAt([-5, 999])).toEqual([at(0, 0), at(0, 3)]);
   });
 
+  it('puts an offset between CR and LF at the end of the line, as VS Code does', () => {
+    // Where `$` with the `m` flag matches a second time in each line of a CRLF
+    // document. No line is long enough for a position past its last character.
+    const { editor } = open('ab\r\ncd\r\n');
+    const ends = [...editor.text().matchAll(/$/gm)].map((match) => match.index);
+
+    expect(ends).toEqual([2, 3, 6, 7, 8]);
+    expect(editor.positionsAt(ends)).toEqual([at(0, 2), at(0, 2), at(1, 2), at(1, 2), at(2, 0)]);
+    expect(editor.rangeOfOffsets(1, 3)).toEqual(span(0, 1, 0, 2));
+  });
+
   it('resolves positions back to offsets', () => {
     const { editor } = open('one\ntwo\nthree');
 

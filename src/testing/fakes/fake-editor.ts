@@ -302,13 +302,6 @@ export function createFakeEditor(): FakeEditor {
   const documentSaved = createEmitter<OpenTextDocument>();
   const documentClosed = createEmitter<OpenTextDocument>();
 
-  /** Offset of a position in `text`, clamped to the document. */
-  const offsetOf = (text: string, at: TextPosition): number => {
-    const starts = buildLineStartOffsets(text);
-    const line = Math.max(0, Math.min(at.line, starts.length - 1));
-    return Math.max(0, Math.min((starts[line] ?? 0) + at.character, text.length));
-  };
-
   const lineRangeOf = (text: string, line: number): TextRange | undefined => {
     const starts = buildLineStartOffsets(text);
     if (line < 0 || line >= starts.length) {
@@ -324,6 +317,29 @@ export function createFakeEditor(): FakeEditor {
     const end = nextStart === undefined ? text.length : nextStart;
     const body = text.slice(start, end).replace(/\r\n$|\n$|\r$/, '');
     return { start: position(line, 0), end: position(line, body.length) };
+  };
+
+  /**
+   * The position the text has for `at`, moved the way VS Code moves one that it
+   * does not have: past the end of a line to that end, and past the last line to
+   * the end of the text. "To character 9999" is the rest of a line, not of the
+   * document.
+   */
+  const placed = (text: string, at: TextPosition): TextPosition => {
+    if (at.line < 0) {
+      return position(0, 0);
+    }
+    const last = buildLineStartOffsets(text).length - 1;
+    const end = lineRangeOf(text, Math.min(at.line, last))?.end ?? position(0, 0);
+    return at.line > last
+      ? end
+      : position(at.line, Math.max(0, Math.min(at.character, end.character)));
+  };
+
+  /** Offset of a position in `text`. */
+  const offsetOf = (text: string, at: TextPosition): number => {
+    const { line, character } = placed(text, at);
+    return (buildLineStartOffsets(text)[line] ?? 0) + character;
   };
 
   const textOf = (document: Document, range: TextRange | undefined): string => {
@@ -467,8 +483,8 @@ export function createFakeEditor(): FakeEditor {
     const starts = buildLineStartOffsets(before);
     const changes: TextContentChange[] = resolved.map((edit) => ({
       range: {
-        start: offsetToLineCharacter(starts, before.length, edit.from),
-        end: offsetToLineCharacter(starts, before.length, edit.to),
+        start: offsetToLineCharacter(starts, before, edit.from),
+        end: offsetToLineCharacter(starts, before, edit.to),
       },
       rangeOffset: edit.from,
       rangeLength: edit.to - edit.from,
@@ -543,7 +559,8 @@ export function createFakeEditor(): FakeEditor {
 
     lineRange: (line) => lineRangeOf(document.text, line),
 
-    wordRangeAt(at, pattern): TextRange | undefined {
+    wordRangeAt(asked, pattern): TextRange | undefined {
+      const at = placed(document.text, asked);
       const line = lineRangeOf(document.text, at.line);
       if (line === undefined) {
         return undefined;
@@ -572,9 +589,16 @@ export function createFakeEditor(): FakeEditor {
 
     applyEdits(edits: readonly TextEdit[], options?: TextEditOptions): Promise<boolean> {
       // Before anything else, as VS Code checks before a batch leaves the
-      // extension host: overlapping ranges are a rejection rather than a
-      // refusal, and none of the batch is applied.
-      if (hasOverlap(edits)) {
+      // extension host: a closed editor and overlapping ranges are a rejection
+      // rather than a refusal, and none of the batch is applied.
+      if (document.closed) {
+        return Promise.reject(new Error('TextEditor#edit not possible on closed editors'));
+      }
+      const inPlace = edits.map(({ range }) => ({
+        range: { start: placed(document.text, range.start), end: placed(document.text, range.end) },
+        text: '',
+      }));
+      if (hasOverlap(inPlace)) {
         return Promise.reject(new Error('Overlapping ranges are not allowed!'));
       }
       if (refuseNextEdit) {
@@ -590,6 +614,9 @@ export function createFakeEditor(): FakeEditor {
     },
 
     select(selections): void {
+      if (document.closed) {
+        return;
+      }
       // Reported once this call has returned: VS Code applies the selection in
       // the window and tells the extension host afterwards, so code that sets
       // a selection never finds its own listener called in the middle of it.

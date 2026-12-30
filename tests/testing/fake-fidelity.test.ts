@@ -280,6 +280,83 @@ describe('the fake editor', () => {
     ).resolves.toBe(true);
     expect(editors._text()).toBe('XYdef');
   });
+
+  describe('given a position the document does not have', () => {
+    const LONG = Number.MAX_SAFE_INTEGER;
+    const place = (line: number, character: number): { line: number; character: number } => ({
+      line,
+      character,
+    });
+
+    it.each([
+      ['LF', 'one\ntwo\nthree'],
+      ['CRLF', 'one\r\ntwo\r\nthree'],
+    ])('reads no further than the end of the line (%s)', (_name, text) => {
+      // The usual way to say "to the end of this line". VS Code moves such a
+      // position to the end of the line, not on into the next ones.
+      const editors = createFakeEditor();
+      editors._open({ text });
+
+      expect(editors.active?.getText({ start: place(0, 0), end: place(0, LONG) })).toBe('one');
+      expect(editors.active?.getText({ start: place(1, 1), end: place(1, 99) })).toBe('wo');
+      expect(editors.active?.getText({ start: place(2, 0), end: place(99, 0) })).toBe('three');
+    });
+
+    it('edits no further than the end of the line', async () => {
+      const editors = createFakeEditor();
+      editors._open({ text: 'one\r\ntwo' });
+
+      await editors.active?.applyEdits([
+        { range: { start: place(0, 0), end: place(0, LONG) }, text: 'ONE' },
+      ]);
+
+      expect(editors._text()).toBe('ONE\r\ntwo');
+    });
+
+    it('looks for an overlap in what is left of the ranges', async () => {
+      // Both end up at the end of the line, where two edits may meet.
+      const editors = createFakeEditor();
+      editors._open({ text: 'one' });
+
+      await expect(
+        editors.active?.applyEdits([
+          { range: { start: place(0, 0), end: place(0, 50) }, text: 'ONE' },
+          { range: { start: place(0, 40), end: place(0, 60) }, text: '!' },
+        ])
+      ).resolves.toBe(true);
+
+      expect(editors._text()).toBe('ONE!');
+    });
+
+    it('finds the word at the end of the line', () => {
+      const editors = createFakeEditor();
+      editors._open({ text: 'one two' });
+
+      expect(editors.active?.wordRangeAt(place(0, LONG))).toEqual({
+        start: place(0, 4),
+        end: place(0, 7),
+      });
+    });
+  });
+
+  it('turns an edit away once the document is closed, and reports no selection', async () => {
+    // What a handler holds that awaited something while the user closed the tab.
+    const editors = createFakeEditor();
+    editors._open({ text: 'abc' });
+    const editor = editors.active;
+    const selected = vi.fn();
+    editors.onDidChangeSelection(selected);
+    editors._close();
+
+    await expect(
+      editor?.applyEdits([{ range: { start: at(0), end: at(1) }, text: 'X' }])
+    ).rejects.toThrow('TextEditor#edit not possible on closed editors');
+    editor?.select([{ start: at(1), end: at(2) }]);
+    await Promise.resolve();
+
+    expect(editor?.getText()).toBe('abc');
+    expect(selected).not.toHaveBeenCalled();
+  });
 });
 
 describe('the fake commands', () => {
