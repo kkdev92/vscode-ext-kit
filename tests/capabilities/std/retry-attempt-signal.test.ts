@@ -89,6 +89,50 @@ describe('retry attempt signals', () => {
     expect(abortedAt).toEqual([1, 2]);
   });
 
+  it('aborts a superseded attempt that has a time limit as well', async () => {
+    // A time limit has a signal of its own, and an attempt that failed before it
+    // ran out leaves that signal as it was. What the attempt started still has to
+    // hear that the next one is about to begin.
+    const abortedAt: number[] = [];
+
+    await expect(
+      retry(
+        ({ attempt, signal }) => {
+          signal.addEventListener('abort', () => abortedAt.push(attempt));
+          return Promise.reject(new Error('fail'));
+        },
+        { maxAttempts: 3, delay: 1, jitter: 'none', timeoutMs: 10_000 }
+      )
+    ).rejects.toThrow(/Failed after 3 attempt/);
+
+    expect(abortedAt).toEqual([1, 2]);
+  });
+
+  it('hands an attempt with a time limit the reason it was given up for', async () => {
+    vi.useFakeTimers();
+    const outer = new AbortController();
+    const reasons: unknown[] = [];
+
+    const failure = expect(
+      retry(
+        ({ signal }) =>
+          new Promise<never>(() => {
+            signal.addEventListener('abort', () => reasons.push(signal.reason));
+          }),
+        { maxAttempts: 2, delay: 1, jitter: 'none', timeoutMs: 50, signal: outer.signal }
+      )
+    ).rejects.toThrow('caller gave up');
+    // The first attempt runs out of time, the second is cancelled from outside.
+    await vi.advanceTimersByTimeAsync(60);
+    outer.abort(new Error('caller gave up'));
+    await failure;
+
+    expect(reasons).toEqual([
+      expect.objectContaining({ name: 'TimeoutError' }),
+      expect.objectContaining({ message: 'caller gave up' }),
+    ]);
+  });
+
   it('does not accumulate listeners on a long-lived outer signal', async () => {
     const controller = new AbortController();
     const addSpy = vi.spyOn(controller.signal, 'addEventListener');
