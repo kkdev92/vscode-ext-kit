@@ -186,6 +186,13 @@ export function createManagedFileWatcher(
   // Keyed by uri.toString(): repeated events for one file fold together in
   // O(1), and each file flushes with the net effect of its window.
   const pendingEvents = new Map<string, FileWatcherEvent>();
+  // Which native watcher was the first to report a file of this window. VS Code
+  // tells each one whose pattern matches, so patterns that overlap report every
+  // event of the file again. Folding the copies makes something else of it: the
+  // second `delete` of a file that came and went is a deletion. The others are
+  // not heard about that file, and nothing is lost by it, because a pattern
+  // goes by the path alone and the first one reports what else happens to it.
+  const reporters = new Map<string, FileWatcherHandle>();
   let isPaused = false;
   let isDisposed = false;
 
@@ -194,6 +201,11 @@ export function createManagedFileWatcher(
   const ignoreDeleteEvents = !events.includes('delete');
 
   function flushNow(): void {
+    // Not at once: a batch that is full, or has waited long enough, goes out
+    // while VS Code still has to tell the other watchers of the same event.
+    queueMicrotask(() => {
+      reporters.clear();
+    });
     if (pendingEvents.size === 0 || isPaused) {
       return;
     }
@@ -240,12 +252,21 @@ export function createManagedFileWatcher(
     return next;
   }
 
-  function addEvent(type: FileWatcherEvent['type'], uri: WatchedUri): void {
+  function addEvent(
+    reporter: FileWatcherHandle,
+    type: FileWatcherEvent['type'],
+    uri: WatchedUri
+  ): void {
     if (isPaused || isDisposed || shouldIgnore(uri)) {
       return;
     }
 
     const key = uri.toString();
+    if ((reporters.get(key) ?? reporter) !== reporter) {
+      return;
+    }
+    reporters.set(key, reporter);
+
     const folded = foldEvent(pendingEvents.get(key)?.type, type);
     if (folded === undefined) {
       pendingEvents.delete(key);
@@ -285,17 +306,17 @@ export function createManagedFileWatcher(
 
       if (!ignoreCreateEvents) {
         handle.onDidCreate((uri) => {
-          addEvent('create', uri);
+          addEvent(handle, 'create', uri);
         });
       }
       if (!ignoreChangeEvents) {
         handle.onDidChange((uri) => {
-          addEvent('change', uri);
+          addEvent(handle, 'change', uri);
         });
       }
       if (!ignoreDeleteEvents) {
         handle.onDidDelete((uri) => {
-          addEvent('delete', uri);
+          addEvent(handle, 'delete', uri);
         });
       }
     }
@@ -324,6 +345,7 @@ export function createManagedFileWatcher(
       isPaused = true;
       flushEvents.cancel();
       pendingEvents.clear();
+      reporters.clear();
     },
 
     resume(): void {
@@ -340,6 +362,7 @@ export function createManagedFileWatcher(
       // batch to listeners that have already been torn down.
       flushEvents.cancel();
       pendingEvents.clear();
+      reporters.clear();
       batches.dispose();
 
       // Every handle gets its turn before a failure is reported: stopping at
