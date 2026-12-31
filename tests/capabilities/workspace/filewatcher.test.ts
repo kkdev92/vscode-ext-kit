@@ -55,11 +55,15 @@ describe('createManagedFileWatcher', () => {
     type Kind = FileWatcherEvent['type'];
 
     /** Emits `kinds` for one file in one window and returns what was delivered. */
-    const deliveredFor = (kinds: readonly Kind[], events?: readonly Kind[]): Kind[] => {
+    const deliveredFor = (
+      kinds: readonly Kind[],
+      events?: readonly Kind[],
+      patterns: string | readonly string[] = '**/*.ts'
+    ): Kind[] => {
       vi.useFakeTimers();
       const capability = createFakeFileWatchers();
       const watcher = createManagedFileWatcher(capability, {
-        patterns: '**/*.ts',
+        patterns,
         ...(events === undefined ? {} : { events }),
       });
       const { batches, push } = collect();
@@ -104,6 +108,96 @@ describe('createManagedFileWatcher', () => {
       expect(deliveredFor(['change', 'delete'])).toEqual(['delete']);
       expect(deliveredFor(['delete', 'create', 'delete'])).toEqual(['delete']);
       expect(deliveredFor(['create', 'delete', 'create'])).toEqual(['create']);
+    });
+
+    // VS Code has a watcher for each pattern and tells every one that matches the
+    // file, so what happens to it once arrives here twice.
+    describe('that more than one pattern matches', () => {
+      const twice = ['**/*.ts', '**/src/**'];
+
+      it('delivers nothing for a file that came and went', () => {
+        expect(deliveredFor(['create', 'delete'], undefined, twice)).toEqual([]);
+      });
+
+      it('reports a delete followed by a create as a change', () => {
+        expect(deliveredFor(['delete', 'create'], undefined, twice)).toEqual(['change']);
+      });
+
+      it('delivers nothing for a replace when changes were not asked for', () => {
+        expect(deliveredFor(['delete', 'create'], ['create', 'delete'], twice)).toEqual([]);
+      });
+
+      it('folds everything else as with one pattern', () => {
+        const kinds: readonly Kind[] = ['create', 'change', 'delete'];
+        for (const first of kinds) {
+          for (const second of kinds) {
+            for (const third of kinds) {
+              const events = [first, second, third];
+              expect([events, deliveredFor(events, undefined, twice)]).toEqual([
+                events,
+                deliveredFor(events),
+              ]);
+            }
+          }
+        }
+      });
+
+      it('starts afresh with the next batch', () => {
+        vi.useFakeTimers();
+        const capability = createFakeFileWatchers();
+        const watcher = createManagedFileWatcher(capability, { patterns: twice });
+        const { batches, push } = collect();
+        watcher.onDidChange(push);
+
+        // Nothing comes of the first window, which must not keep the second quiet.
+        capability._emit('create', '/src/a.ts');
+        capability._emit('delete', '/src/a.ts');
+        vi.advanceTimersByTime(100);
+        capability._emit('create', '/src/a.ts');
+        vi.advanceTimersByTime(100);
+        capability._emit('delete', '/src/a.ts');
+        watcher.pause();
+        watcher.resume();
+        capability._emit('change', '/src/a.ts');
+        vi.advanceTimersByTime(100);
+        watcher.dispose();
+
+        expect(batches.map((batch) => batch.map((event) => event.type))).toEqual([
+          ['create'],
+          ['change'],
+        ]);
+      });
+
+      // Neither batch goes out from a timer. The first watcher reports the event that
+      // sends it, and the second one is yet to be told about that event.
+      it.each([
+        ['is full', { maxBatchSize: 2 }],
+        ['has waited long enough', { maxWait: 150 }],
+      ])('reports a deletion that follows a batch that %s', (_when, options) => {
+        vi.useFakeTimers();
+        const capability = createFakeFileWatchers();
+        const watcher = createManagedFileWatcher(capability, { patterns: twice, ...options });
+        const { batches, push } = collect();
+        watcher.onDidChange(push);
+
+        capability._emit('create', '/src/a.ts');
+        vi.advanceTimersByTime(80);
+        capability._emit('change', '/src/a.ts');
+        // Time goes by and no timer gets its turn, as in a busy extension host.
+        vi.setSystemTime(Date.now() + 80);
+        capability._emit('create', '/src/b.ts');
+        capability._emit('delete', '/src/b.ts');
+        vi.advanceTimersByTime(100);
+        watcher.dispose();
+
+        expect(batches.map((batch) => batch.map(({ type, uri }) => [type, uri.fsPath]))).toEqual([
+          [
+            ['create', '/src/a.ts'],
+            ['create', '/src/b.ts'],
+          ],
+          [['delete', '/src/b.ts']],
+        ]);
+      });
     });
 
     it('does not mix up two files', () => {

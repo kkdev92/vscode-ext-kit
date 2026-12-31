@@ -34,6 +34,10 @@ case.
 - What an application holds in `resources` is released although its hosted services used
   up the shutdown budget. The cleanup was skipped then, and a child process that it would
   have ended went on. It is started now, and not waited for.
+- A watcher whose `patterns` overlap reports what happened to a file once. VS Code tells
+  the watcher of every pattern that matches it, and the copies were folded together with
+  the events: a file that came and went inside one batch was reported as deleted, and one
+  that was replaced as created instead of changed.
 
 ## [7.10.0] - 2026-12-25
 
