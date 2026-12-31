@@ -57,16 +57,20 @@ export function findLineForOffset(lineStarts: readonly number[], offset: number)
 }
 
 /**
- * Converts an offset to a line/character pair against a prebuilt line table.
- * Out-of-range offsets are clamped to `[0, textLength]`, matching
- * `TextDocument.positionAt`'s own behavior.
+ * Converts an offset to a line/character pair against the line table of `text`,
+ * the way `TextDocument.positionAt` does: an offset out of range is clamped to
+ * the text, and one between the CR and the LF of a break is the end of the
+ * line, because no line has a position past its last character.
  */
 export function offsetToLineCharacter(
   lineStarts: readonly number[],
-  textLength: number,
+  text: string,
   rawOffset: number
 ): LineCharacter {
-  const offset = Math.max(0, Math.min(rawOffset, textLength));
+  let offset = Math.max(0, Math.min(rawOffset, text.length));
+  if (text.charCodeAt(offset - 1) === 13 /* '\r' */ && text.charCodeAt(offset) === 10 /* '\n' */) {
+    offset -= 1;
+  }
   const line = findLineForOffset(lineStarts, offset);
   return { line, character: offset - (lineStarts[line] ?? 0) };
 }

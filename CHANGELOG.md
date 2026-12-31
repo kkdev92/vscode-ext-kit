@@ -38,6 +38,14 @@ case.
   the watcher of every pattern that matches it, and the copies were folded together with
   the events: a file that came and went inside one batch was reported as deleted, and one
   that was replaced as created instead of changed.
+- An offset between the CR and the LF of a line break is the end of that line for
+  `positionsAt` and `rangeOfOffsets`, as it is for VS Code. They gave a position one past
+  the last character, and `/$/gm` finds such an offset in every line of a CRLF document.
+- `createFakeEditor` moves a position that the document does not have to the end of its
+  line, as VS Code does. A range up to character 9999 was the rest of the document there
+  and not of the line, for reading and for an edit. An edit through the editor of a closed
+  document is rejected, and a selection set there is not reported. A test that leaned on
+  the old answers fails now, as the extension would in VS Code.
 
 ## [7.10.0] - 2026-12-25
 

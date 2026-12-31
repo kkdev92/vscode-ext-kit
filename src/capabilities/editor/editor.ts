@@ -585,17 +585,17 @@ function offsetReader(getText: (range?: TextRange) => string): OffsetReader {
    * Rebuilt per batch rather than cached: an edit between two calls would make
    * a cached table silently wrong, and wrong offsets corrupt a document.
    */
-  const lineStarts = (): { readonly starts: readonly number[]; readonly length: number } => {
+  const lineStarts = (): { readonly starts: readonly number[]; readonly text: string } => {
     const text = getText();
-    return { starts: buildLineStartOffsets(text), length: text.length };
+    return { starts: buildLineStartOffsets(text), text };
   };
 
   const reader: OffsetReader = {
     rangeOfOffsets(startOffset, endOffset): TextRange {
-      const { starts, length } = lineStarts();
+      const { starts, text } = lineStarts();
       return {
-        start: offsetToLineCharacter(starts, length, startOffset),
-        end: offsetToLineCharacter(starts, length, endOffset),
+        start: offsetToLineCharacter(starts, text, startOffset),
+        end: offsetToLineCharacter(starts, text, endOffset),
       };
     },
 
@@ -607,11 +607,11 @@ function offsetReader(getText: (range?: TextRange) => string): OffsetReader {
         return [];
       }
       throwIfAborted(signal);
-      const { starts, length } = lineStarts();
+      const { starts, text } = lineStarts();
       const positions: TextPosition[] = [];
       for (const offset of offsets) {
         throwIfAborted(signal);
-        positions.push(offsetToLineCharacter(starts, length, offset));
+        positions.push(offsetToLineCharacter(starts, text, offset));
       }
       return positions;
     },

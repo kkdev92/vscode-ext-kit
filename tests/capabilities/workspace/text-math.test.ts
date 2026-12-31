@@ -45,26 +45,35 @@ describe('offset/position conversion', () => {
   const lineStarts = buildLineStartOffsets(text);
 
   it('maps offsets to line/character across every EOL flavour', () => {
-    expect(offsetToLineCharacter(lineStarts, text.length, 0)).toEqual({ line: 0, character: 0 });
-    expect(offsetToLineCharacter(lineStarts, text.length, 2)).toEqual({ line: 0, character: 2 });
+    expect(offsetToLineCharacter(lineStarts, text, 0)).toEqual({ line: 0, character: 0 });
+    expect(offsetToLineCharacter(lineStarts, text, 2)).toEqual({ line: 0, character: 2 });
     // After the CR-only break.
-    expect(offsetToLineCharacter(lineStarts, text.length, 3)).toEqual({ line: 1, character: 0 });
+    expect(offsetToLineCharacter(lineStarts, text, 3)).toEqual({ line: 1, character: 0 });
     // After the CRLF break.
-    expect(offsetToLineCharacter(lineStarts, text.length, 7)).toEqual({ line: 2, character: 0 });
-    expect(offsetToLineCharacter(lineStarts, text.length, 10)).toEqual({ line: 3, character: 0 });
+    expect(offsetToLineCharacter(lineStarts, text, 7)).toEqual({ line: 2, character: 0 });
+    expect(offsetToLineCharacter(lineStarts, text, 10)).toEqual({ line: 3, character: 0 });
   });
 
   it('clamps out-of-range offsets like TextDocument.positionAt', () => {
-    expect(offsetToLineCharacter(lineStarts, text.length, -5)).toEqual({ line: 0, character: 0 });
-    expect(offsetToLineCharacter(lineStarts, text.length, 999)).toEqual({
+    expect(offsetToLineCharacter(lineStarts, text, -5)).toEqual({ line: 0, character: 0 });
+    expect(offsetToLineCharacter(lineStarts, text, 999)).toEqual({
       line: 3,
       character: 1,
     });
   });
 
+  it('has no position between the CR and the LF of one break', () => {
+    // Offset 6. TextDocument.positionAt answers with the end of the line, which
+    // is where the CR is.
+    expect(offsetToLineCharacter(lineStarts, text, 6)).toEqual({ line: 1, character: 2 });
+    // A CR on its own and an LF on its own are breaks with nothing in between.
+    expect(offsetToLineCharacter(lineStarts, text, 5)).toEqual({ line: 1, character: 2 });
+    expect(offsetToLineCharacter([0, 1, 2], '\n\r', 1)).toEqual({ line: 1, character: 0 });
+  });
+
   it('round-trips through lineCharacterToOffset', () => {
     for (const offset of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, text.length]) {
-      const position = offsetToLineCharacter(lineStarts, text.length, offset);
+      const position = offsetToLineCharacter(lineStarts, text, offset);
       expect(lineCharacterToOffset(lineStarts, position)).toBe(offset);
     }
   });
@@ -79,8 +88,8 @@ describe('offset/position conversion', () => {
     const emoji = 'a💚\nb';
     const starts = buildLineStartOffsets(emoji);
     expect(starts).toEqual([0, 4]);
-    expect(offsetToLineCharacter(starts, emoji.length, 3)).toEqual({ line: 0, character: 3 });
-    expect(offsetToLineCharacter(starts, emoji.length, 4)).toEqual({ line: 1, character: 0 });
+    expect(offsetToLineCharacter(starts, emoji, 3)).toEqual({ line: 0, character: 3 });
+    expect(offsetToLineCharacter(starts, emoji, 4)).toEqual({ line: 1, character: 0 });
   });
 });
 
