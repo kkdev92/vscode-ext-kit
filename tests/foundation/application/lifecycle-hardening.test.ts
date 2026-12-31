@@ -4,7 +4,7 @@
  * update them when Host/Application unwinding or sync-only callback guards
  * change, not for ordinary feature registration behavior.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Tests execute on Node, but the repo's tsconfig deliberately omits Node types
 // (the runtime core must not reach them). Declare the two Node globals this
@@ -180,6 +180,118 @@ describe('activation failure with hosted services', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a failed activation that something holds up', () => {
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+  /** Activates an application of one module and says how it went, 200 ms at most later. */
+  async function activateWithin200ms(module: ReturnType<typeof defineModule>): Promise<{
+    readonly state: string;
+    readonly failure: unknown;
+    readonly timeouts: readonly (HostDiagnostic['details'] | undefined)[];
+  }> {
+    const diagnostics: HostDiagnostic[] = [];
+    const app = createApplication({
+      plan: compileApplication({
+        name: 'sample',
+        modules: [module],
+        shutdown: { timeoutMs: 200 },
+      }),
+      capabilities: { commands: createFakeCommands(), environment: createFakeEnvironment({}) },
+      onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+    });
+    let failure: unknown;
+    app.activate({ subscriptions: [] }).catch((error: unknown) => {
+      failure = error;
+    });
+
+    await vi.advanceTimersByTimeAsync(199);
+    // Waited for as long as there is time: a slow cleanup is not a stuck one.
+    expect(failure).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2);
+
+    return {
+      state: app.host.state,
+      failure,
+      timeouts: diagnostics
+        .filter((diagnostic) => diagnostic.event === 'application.shutdownTimeout')
+        .map((diagnostic) => diagnostic.details),
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('ends within the budget when a service that started never stops', async () => {
+    const released = vi.fn();
+    const outcome = await activateWithin200ms(
+      defineModule('a', (builder): undefined => {
+        builder.hostedServices.add({
+          id: 'a.stuck',
+          start: ({ resources }) => {
+            resources.defer(released);
+          },
+          stop: never,
+        });
+        builder.hostedServices.add({
+          id: 'a.failing',
+          start: () => {
+            throw new Error('a.failing did not start');
+          },
+        });
+        return undefined;
+      })
+    );
+
+    // The cause goes out, not what happened while reacting to it.
+    expect(outcome.failure).toEqual(new Error('a.failing did not start'));
+    expect(outcome.state).toBe('failed');
+    expect(outcome.timeouts).toEqual([
+      expect.objectContaining({
+        phase: 'hosted-services',
+        budgetMs: 200,
+        hostedServices: { started: [], stopping: 'a.stuck' },
+      }),
+    ]);
+    // The extension host lives on after a failed activation, so what is left to
+    // release is released although the time is up.
+    expect(released).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends within the budget when a resource of a module that did not bind never closes', async () => {
+    const outcome = await activateWithin200ms(
+      defineModule('a', (builder): undefined => {
+        builder.raw.register({
+          id: 'a.first',
+          bind: ({ resources }): undefined => {
+            resources.deferAsync(never);
+            return undefined;
+          },
+        });
+        builder.raw.register({
+          id: 'a.second',
+          bind: (): undefined => {
+            throw new Error('a.second did not bind');
+          },
+        });
+        return undefined;
+      })
+    );
+
+    expect(outcome.failure).toEqual(new Error('a.second did not bind'));
+    expect(outcome.state).toBe('failed');
+    expect(outcome.timeouts).toEqual([
+      expect.objectContaining({
+        phase: 'module-resources',
+        resources: { name: 'sample#resources/a', size: 1, children: [] },
+      }),
+    ]);
   });
 });
 

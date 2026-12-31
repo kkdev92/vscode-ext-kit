@@ -62,7 +62,10 @@ import type { FileWatcherDefinition } from '../../capabilities/workspace/watcher
 
 /** Shutdown policy shared by every phase of an Application stop. */
 interface ShutdownPolicy {
-  /** Total budget in milliseconds for stop hooks, drains and resource cleanup. */
+  /**
+   * Total budget in milliseconds for stop hooks, drains and resource cleanup.
+   * Undoing a start that failed has one of the same length.
+   */
   readonly timeoutMs: number;
 }
 
