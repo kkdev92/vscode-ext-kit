@@ -17,6 +17,17 @@ case.
 
 ## [Unreleased]
 
+### Fixed
+
+- An attempt of `retry` that has a `timeoutMs`, and fails before the time is up, is told
+  to stop before the next one begins, as an attempt without a limit is. Its `signal`
+  never aborted, so what the attempt had started went on beside the next one.
+- `withTimeout` ends when the operation itself aborts the external signal before its
+  first `await`. It waited for good, past the time limit as well.
+- `debounce` and `throttle` keep a wait of `Infinity`, or of more than 24.8 days, without
+  waking up. A platform timer fires after 1 ms then, and it was started again each time
+  for as long as a call was pending. The `debounceDelay` of a watcher goes the same way.
+
 ## [7.10.0] - 2026-12-25
 
 **A wizard that is as the user left it when they go back, a rule for a command that

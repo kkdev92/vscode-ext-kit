@@ -119,6 +119,27 @@ describe('debounce', () => {
     expect(debounced.pending()).toBe(false);
   });
 
+  it.each([Infinity, 2 ** 31 + 1000])('waits out a wait of %d ms without waking up', (wait) => {
+    // Past 2^31 - 1 ms a platform timer fires after 1 ms. Started again each
+    // time, it kept a debouncer that had nothing to do busy for good.
+    vi.useFakeTimers();
+    const armed = vi.spyOn(globalThis, 'setTimeout');
+    const fn = vi.fn();
+    const debounced = debounce(fn, wait);
+
+    debounced();
+    vi.advanceTimersByTime(60_000);
+
+    expect(fn).not.toHaveBeenCalled();
+    expect(debounced.pending()).toBe(true);
+    expect(armed.mock.calls.length).toBeLessThanOrEqual(1);
+
+    debounced.flush();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(debounced.pending()).toBe(false);
+    armed.mockRestore();
+  });
+
   it('flush on an idle debouncer does nothing', () => {
     vi.useFakeTimers();
     const fn = vi.fn();
@@ -263,6 +284,28 @@ describe('withTimeout', () => {
     controller.abort(reason);
 
     await expect(pending).rejects.toBe(reason);
+  });
+
+  it('rejects when the operation itself aborts the external signal before it first waits', async () => {
+    // Up to its first await the operation runs before the wait begins, and an
+    // abort is announced once: a wait that only listens for it never ends, and
+    // the time limit cannot end it either.
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const reason = new Error('nothing left to do');
+    const settled = vi.fn();
+    withTimeout(
+      () => {
+        controller.abort(reason);
+        return new Promise<number>(() => undefined);
+      },
+      100,
+      { signal: controller.signal }
+    ).catch(settled);
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(settled).toHaveBeenCalledWith(reason);
   });
 
   it('throws immediately, without an unhandled rejection, for an aborted signal', async () => {

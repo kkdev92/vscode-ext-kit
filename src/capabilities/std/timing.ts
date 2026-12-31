@@ -37,7 +37,7 @@ function createDelayedInvoker<T extends (...args: never[]) => void>(
   let lastArgs: Args | undefined;
   let lastCallTime: number | undefined;
   let lastInvokeTime = 0;
-  let timerId: ReturnType<typeof setTimeout> | undefined;
+  let timer: TimerHandle | undefined;
   let aborted = false;
 
   // Derived directly from maxWait so control-flow analysis narrows it, instead of
@@ -76,7 +76,7 @@ function createDelayedInvoker<T extends (...args: never[]) => void>(
   }
 
   function trailingEdge(time: number): void {
-    timerId = undefined;
+    timer = undefined;
     if (trailing && lastArgs !== undefined) {
       invoke(time);
     } else {
@@ -90,12 +90,12 @@ function createDelayedInvoker<T extends (...args: never[]) => void>(
       trailingEdge(time);
       return;
     }
-    timerId = setTimeout(timerExpired, remainingWait(time));
+    timer = startTimer(timerExpired, remainingWait(time));
   }
 
   function leadingEdge(time: number): void {
     lastInvokeTime = time;
-    timerId = setTimeout(timerExpired, wait);
+    timer = startTimer(timerExpired, wait);
     if (leading) {
       invoke(time);
     }
@@ -116,47 +116,45 @@ function createDelayedInvoker<T extends (...args: never[]) => void>(
     lastCallTime = time;
 
     if (isInvoking) {
-      if (timerId === undefined) {
+      if (timer === undefined) {
         leadingEdge(time);
         return;
       }
       if (effectiveMaxWait !== undefined) {
         // Calls keep arriving faster than `wait`; maxWait forces progress.
-        // The timer being replaced here is still armed — `timerId` is known to
+        // The timer being replaced here is still armed — `timer` is known to
         // be set on this branch — so it has to be cleared first. Overwriting
         // the handle alone leaves it running, and it fires an extra trailing
         // invocation later, once per forced call.
-        clearTimeout(timerId);
-        timerId = setTimeout(timerExpired, wait);
+        timer.cancel();
+        timer = startTimer(timerExpired, wait);
         invoke(time);
         return;
       }
     }
-    if (timerId === undefined) {
-      timerId = setTimeout(timerExpired, wait);
+    if (timer === undefined) {
+      timer = startTimer(timerExpired, wait);
     }
   }) as DelayedInvoker<T>;
 
   invoker.cancel = (): void => {
-    if (timerId !== undefined) {
-      clearTimeout(timerId);
-    }
+    timer?.cancel();
     lastInvokeTime = 0;
     lastArgs = undefined;
     lastCallTime = undefined;
-    timerId = undefined;
+    timer = undefined;
   };
 
   invoker.flush = (): void => {
-    if (timerId === undefined) {
+    if (timer === undefined) {
       return;
     }
-    clearTimeout(timerId);
-    timerId = undefined;
+    timer.cancel();
+    timer = undefined;
     trailingEdge(Date.now());
   };
 
-  invoker.pending = (): boolean => timerId !== undefined;
+  invoker.pending = (): boolean => timer !== undefined;
 
   if (signal !== undefined) {
     if (signal.aborted) {
@@ -394,20 +392,22 @@ export async function withTimeout<T>(
   let timer: TimerHandle | undefined;
   try {
     return await new Promise<T>((resolve, reject) => {
+      const onAbort = (): void => {
+        const reason: unknown = controller.signal.reason;
+        reject(reason instanceof Error ? reason : new Error(String(reason)));
+      };
+
+      settleSource.then(resolve, reject);
+      if (controller.signal.aborted) {
+        // The operation has run up to its first await by now, and what it did
+        // there aborted the external signal. That is not announced again.
+        onAbort();
+        return;
+      }
       timer = startTimer(() => {
         controller.abort(new TimeoutError(`Operation timed out after ${String(ms)}ms`));
       }, ms);
-
-      controller.signal.addEventListener(
-        'abort',
-        () => {
-          const reason: unknown = controller.signal.reason;
-          reject(reason instanceof Error ? reason : new Error(String(reason)));
-        },
-        { once: true }
-      );
-
-      settleSource.then(resolve, reject);
+      controller.signal.addEventListener('abort', onAbort, { once: true });
     });
   } finally {
     timer?.cancel();

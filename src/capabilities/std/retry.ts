@@ -210,14 +210,26 @@ export async function retry<T>(
     signal?.addEventListener('abort', forwardOuterAbort, { once: true });
 
     try {
-      // With a timeout, withTimeout owns the attempt signal: it links the outer
-      // signal to the attempt deadline and hands the combined signal to the
-      // function form, which is what carries it into `fn`.
-      const run = (attemptSignal: AbortSignal): Promise<T> =>
-        fn({ attempt, signal: attemptSignal });
+      // `fn` is handed the attempt's own signal with a timeout as well. The one
+      // withTimeout makes says nothing once the attempt has settled, and an
+      // attempt that failed early is told to stop only after that, below.
+      const run = (): Promise<T> => fn({ attempt, signal: attemptController.signal });
       return timeoutMs === undefined
-        ? await run(attemptController.signal)
-        : await withTimeout(run, timeoutMs, ...(signal === undefined ? [] : [{ signal }]));
+        ? await run()
+        : await withTimeout(
+            (deadline) => {
+              deadline.addEventListener(
+                'abort',
+                () => {
+                  attemptController.abort(deadline.reason);
+                },
+                { once: true }
+              );
+              return run();
+            },
+            timeoutMs,
+            ...(signal === undefined ? [] : [{ signal }])
+          );
     } catch (error) {
       // The caller cancelled: whatever this attempt failed with, nothing is
       // going to be retried. The abort reason goes out as it is — not wrapped
