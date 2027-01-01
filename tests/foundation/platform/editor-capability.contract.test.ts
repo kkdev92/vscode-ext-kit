@@ -629,7 +629,9 @@ const vscodeMock = vi.hoisted(() => {
           return state.documents;
         },
         openTextDocument(
-          target: { toString(): string; scheme?: string; content?: string; language?: string } = {}
+          target:
+            | { toString(): string; scheme: string }
+            | { scheme?: undefined; content?: string; language?: string } = {}
         ): Promise<TextDocument> {
           if (typeof target.scheme === 'string') {
             const found = findDocument(target);
