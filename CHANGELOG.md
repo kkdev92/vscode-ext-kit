@@ -17,6 +17,14 @@ case.
 
 ## [Unreleased]
 
+## [7.10.1] - 2027-01-01
+
+**Waits that end, cleanup that runs, and positions that agree with VS Code.** No
+export is added, removed or renamed, and the VS Code and Node.js requirements are
+unchanged. An extension needs no change for this version. A test of one can:
+`createFakeEditor` answers for the end of a line as VS Code does, so a test that
+leaned on the earlier answers fails now.
+
 ### Fixed
 
 - An attempt of `retry` that has a `timeoutMs`, and fails before the time is up, is told
@@ -2282,7 +2290,8 @@ platform support, toolchain currency, and release supply chain.
 
 Initial public release.
 
-[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.10.0...HEAD
+[Unreleased]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.10.1...HEAD
+[7.10.1]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.10.0...v7.10.1
 [7.10.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.9.0...v7.10.0
 [7.9.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.8.0...v7.9.0
 [7.8.0]: https://github.com/kkdev92/vscode-ext-kit/compare/v7.7.0...v7.8.0
